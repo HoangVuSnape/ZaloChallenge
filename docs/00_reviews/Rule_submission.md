@@ -1,3 +1,19 @@
+---
+id: "Rule_submission"
+title: "Official Rule + Submission Guidance tabs — DataMate"
+category: "reviews"
+status: "official"
+last_updated: "2026-11-07"
+author: "Claude Code"
+model: "Claude Opus 5.5"
+role: "Transcriber"
+source_ref: "https://challenge.zalo.ai/portal/datamate → Overview → Rule (site version of 2026-11-04) and Submission Guidance (2026-11-05)"
+tags:
+  - official
+  - rules
+  - submission
+---
+
 **Competition rounds**
 
 The competition runs on a leaderboard with two rounds:
@@ -12,9 +28,9 @@ The competition runs on a leaderboard with two rounds:
 
 Every solution must meet all of the following requirements:
 
-1.  **1. Teams and eligibility** follow the general regulations of Zalo AI Challenge 2026.
+ **1. Teams and eligibility** follow the general regulations of Zalo AI Challenge 2026.
 
- **2. Models.** You may use any model whose weights were publicly released before 1 October 2026 under a licence that permits such use, and you may fine-tune it freely. Across all models used at inference by your solution (language models, embedding models, rerankers, classifiers), whether loaded at the same time or not, the **total number of parameters must not exceed 15 billion**, counting all parameters of mixture-of-experts models. Any quantization is allowed. The models used must be declared in the solution README.
+ **2. Models.** You may use any model whose weights were publicly released before **26 October 2026** under a licence that permits such use, and you may fine-tune it freely. Across all models used at inference by your solution (language models, embedding models, rerankers, classifiers), whether loaded at the same time or not, the **total number of parameters must not exceed 15 billion**, counting all parameters of mixture-of-experts models. Any quantization is allowed. The models used must be declared in the solution README.
 
  **3. No external services.** Inference must run fully offline inside your Docker image: no calls to commercial LLM APIs, no downloads, no network access of any kind. The image is run with networking disabled.
 
@@ -31,9 +47,12 @@ Every solution must meet all of the following requirements:
 ----
 Submission
 
+**Docker Guide:** [official PDF](https://dl-challenge.zalo.ai/2026/datamate_dkewxftdzo/zac2026_DataMate_docker_guideline_final.pdf) — local copy [assets/zac2026_DataMate_docker_guideline_final.pdf](assets/zac2026_DataMate_docker_guideline_final.pdf), text version [Docker_guideline.md](Docker_guideline.md).
+
+
 
 **I. Public Test Round (October 26 – November 16)**  
-- Participating teams build their own solutions, run them on the organizers’ public test set, and submit result files (JSONL) via the Submission section on the Zalo AI Challenge portal. Teams are allowed up to 5 submissions per day, and the quota will be reset at the end of each day.Scores and rankings will be displayed on the public leaderboard.  
+- Participating teams build their own solutions, run them on the organizers’ public test set, and submit result files (JSONL) via the Submission section on the Zalo AI Challenge portal. Teams are allowed up to 5 submissions per day, and the quota will be reset at the end of each day. Scores and rankings will be displayed on the public leaderboard.  
 - On November 16, participating teams must submit their complete solutions, including training code, inference code, and data, in the form of a Docker package to the organizers via the “Solution Submission” form on the Zalo AI Challenge portal. Since the Docker file is usually quite large, teams should provide a checksum and a public Google Drive link so that the organizer can download it.  
 Each team is allowed up to 2 submissions. The organizer will only evaluate the last submission. Submission deadline: 23:59 (GMT+7).
 
