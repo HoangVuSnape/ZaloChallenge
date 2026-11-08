@@ -118,6 +118,7 @@ Nguyên tắc xuyên suốt: **làm hết những gì liệt kê được bằng
 | Chủ đề | Tài liệu |
 |---|---|
 | Định tuyến SQL / Pandas / view-hit | `docs/01_architecture/01_routing_strategy.md` |
+| Tầng Semantic Cube & Metric Layer (ADR) | docs/01_architecture/04_semantic_cube_and_metric_layer.md |
 | Calibration & quyết định abstain | `docs/01_architecture/02_abstain_framework.md` |
 | Knowledge graph & semantic layer | `docs/01_architecture/03_knowledge_graph_layer.md` |
 | Parse spreadsheet, suy header | `docs/02_data_normalization/00_spreadsheet_parsing.md` |

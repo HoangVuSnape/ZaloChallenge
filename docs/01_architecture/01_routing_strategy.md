@@ -35,7 +35,7 @@ Quyết định **đường thực thi nào** cho mỗi câu hỏi, dựa trên 
 ```mermaid
 flowchart TD
     Q["query_frame + data_card"] --> A{"metric khớp<br/>Rule Card đã verify?"}
-    A -->|có| V["PATH 1 — View hit<br/>sinh WHERE trên view<br/>(có thể không cần model)"]
+    A -->|có| V["PATH 1 — Semantic Cube / View hit (docs/01_architecture/04_semantic_cube_and_metric_layer.md)<br/>sinh WHERE trên view<br/>(có thể không cần model)"]
     A -->|không| B{"H >= 2<br/>hoặc d >= 0.10<br/>hoặc có cột mixed_annotation?"}
     B -->|không| C["PATH 2 — flat_sql<br/>schema card + grammar-constrained<br/>beam k"]
     B -->|có| D["PATH 3 — structure_preserving<br/>retrieval row-group + Pandas<br/>LUÔN trên bảng đầy đủ"]

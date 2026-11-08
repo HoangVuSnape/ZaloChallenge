@@ -145,6 +145,7 @@ python src/cell_structure.py path/to/workbook.xlsx
 | Sheet hoàn toàn rỗng | Chia cho 0 khi tính $d$ | Bỏ qua sheet, log |
 | Merge trải qua vùng dữ liệu (không chỉ header) | Header path sai | Chỉ lan truyền merge trong dòng $< H$ |
 | `.csv` encoding legacy (TCVN3/Windows-1258) | Mojibake → sai mọi so khớp | Thử decode có kiểm tra, flag khi nghi ngờ |
+| Workbook chia nhỏ theo tháng (10–28 sheets) | Bùng nổ context prompt, model query nhầm sheet | Tự động gom dọc theo thời gian (pl.concat) thành 1 Fact Table duy nhất (`04_semantic_cube_and_metric_layer.md` §2.4) |
 
 ## 6. Checklist kiểm thử (Acceptance Criteria)
 
