@@ -13,3 +13,8 @@ wheels/
 /data/datazip
 /data/train/train
 /test_code
+*.duckdb
+/data/duckdb/
+*.log
+log/
+logs/
