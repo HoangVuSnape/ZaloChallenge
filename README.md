@@ -78,9 +78,11 @@ The agent reads `/data/data/<business_id>/` (data files + `README.md`), the spli
 | `docs/00_reviews/assets/` | Original official PDFs and images |
 | `data/` | Competition data (git-ignored, see below) |
 | `notebooks/` | Exploration only; logic that inference needs moves to `src/datamate/` |
-| [`src/datamate/`](src/datamate/) | Inference code shipped in the image (src layout; currently `contracts/`) |
+| [`src/datamate/`](src/datamate/) | Inference code shipped in the image (src layout; currently `contracts/` and the `__main__.py` entry point) |
 | `tests/` | Tests for `src/datamate/`, including package import-boundary rules |
 | `models/` | Model weights (git-ignored; packaged into the image) and the tracked `manifest.toml` listing candidate models and the one-line selection switch, see [ADR 0002](docs/adr/0002_model_registry_and_selection.md) |
+| [`predict.sh`](predict.sh), [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), [`requirements.txt`](requirements.txt) | Mandatory submission items; see "Submission" below |
+| [`training_code/`](training_code/README.md) | Mandatory training and data-generation evidence shipped in the image (skeleton until packaging) |
 | [`docs/adr/`](docs/adr/) | Architecture decisions, including how this repo maps to the submission `/code/` layout |
 | [`scripts/README.md`](scripts/README.md) | Dev-only tools and the rule that frozen Phase 0 experiments are not moved |
 | [`docs/02_data_normalization/02_team_project_structure.md`](docs/02_data_normalization/02_team_project_structure.md) | Team layout, question/business-data boundaries and integration contract |
@@ -91,7 +93,7 @@ The agent reads `/data/data/<business_id>/` (data files + `README.md`), the spli
 
 Question preprocessing and business-data/DuckDB preparation are separate work streams. See the [team project structure](docs/02_data_normalization/02_team_project_structure.md) for ownership, runtime package layout, dependency rules and the evidence/coverage handoff, and [ADR 0001](docs/adr/0001_repo_layout_follows_submission_contract.md) for how the repository maps to the organizers' `/code/` submission layout. The [reference-generation guide](docs/04_experiments/09_phase_1_reference_generation.md) describes the existing online development tool.
 
-Setup and checks: `uv sync`, then `python -m unittest discover -s tests -t .` (runtime package) and `python -m unittest discover -s scripts/experiments/tests` (experiment tools).
+Setup and checks: `uv sync`, then `uv run basedpyright --level error` (types, `src` and `tests`), `python -m unittest discover -s tests -t .` (runtime package, import rules, submission layout) and `python -m unittest discover -s scripts/experiments/tests` (experiment tools; one test needs `data/raw/train/`). CI (`.github/workflows/ci.yml`) runs everything except the experiment tests. After changing dependencies: `uv lock && uv export --no-dev --no-emit-project -o requirements.txt`.
 
 Only `src/datamate/contracts/` exists so far; the source readers, DuckDB ingestion and question normalizer are **not yet implemented**, and existing scripts are experiments, not a submission pipeline. New inference code must run offline and preserve access to the original business data.
 
