@@ -159,6 +159,17 @@ class TableClassifier:
                 row_count=table.df.height,
             )
 
+        # Check aggregate / summary rollup report table (e.g. "Tổng hợp cả năm 2024", "Báo cáo doanh thu")
+        if any(w in name_lower for w in ["tong_hop", "bao_cao", "luy_ke", "dashboard", "thong_ke"]) or (
+            ("tong_cong" in name_lower or "doanh_thu_nam" in name_lower) and not mapping.order_id
+        ):
+            return TableClassification(
+                table_name=table.table_name,
+                role=SemanticRole.AGGREGATE_REPORT,
+                column_mapping=mapping,
+                row_count=table.df.height,
+            )
+
         # Sales classifications
         has_id = mapping.order_id is not None
         has_date = mapping.order_date is not None

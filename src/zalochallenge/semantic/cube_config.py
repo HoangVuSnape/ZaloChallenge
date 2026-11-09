@@ -15,6 +15,7 @@ class SemanticRole(str, Enum):
     DIM_PRODUCTS = "dim_products"        # Product catalog, basic units, cost prices
     DIM_CUSTOMERS = "dim_customers"      # Customers, reward points, contact info
     DIM_CONVERSION = "dim_conversion"    # Unit conversion rates (e.g. 1 hộp = 10 viên)
+    AGGREGATE_REPORT = "aggregate_report"# High-level summary views (annual/monthly/overall rollup)
     UNKNOWN = "unknown"
 
 
