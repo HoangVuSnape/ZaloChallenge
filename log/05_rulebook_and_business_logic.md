@@ -1,6 +1,6 @@
 # Log 05: Soát Chiếu Rulebook & Ma Trận Nghiệp Vụ Kinh Doanh
 
-> **Thời điểm khảo sát:** 2026-11-07 16:09:15  
+> **Thời điểm khảo sát:** 2026-11-08 20:18:49  
 > **Tài liệu đối chiếu:** `data/train/train/rulebook.md` vs `data/public_test/public_test/rulebook.md`
 
 ---

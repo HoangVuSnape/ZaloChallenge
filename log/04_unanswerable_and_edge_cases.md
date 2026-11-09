@@ -1,6 +1,6 @@
 # Log 04: Rà Soát Chi Tiết Nhóm Không Thể Trả Lời (`unanswerable`) & Edge Cases
 
-> **Thời điểm khảo sát:** 2026-11-07 16:09:15  
+> **Thời điểm khảo sát:** 2026-11-08 20:18:49  
 > **Tổng số câu unanswerable trong Train:** 70 / 3,000 (2.33%)  
 > **Hình ảnh biểu đồ:** `log/figures/05_unanswerable_reasons.png`
 

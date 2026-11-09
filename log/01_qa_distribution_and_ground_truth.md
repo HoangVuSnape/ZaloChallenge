@@ -1,6 +1,6 @@
 # Log 01: Khảo Sát & Thống Kê Phân Bố Câu Hỏi & Đáp Án Chuẩn
 
-> **Thời điểm khảo sát:** 2026-11-07 16:09:15  
+> **Thời điểm khảo sát:** 2026-11-08 20:18:49  
 > **Phạm vi khảo sát:** 3,000 câu hỏi - đáp án tập Train và 1,000 câu hỏi tập Public Test.  
 > **Hình ảnh biểu đồ:** `log/figures/01_answer_type_distribution.png`, `log/figures/02_questions_per_business.png`
 

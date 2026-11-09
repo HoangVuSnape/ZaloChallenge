@@ -1,7 +1,7 @@
 # Log 00: Báo Cáo Tổng Quan & Cẩm Nang Rà Soát Dữ Liệu Toàn Diện (Master Summary)
 
 > **Dự án:** Zalo AI Challenge — DataMate  
-> **Cập nhật ngày:** 2026-11-07 16:09:15  
+> **Cập nhật ngày:** 2026-11-08 20:18:49  
 
 ---
 
@@ -33,11 +33,6 @@ pie title Phân bố Answer Types trong Train (N=3000)
 
 ## 2. Điều Hướng Các Báo Cáo Chi Tiết Trong Thư Mục `log/`
 
-- 🎯 [Nhật ký quyết định kiến trúc (Architecture Decision Records)](file:///e:/Competitions/ZaloChallenge/log/decisions/00_decision_register.md): Thư mục log/decisions/ lưu trữ toàn bộ các quyết định cốt lõi (ADR-001: Hybrid Canonical Views, ADR-002: Cleaning Pipeline, ADR-003: Abstain Guard, ADR-004: Code Architecture).
-- 🧹 [Báo cáo thực nghiệm Pipeline làm sạch dữ liệu](file:///e:/Competitions/ZaloChallenge/log/cleaning_reports/08_cleaning_pipeline_verification.md): Quét 30 SME, 338 bảng, lọc sạch 386,276 dòng rác (khử 429 dòng 'Cộng ngày' biz_110, phát hiện header offset biz_112).
-- 📓 [Jupyter Notebook 04: Data Cleaning Pipeline](file:///e:/Competitions/ZaloChallenge/notebook/04_data_cleaning_pipeline.ipynb): Chạy trực tiếp và trực quan hóa quy trình 5 bước làm sạch dữ liệu tự động.
-- 🔬 [Khảo sát chuyên sâu 30 doanh nghiệp (SME Deep Dive)](file:///e:/Competitions/ZaloChallenge/log/sme_deep_dive/00_master_matrix.md): Thư mục log/sme_deep_dive/ gồm 30 tệp phân tích chi tiết từng shop (biz_101.md đến biz_130.md).
-- 📁 [Khảo sát 21 tệp CSV & SQLite](file:///e:/Competitions/ZaloChallenge/log/07_csv_and_sql_deep_dive_audit.md): Phân tích chi tiết từng cột, phân bố giá trị categorical và dải ngày của 21 CSV và pos.sqlite.
 - 📄 [`log/01_qa_distribution_and_ground_truth.md`](file:///e:/Competitions/ZaloChallenge/log/01_qa_distribution_and_ground_truth.md): Thống kê 3,000 nhãn train, phân tích min/max/median, alias, độ dài câu hỏi.
 - 📄 [`log/02_sme_data_and_schema_audit.md`](file:///e:/Competitions/ZaloChallenge/log/02_sme_data_and_schema_audit.md): Danh mục 44 SME, bảng loại file, phát hiện merged cells, header nhiều tầng, dòng tổng cộng.
 - 📄 [`log/03_temporal_and_calendar_audit.md`](file:///e:/Competitions/ZaloChallenge/log/03_temporal_and_calendar_audit.md): Phân tích mốc thời gian, âm dương lịch, mùa Tết, quy ước tuần/tháng.

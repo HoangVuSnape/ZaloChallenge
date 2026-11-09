@@ -1,6 +1,6 @@
 # Log 03: Khảo Sát Biểu Thức Thời Gian & Quy Tắc Lịch (Calendar)
 
-> **Thời điểm khảo sát:** 2026-11-07 16:09:15  
+> **Thời điểm khảo sát:** 2026-11-08 20:18:49  
 > **Hình ảnh biểu đồ:** `log/figures/04_temporal_intent_distribution.png`
 
 ---

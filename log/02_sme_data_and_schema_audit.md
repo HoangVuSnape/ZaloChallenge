@@ -1,6 +1,6 @@
 # Log 02: Khảo Sát Toàn Bộ 44 Doanh Nghiệp & Cấu Trúc Bảng Dữ Liệu
 
-> **Thời điểm khảo sát:** 2026-11-07 16:09:15  
+> **Thời điểm khảo sát:** 2026-11-08 20:18:49  
 > **Phạm vi khảo sát:** 44 SME (30 train + 14 test), 253 tệp tin (~288 MB dữ liệu thực tế).  
 > **Hình ảnh biểu đồ:** `log/figures/03_business_domains_and_files.png`
 
@@ -10,7 +10,7 @@
 
 | Định dạng | Số tệp | Tỷ lệ (%) | Nhận định kỹ thuật |
 |---|---:|---:|---|
-| **Excel (`.xlsx`)** | **177** | **70.0%** | Chiếm đa số tuyệt đối. Đa dạng từ 1 sheet đến nhiều sheet theo tháng/năm. |
+| **Excel (`.xlsx`)** | **176** | **69.8%** | Chiếm đa số tuyệt đối. Đa dạng từ 1 sheet đến nhiều sheet theo tháng/năm. |
 | **CSV (`.csv`)** | **30** | **11.9%** | Thường là hệ thống POS flat hoặc xuất từ phần mềm KiotViet / Sapo. |
 | **SQLite (`.sqlite`)** | **2** | **0.8%** | 2 SME (`biz_130` ở train và `dev_014` ở test) dùng cơ sở dữ liệu quan hệ hoàn chỉnh. |
 | **Tài liệu (`README.md`)** | **44** | 100% SME | Mô tả ngành hàng, quy ước và danh sách bảng của từng shop. |
@@ -71,7 +71,7 @@
 | Train | `biz_129` | Dữ liệu biz_129 | 6 | 10.56 MB | 0 | 5 | 0 | Sạch |
 | Train | `biz_130` | Dữ liệu biz_130 | 4 | 6.84 MB | 3 | 0 | 0 | Merged |
 | Public Test | `dev_001` | Dữ liệu dev_001 | 3 | 4.39 MB | 2 | 0 | 0 | Merged, Summary |
-| Public Test | `dev_002` | Dữ liệu dev_002 | 20 | 3.84 MB | 19 | 0 | 0 | Summary |
+| Public Test | `dev_002` | Dữ liệu dev_002 | 19 | 3.84 MB | 18 | 0 | 0 | Summary |
 | Public Test | `dev_003` | Dữ liệu dev_003 | 8 | 13.99 MB | 6 | 1 | 0 | Merged |
 | Public Test | `dev_004` | Dữ liệu dev_004 | 8 | 2.99 MB | 7 | 0 | 0 | Merged, Summary |
 | Public Test | `dev_005` | Dữ liệu dev_005 | 24 | 4.93 MB | 23 | 0 | 0 | Merged |
