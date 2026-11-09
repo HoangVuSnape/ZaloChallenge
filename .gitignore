@@ -24,3 +24,10 @@ wheels/
 
 # Local secrets
 /.env
+
+# Archify receipts record absolute local paths and tool locations; regenerate with `deliver`.
+# Keep only candidate.json and the HTML in each .archify/<type>-<slug>-<timestamp>/ folder.
+/.archify/*/*.delivery.json
+/.archify/*/*.finalize.json
+/.archify/*/*.finalize-summary.json
+/.archify/*/*.browser-check.json

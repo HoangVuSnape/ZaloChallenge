@@ -52,3 +52,7 @@ Default five-label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, 
 ### Domain docs
 
 Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
+
+### Diagrams (Archify)
+
+Use the repo copy at `.agents/skills/archify/` (locked in `skills-lock.json`), never a global install. Run every command from the repo root with the repo script, e.g. `node .agents/skills/archify/bin/archify.mjs doctor`. Write each diagram to `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` and set `meta.output` in `candidate.json` as a path relative to the repo root. Commit only `candidate.json` and the HTML; the `*.delivery.json`, `*.finalize*.json` and `*.browser-check.json` receipts hold absolute local paths and are git-ignored. `check` validates a committed HTML without them; `--require-provenance` needs a fresh `deliver` run first.
