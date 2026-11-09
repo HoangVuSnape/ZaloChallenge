@@ -1,0 +1,18 @@
+# Build context only. The Dockerfile COPYs just models/, training_code/, predict.sh,
+# README.md and src/. Patterns are relative to the context root, so the root-level `data`
+# entry below does NOT exclude training_code/data, which must ship (Docker guideline §9).
+.git
+.venv
+.env
+.agents
+.archify
+.scratch
+.claude
+.playwright-mcp
+data
+docs
+notebooks
+scripts
+tests
+**/__pycache__
+**/*.pyc

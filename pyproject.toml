@@ -1,5 +1,5 @@
 [project]
-name = "zalochallenge"
+name = "datamate"
 version = "0.1.0"
 description = "DataMate (Zalo AI Challenge 2026): offline agent answering Vietnamese questions over tabular business data"
 readme = "README.md"
@@ -19,10 +19,19 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "basedpyright>=1.39.3",
     "ipykernel>=7.4.0",
     "jupyterlab>=4.6.6",
+    "langchain-core>=1.7.6",
+    "langsmith>=0.14.17",
+    "pydantic>=2.14.3",
 ]
 
-[tool.uv]
-# Not an installable package yet; add a build-system and src/ layout when inference code exists.
-package = false
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12"]
+build-backend = "uv_build"
+
+[tool.basedpyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+failOnWarnings = false
