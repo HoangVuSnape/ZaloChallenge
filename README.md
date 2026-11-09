@@ -84,6 +84,7 @@ The agent reads `/data/data/<business_id>/` (data files + `README.md`), the spli
 | [`predict.sh`](predict.sh), [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), [`requirements.txt`](requirements.txt) | Mandatory submission items; see "Submission" below |
 | [`training_code/`](training_code/README.md) | Mandatory training and data-generation evidence shipped in the image (skeleton until packaging) |
 | [`docs/adr/`](docs/adr/) | Architecture decisions, including how this repo maps to the submission `/code/` layout |
+| [`docs/diagrams/`](docs/diagrams/) | Diagrams the team chooses to share (empty for now) |
 | [`scripts/README.md`](scripts/README.md) | Dev-only tools and the rule that frozen Phase 0 experiments are not moved |
 | [`docs/02_data_normalization/02_team_project_structure.md`](docs/02_data_normalization/02_team_project_structure.md) | Team layout, question/business-data boundaries and integration contract |
 | [`scripts/experiments/question_preprocessing/`](scripts/experiments/question_preprocessing/) | Development-only reference-question generation; not inference |

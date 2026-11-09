@@ -52,7 +52,7 @@ Vì vậy bộ test thật nằm ngoài `src/` và ngoài image là đúng. Cái
 
 - `src/datamate/` (hiện có `contracts/` và `__main__.py` báo lỗi vì pipeline chưa có), `tests/`, build backend `uv_build` trong `pyproject.toml` và test quy tắc import đã có; thêm gói mới không phải đổi cấu trúc. Cấu trúc bên trong package và quy tắc phụ thuộc xem [cấu trúc nhóm](../02_data_normalization/02_team_project_structure.md). Các mục bắt buộc của bài nộp (`predict.sh`, `requirements.txt`, `Dockerfile`, `.dockerignore`, `training_code/`) đã được tạo sẵn với nội dung trung thực: chúng báo "chưa cài đặt" chứ không giả vờ chạy. `tests/test_submission_layout.py` kiểm tra chúng không bị xóa hay hỏng.
 - `scripts/` có thể gọi `datamate`, nhưng `src/datamate/` không được import `scripts/` (test kiểm tra). `scripts/experiments/` giữ tự đủ để sao chép vào `training_code/data_generation/` mà không sửa import. Thí nghiệm Phase 0 trong `scripts/experiments/` bị đóng băng; xem `scripts/README.md`.
-- **Đổi tên thư mục gốc đang hoãn.** Khi đổi: (1) đổi thư mục, (2) `deactivate`, `uv sync` và kích hoạt lại `.venv` vì `VIRTUAL_ENV` và shebang giữ đường dẫn tuyệt đối cũ, (3) mở lại session AI ở thư mục mới, (4) chủ repo đổi tên remote GitHub (hiện `HoangVuSnape/ZaloChallenge`) rồi `git remote set-url origin <url mới>`. `.archify/` có receipt chứa đường dẫn cũ; không sửa tay vì sẽ sai sha256.
+- **Đổi tên thư mục gốc đang hoãn.** Khi đổi: (1) đổi thư mục, (2) `deactivate`, `uv sync` và kích hoạt lại `.venv` vì `VIRTUAL_ENV` và shebang giữ đường dẫn tuyệt đối cũ, (3) mở lại session AI ở thư mục mới, (4) chủ repo đổi tên remote GitHub (hiện `HoangVuSnape/ZaloChallenge`) rồi `git remote set-url origin <url mới>`.
 
 ## Phương án đã loại
 

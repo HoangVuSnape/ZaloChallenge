@@ -21,7 +21,7 @@ Giúp hai nhóm làm việc độc lập trên chuẩn hóa câu hỏi và chu�
 ```text
 README.md, AGENTS.md, CLAUDE.md, CONTEXT.md   Bắt đầu, quy tắc cho agent, thuật ngữ miền
 pyproject.toml, uv.lock, .python-version      Môi trường Python; `datamate` là package src-layout cài được
-skills-lock.json, .agents/skills/             Skill dùng chung của team (Archify chạy từ bản này, không dùng global)
+skills-lock.json, .agents/skills/             Skill dùng chung của team
 predict.sh, Dockerfile, .dockerignore         Bài nộp: entry point, image, build context (báo lỗi cho đến khi có pipeline)
 requirements.txt                              Sinh từ uv.lock bằng `uv export --no-dev --no-emit-project`, không sửa tay
 src/datamate/                                 Code inference (được nộp). Hiện có `contracts/` và `__main__.py`
@@ -40,7 +40,7 @@ scripts/                                      Tool phát triển, không nộp; 
 scripts/experiments/question_preprocessing/   Tool online tạo reference (đang dùng)
 scripts/experiments/*.py, archive/, tests/    Thí nghiệm Phase 0: ĐÓNG BĂNG, không di chuyển
 .scratch/                                     Spec, ticket, bản đồ công việc (issue tracker cục bộ)
-.archify/                                     Diagram: chỉ `candidate.json` và HTML được commit
+.archify/                                     Output của skill Archify, git-ignored (không commit); diagram muốn chia sẻ để vào `docs/diagrams/`
 notebooks/                                    Khám phá, không chứa logic production
 ```
 
