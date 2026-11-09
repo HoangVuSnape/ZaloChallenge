@@ -132,6 +132,22 @@ uv run --env-file .env python -m scripts.experiments.question_preprocessing.refe
 
 `--status` không gọi model và không cần key. `--resume` dùng cấu hình đã lưu; không truyền thêm `--model`, `--sample`, `--output-file` hoặc option cấu hình khác. Nếu run đã hoàn tất, resume không gọi lại model.
 
+### Chạy từng đợt để review rồi mới tiếp tục
+
+`--batch N` dừng sau N record **mới** của lần chạy đó. Khác `--limit`/`--sample`, `--batch` không thuộc cấu hình run nên có thể đổi ở mỗi lần `--resume`, và run vẫn nhắm tới **toàn bộ** tập đã chọn, theo đúng thứ tự file gốc.
+
+```bash
+# Đợt 1: 20 câu đầu tiên, rồi dừng ("paused 20/N").
+uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions \
+  --mode sequential --fallback --batch 20
+
+# Review "$RUN_DIR/questions.jsonl"; nếu ổn, chạy tiếp 100 câu nữa (hoặc bỏ --batch để chạy tới hết).
+uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions \
+  --resume "$RUN_DIR" --batch 100
+```
+
+Nếu prompt hoặc script phải đổi sau khi review đợt đầu, run cũ không resume được (fingerprint); khởi tạo run mới. `--batch` không dùng được với `--status`.
+
 | Trạng thái | Cần làm gì |
 |---|---|
 | `incomplete X/Y` | Chạy `--resume` khi sẵn sàng; tiếp tục từ câu chưa commit. |

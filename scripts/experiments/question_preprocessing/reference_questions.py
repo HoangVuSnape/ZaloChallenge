@@ -398,11 +398,15 @@ def main() -> None:
     subset.add_argument("--sample", type=int, help="Sample N selected questions reproducibly")
     parser.add_argument("--seed", type=int, help="Sample seed (default: 0)")
     parser.add_argument("--output-file", help="Comparison JSONL filename within the run directory")
+    parser.add_argument("--batch", type=int, help="Stop after N new records in this invocation; "
+                                                  "continue later with --resume (not part of the run config)")
     args = parser.parse_args()
     if args.resume or args.status:
         if any((args.model, args.models, args.fallback, args.mode, args.businesses,
                 args.limit is not None, args.sample is not None, args.seed is not None, args.output_file)):
             parser.error("--resume and --status do not accept configuration flags")
+        if args.batch is not None and (args.batch < 1 or args.status):
+            parser.error("--batch must be positive and applies only to a start or --resume")
         run = checked_run(args.resume or args.status)
         with locked_run(run):
             metadata, questions = load_run(run)
@@ -421,13 +425,15 @@ def main() -> None:
                 print(f"{run}: {state} {len(records)}/{len(questions)}")
                 return
             update_progress(run, metadata, records)
-            generate(run, metadata, questions, records)
+            generate(run, metadata, questions, records, args.batch)
         return
     mode = args.mode or "business"
     if (mode == "business" and not args.businesses) or (mode == "sequential" and args.businesses):
         parser.error("business mode requires --businesses; sequential mode rejects it")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
+    if args.batch is not None and args.batch < 1:
+        parser.error("--batch must be positive")
     if args.sample is not None and args.sample < 1:
         parser.error("--sample must be positive")
     if args.seed is not None and args.sample is None:
@@ -459,11 +465,11 @@ def main() -> None:
         records: list[dict[str, Any]] = []
         update_progress(run, metadata, records)
         print(f"Run directory: {run}", flush=True)
-        generate(run, metadata, questions, records)
+        generate(run, metadata, questions, records, args.batch)
 
 
 def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]],
-             records: list[dict[str, Any]]) -> None:
+             records: list[dict[str, Any]], batch: int | None = None) -> None:
     if len(records) == len(questions):
         print(f"{run}: complete {len(records)}/{len(questions)}")
         return
@@ -471,7 +477,11 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
     if not api_key:
         raise ValueError("OPENROUTER_API_KEY must be set")
     opener = urllib.request.build_opener(NoRedirect())
-    for index in range(len(records), len(questions)):
+    start = len(records)
+    for index in range(start, len(questions)):
+        if batch is not None and index - start >= batch:
+            print(f"{run}: paused {len(records)}/{len(questions)}; review, then --resume to continue")
+            return
         attempt = 0
         while (run / f"{index:06d}.attempt-{attempt + 1:04d}.json").exists():
             attempt += 1

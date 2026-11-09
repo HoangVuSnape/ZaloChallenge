@@ -104,6 +104,19 @@ class Phase1ResumeTests(unittest.TestCase):
     def start(self, *args):
         return self.cli("--mode", "sequential", "--model", FIRST, *args)
 
+    def test_batch_pauses_in_source_order_then_resume_continues(self):
+        self.start("--batch", "2")
+        run = self.run_dir()
+        self.assertEqual([r["id"] for r in rows(run / "questions.jsonl")], ["q-b", "q-a"])
+        self.assertEqual(json.loads((run / "run.json").read_text())["status"], "incomplete")
+        self.assertEqual(len(self.provider.calls), 2)
+        self.cli("--resume", run, "--batch", "1")
+        self.assertEqual([r["id"] for r in rows(run / "questions.jsonl")], ["q-b", "q-a", "q-c"])
+        self.assertEqual(json.loads((run / "run.json").read_text())["status"], "complete")
+        self.assertEqual(len(self.provider.calls), 3)
+        with self.assertRaises(SystemExit):
+            self.cli("--status", run, "--batch", "1")
+
     def test_sequential_skips_reserved_and_retains_file_order_and_sources(self):
         self.start()
         run = self.run_dir()
