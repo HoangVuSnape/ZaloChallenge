@@ -26,6 +26,6 @@ dev = [
     "pydantic>=2.14.3",
 ]
 
-[tool.uv]
-# Not an installable package yet; add a build-system and src/ layout when inference code exists.
-package = false
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12"]
+build-backend = "uv_build"

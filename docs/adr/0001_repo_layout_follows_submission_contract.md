@@ -39,8 +39,8 @@ Không vào image: `data/`, `docs/`, `notebook/`, `scripts/`, `tests/`, `.scratc
 
 ## Hệ quả
 
-- `src/datamate/` và `tests/` **chưa tồn tại**. Người triển khai tính năng runtime đầu tiên tạo chúng cùng cấu hình build trong `pyproject.toml` (hiện `package = false`). Cấu trúc bên trong package và quy tắc phụ thuộc xem [cấu trúc nhóm](../02_data_normalization/02_team_project_structure.md).
-- `scripts/experiments/` giữ tự đủ để có thể sao chép vào `training_code/data_generation/` mà không phải sửa import.
+- `src/datamate/` (hiện có `contracts/`), `tests/`, build backend `uv_build` trong `pyproject.toml` và test quy tắc import đã có; thêm gói mới không phải đổi cấu trúc. Cấu trúc bên trong package và quy tắc phụ thuộc xem [cấu trúc nhóm](../02_data_normalization/02_team_project_structure.md). `predict.sh`, `requirements.txt`, Dockerfile và `training_code/` được tạo khi đóng gói lần đầu.
+- `scripts/` có thể gọi `datamate`, nhưng `src/datamate/` không được import `scripts/` (test kiểm tra). `scripts/experiments/` giữ tự đủ để sao chép vào `training_code/data_generation/` mà không sửa import. Thí nghiệm Phase 0 trong `scripts/experiments/` bị đóng băng; xem `scripts/README.md`.
 - **Đổi tên thư mục gốc đang hoãn.** Khi đổi: (1) đổi thư mục, (2) `deactivate`, `uv sync` và kích hoạt lại `.venv` vì `VIRTUAL_ENV` và shebang giữ đường dẫn tuyệt đối cũ, (3) mở lại session AI ở thư mục mới, (4) chủ repo đổi tên remote GitHub (hiện `HoangVuSnape/ZaloChallenge`) rồi `git remote set-url origin <url mới>`. `.archify/` có receipt chứa đường dẫn cũ; không sửa tay vì sẽ sai sha256.
 
 ## Phương án đã loại

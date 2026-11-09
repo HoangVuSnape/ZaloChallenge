@@ -19,32 +19,40 @@ Giúp hai nhóm làm việc độc lập trên chuẩn hóa câu hỏi và chu�
 ## Cấu trúc hiện tại
 
 ```text
-README.md                                 Bắt đầu, ràng buộc và bản đồ repo
-pyproject.toml                            Môi trường Python và dependency dùng chung
-data/                                     Dữ liệu cuộc thi, output cục bộ; không commit
-docs/00_reviews/                          Đề bài, chấm điểm và quy định chính thức
-docs/02_data_normalization/               Đặc tả preprocessing và hướng dẫn nhóm
-docs/04_experiments/                      Phương pháp và kết quả thí nghiệm
-scripts/experiments/question_preprocessing/
-  reference_questions.py                  Tạo đề xuất tham chiếu online, chỉ dùng khi phát triển
-scripts/experiments/tests/                Kiểm thử các script thí nghiệm
-scripts/experiments/                      Các prototype và thí nghiệm hiện có
-scripts/profile_raw_tables.py             Thống kê cấu trúc dữ liệu, không phải loader
-notebook/                                 Khám phá và thử nghiệm
+README.md, AGENTS.md, CLAUDE.md, CONTEXT.md   Bắt đầu, quy tắc cho agent, thuật ngữ miền
+pyproject.toml, uv.lock, .python-version      Môi trường Python; `datamate` là package src-layout cài được
+skills-lock.json, .agents/skills/             Skill dùng chung của team (Archify chạy từ bản này, không dùng global)
+src/datamate/                                 Code inference (được nộp). Hiện có `contracts/`
+tests/                                        Test của src/: contracts, quy tắc import
+models/                                       Trọng số model, git-ignored (chỉ `.gitkeep`)
+data/                                         Dữ liệu cuộc thi và output cục bộ, git-ignored
+docs/00_reviews/                              Đề bài, chấm điểm, quy định chính thức
+docs/02_data_normalization/                   Đặc tả Phase 1 và hướng dẫn nhóm
+docs/04_experiments/                          Phương pháp và kết quả thí nghiệm
+docs/adr/, docs/agents/, docs/research/       Quyết định kiến trúc, cấu hình skill, tài liệu tham khảo
+scripts/                                      Tool phát triển, không nộp; xem scripts/README.md
+scripts/experiments/question_preprocessing/   Tool online tạo reference (đang dùng)
+scripts/experiments/*.py, archive/, tests/    Thí nghiệm Phase 0: ĐÓNG BĂNG, không di chuyển
+.scratch/                                     Spec, ticket, bản đồ công việc (issue tracker cục bộ)
+.archify/                                     Diagram: chỉ `candidate.json` và HTML được commit
+notebook/                                     Khám phá
 ```
+
+`docs/adr/`, `docs/agents/`, `docs/research/` không đánh số vì skill và công cụ mong đợi đúng tên thư mục này; các thư mục còn lại giữ quy ước đánh số.
 
 `reference_questions.py` không phải inference normalizer: nó gửi câu hỏi train tới OpenRouter, tạo proposal `unreviewed` và cần người duyệt. Chạy theo [hướng dẫn tạo reference](../04_experiments/09_phase_1_reference_generation.md). `materialize_train_sources.py` là prototype SQLite in-memory cho thí nghiệm train, không phải pipeline DuckDB production.
 
-**Chưa có** package runtime preprocessing hoặc pipeline insert dữ liệu vào DuckDB trong repository hiện tại. Các tên trong phần dưới là vị trí thống nhất cho code mới, không khẳng định chúng đã chạy được. Không tạo module rỗng hay dùng prototype online làm inference.
+**Chưa có** pipeline đọc nguồn hay nạp DuckDB. `src/datamate/` mới có `contracts/`; các gói còn lại được thêm khi có tính năng đầu tiên (xem bên dưới). Prototype online không bao giờ là code inference.
 
-## Cấu trúc runtime đã chốt (đích, chưa tồn tại)
+## Cấu trúc runtime đã chốt
 
-Khi triển khai inference, tạo package cài đặt được theo `src/` và cấu hình build trong `pyproject.toml`. Package đặt theo **miền chức năng**, không theo số phase: tên phase đổi, miền thì không. Người triển khai tính năng đầu tiên tạo package và test của chính tính năng đó; không thêm placeholder.
+Package đặt theo **miền chức năng**, không theo số phase: tên phase đổi, miền thì không. Cài đặt: `uv sync` (editable, build backend `uv_build`). Chạy test: `python -m unittest discover -s tests -t .`.
 
 ```text
 src/datamate/
-  contracts/                Kiểu dữ liệu dùng chung, chỉ dữ liệu: SourceRef, Coverage, Issue, Budget,
-                            Interpretation, QuestionRecord, EntityLink, Trace. Không I/O, không logic.
+  contracts/                CÓ SẴN. Kiểu dùng chung, chỉ dữ liệu: Scope, SourceRef, Region, Budget, Coverage,
+                            Issue, OperationResult và các tập giá trị cố định của spec §3.0.
+                            Chủ gói sẽ thêm Interpretation, QuestionRecord, EntityLink, Trace khi cần.
   values/                   Parse số/ngày thành candidate (§3.3); hàm thuần, dùng cho cả cột dữ liệu và span câu hỏi.
   question_preprocessing/   NFC + span, teencode, Telex/VNI, prepare_question, refine_question (§3.6–3.7).
   business_data/            Catalog, đọc nguồn (csv/xlsx/sqlite), vùng bảng/header/view, column role,
@@ -55,12 +63,12 @@ src/datamate/
                             ghi submission.jsonl (append + flush) và log theo Docker guideline.
   resources/                Từ điển có version đóng gói cùng package (teencode...).
   __main__.py               Điểm vào cho predict.sh.
-tests/                      Phản chiếu package + integration/ + fixtures/ tổng hợp.
+tests/                      Phản chiếu package; thêm integration/ và fixtures/ tổng hợp khi có.
 ```
 
-Hình dung ở cấp repo khi nộp bài: `predict.sh`, `requirements.txt`, `README.md`, `src/` (inference), `models/`, `training_code/`. Bảng ánh xạ repo → `/code/` và các thư mục không vào image: [ADR 0001](../adr/0001_repo_layout_follows_submission_contract.md). Vì vậy `scripts/experiments/` giữ tự đủ, không import ngược từ `src/` ngoài `contracts`.
+Cấu hình build, thư mục `tests/` và test quy tắc import đã có, nên **thêm một gói không cần đổi cấu trúc**. Người làm tính năng đầu tiên của gói tạo `src/datamate/<gói>/` cùng test của nó. Test `tests/test_import_boundaries.py` áp dụng quy tắc phụ thuộc dưới đây và thất bại với gói chưa được khai báo, nên khai báo gói vào `ALLOWED` và vào tài liệu này trong cùng thay đổi. Không tạo module hay thư mục rỗng chỉ để giữ chỗ.
 
-Các thư mục này là **đích dự kiến**; chưa có lệnh import hay entrypoint nào được đảm bảo. Không di chuyển các prototype đang được dùng chỉ để khớp sơ đồ: mỗi lần chuyển phải cập nhật import, lệnh, test và fingerprint.
+Phần nộp bài (`predict.sh`, `requirements.txt`, `training_code/`, Dockerfile) được tạo cùng lần đóng gói đầu tiên; ánh xạ repo → `/code/` ở [ADR 0001](../adr/0001_repo_layout_follows_submission_contract.md). `scripts/` có thể gọi `datamate`; `src/datamate/` **không** import `scripts/`, thư viện mạng hay công cụ phát triển (test kiểm tra).
 
 ### Quy tắc phụ thuộc
 
@@ -76,7 +84,7 @@ runtime                   → tất cả
 
 - `question_preprocessing` **không** import `business_data`/`storage`/`linking`: `prepare_question` chỉ phụ thuộc câu hỏi và từ điển (§3.0). `refine_question` nhận kết quả search dưới dạng kiểu trong `contracts`.
 - `business_data` không import `question_preprocessing`. Chỉ `linking` và `runtime` thấy cả hai nhánh.
-- `contracts` chỉ đổi khi cả hai nhóm đồng ý (cùng PR cập nhật consumer và đặc tả §3.9). Kiểm tra quy tắc import bằng một test đọc AST khi package đầu tiên được tạo.
+- `contracts` chỉ đổi khi cả hai nhóm đồng ý (cùng PR cập nhật consumer và đặc tả §3.9). `tests/test_import_boundaries.py` đọc AST để kiểm các quy tắc này.
 - Không có `utils/`: mỗi hàm thuộc miền nào thì ở miền đó. Chưa có `cleaning`: spec không có chế độ "bảng sạch tốt nhất"; chỉ có view/interpretation được chọn tường minh.
 - Số liệu budget chưa đo (§3.11) nên không đặt vào file cấu hình; giá trị mặc định nằm trong code, kèm version vào fingerprint.
 

@@ -25,6 +25,10 @@ wheels/
 # Local secrets
 /.env
 
+# Model weights are packaged into the image, never committed (see docs/adr/0001).
+/models/*
+!/models/.gitkeep
+
 # Archify receipts record absolute local paths and tool locations; regenerate with `deliver`.
 # Keep only candidate.json and the HTML in each .archify/<type>-<slug>-<timestamp>/ folder.
 /.archify/*/*.delivery.json

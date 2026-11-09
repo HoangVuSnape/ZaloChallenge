@@ -78,15 +78,22 @@ The agent reads `/data/data/<business_id>/` (data files + `README.md`), the spli
 | `docs/00_reviews/assets/` | Original official PDFs and images |
 | `data/` | Competition data (git-ignored, see below) |
 | `notebook/` | Exploration notebooks |
+| [`src/datamate/`](src/datamate/) | Inference code shipped in the image (src layout; currently `contracts/`) |
+| `tests/` | Tests for `src/datamate/`, including package import-boundary rules |
+| `models/` | Model weights (git-ignored; packaged into the image) |
+| [`docs/adr/`](docs/adr/) | Architecture decisions, including how this repo maps to the submission `/code/` layout |
+| [`scripts/README.md`](scripts/README.md) | Dev-only tools and the rule that frozen Phase 0 experiments are not moved |
 | [`docs/02_data_normalization/02_team_project_structure.md`](docs/02_data_normalization/02_team_project_structure.md) | Team layout, question/business-data boundaries and integration contract |
 | [`scripts/experiments/question_preprocessing/`](scripts/experiments/question_preprocessing/) | Development-only reference-question generation; not inference |
 | `scripts/experiments/` | Train-only prototypes and experiments, including source-reading experiments |
 
 ## Team workflows
 
-Question preprocessing and business-data/DuckDB preparation are separate work streams. See the [team project structure](docs/02_data_normalization/02_team_project_structure.md) for ownership, intended runtime layout and evidence/coverage handoff, and [ADR 0001](docs/adr/0001_repo_layout_follows_submission_contract.md) for how the repository maps to the organizers' `/code/` submission layout. The [reference-generation guide](docs/04_experiments/09_phase_1_reference_generation.md) describes the existing online development tool.
+Question preprocessing and business-data/DuckDB preparation are separate work streams. See the [team project structure](docs/02_data_normalization/02_team_project_structure.md) for ownership, runtime package layout, dependency rules and the evidence/coverage handoff, and [ADR 0001](docs/adr/0001_repo_layout_follows_submission_contract.md) for how the repository maps to the organizers' `/code/` submission layout. The [reference-generation guide](docs/04_experiments/09_phase_1_reference_generation.md) describes the existing online development tool.
 
-The runtime preprocessing package and DuckDB ingestion are **not yet implemented**; existing scripts are experiments, not a submission pipeline. New inference code must run offline and preserve access to the original business data.
+Setup and checks: `uv sync`, then `python -m unittest discover -s tests -t .` (runtime package) and `python -m unittest discover -s scripts/experiments/tests` (experiment tools).
+
+Only `src/datamate/contracts/` exists so far; the source readers, DuckDB ingestion and question normalizer are **not yet implemented**, and existing scripts are experiments, not a submission pipeline. New inference code must run offline and preserve access to the original business data.
 
 ## Getting the data
 

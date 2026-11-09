@@ -39,6 +39,13 @@ To score yourself, run on `data/train/train/` and compare to `answers.jsonl` usi
 
 New docs follow [`docs/00_reviews/00_documentation_guidelines.md`](docs/00_reviews/00_documentation_guidelines.md): numbered snake_case files, YAML front matter with `author` / `model` / `role`, and an Agent Attribution callout. Never commit anything under `data/`.
 
+## Code layout
+
+- Inference code lives only in `src/datamate/<domain>/` (src layout; `uv sync` installs it editable). Tests for it live in `tests/`; run `python -m unittest discover -s tests -t .`.
+- Dependency directions and ownership: [`docs/02_data_normalization/02_team_project_structure.md`](docs/02_data_normalization/02_team_project_structure.md). `tests/test_import_boundaries.py` enforces them, and fails for an undeclared package or any network/dev-only import.
+- `scripts/` is development-only. Never import it from `src/`. Do not move or rename the flat Phase 0 files in `scripts/experiments/`; see `scripts/README.md`.
+- Repo ↔ submission mapping: [`docs/adr/0001_repo_layout_follows_submission_contract.md`](docs/adr/0001_repo_layout_follows_submission_contract.md).
+
 ## Agent skills
 
 ### Issue tracker
