@@ -38,3 +38,17 @@ To score yourself, run on `data/train/train/` and compare to `answers.jsonl` usi
 ## Documentation conventions
 
 New docs follow [`docs/00_reviews/00_documentation_guidelines.md`](docs/00_reviews/00_documentation_guidelines.md): numbered snake_case files, YAML front matter with `author` / `model` / `role`, and an Agent Attribution callout. Never commit anything under `data/`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as local markdown files under `.scratch/<effort>/` on the working branch (current map: `.scratch/phase1-preprocessing/map.md`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
