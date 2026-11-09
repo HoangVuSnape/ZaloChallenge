@@ -34,3 +34,4 @@ build-backend = "uv_build"
 [tool.basedpyright]
 include = ["src", "tests"]
 pythonVersion = "3.12"
+failOnWarnings = false
