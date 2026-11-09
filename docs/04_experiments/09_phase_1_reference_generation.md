@@ -156,6 +156,8 @@ Hướng dẫn này mô tả tạo đề xuất, không thay thế quy trình re
 
 ## Observed development runs
 
+The local artifacts for the exploratory runs described below were deleted during cleanup; these notes are historical and the runs cannot be resumed or independently inspected from this workspace.
+
 OpenRouter smoke checks produced one unreviewed development record with `liquid/lfm-3-1.7b:free` and one through `openrouter/free` (which reported `nvidia/nemotron-3.5-super-vl:free`). Another LFM attempt returned invalid span offsets and was rejected. These checks establish routing and structural behavior, not normalization quality.
 
 Two isolated GPT-5.6 Luna (`low`) runs produced three unreviewed records each, for `biz_101` and `biz_102`. Their source text, offsets, captured instructions and model selector were checked; these runs predate the explicit completion marker. Later runs produced one unreviewed record each for `biz_103` and `biz_108` with completion markers. These are initial samples, not the complete development corpus. Local smoke runs used Bun 1.3.12, below the SDK's declared minimum; rerun with a supported Bun version for a supported environment.
