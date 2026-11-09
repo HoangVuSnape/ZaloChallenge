@@ -17,7 +17,7 @@ from openpyxl import load_workbook
 from openpyxl.styles.numbers import is_date_format
 
 ROOT = Path(__file__).resolve().parents[1]
-SPLITS = {'train': ROOT / 'data/train/train', 'public_test': ROOT / 'data/public_test'}
+SPLITS = {'train': ROOT / 'data/raw/train', 'public_test': ROOT / 'data/raw/public_test'}
 C = collections.Counter
 
 def populated(row):

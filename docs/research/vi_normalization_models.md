@@ -238,7 +238,7 @@ Source: [model card](https://huggingface.co/visolex/visobert-normalizer-mix100),
    largely unsolved by small models.
 3. **The main LLM may already cope.** A 7–14B Vietnamese-capable LLM may read
    unaccented text well. The normalizer is worth adding only if it improves accuracy
-   on `data/train/train`, measured on the ~26% no-diacritic subset.
+   on `data/raw/train`, measured on the ~26% no-diacritic subset.
 4. **Licence and cutoff.**
    - Pin the SHAs above.
    - Re-check that no pinned revision is dated on or after 26 Oct 2026.

@@ -37,7 +37,10 @@ The earlier development pilot also inspected question text from `biz_101`, `biz_
 
 After freezing the baselines, candidate revisions and development-derived thresholds, and only in the isolated evaluation workflow, sample exactly ten train questions per selected business without replacement. Use Python 3.12.13 `random.Random(20261109)`, one RNG instance, businesses in the exact order in the table, and each business's records in their original `questions.jsonl` line order. Call `rng.sample(records, 10)` once per business, sequentially. Each question within a selected business has inclusion probability 10/N as above; selection is not stratified by type, difficulty or label. Business selection was purposive, so no random business inclusion probability or overall population inclusion probability is claimed.
 
-Input: `data/train/train/questions.jsonl`, SHA-256 `b258ebd978a6d51b3b0b431b26926f958e56522beeb7da2984fea8333e21cec1`. Verify the hash before sampling; if it differs, stop and record a new dataset/version and protocol rather than silently resampling. Also check unique question IDs and the six counts above. The local existing `scripts/experiments/prepare_normalization_labels.py` implements this procedure with SHA-256 `d54d838e5620ca91a417ec38b3d7b088af7cc934583375d9be71ad4489d0fa7f`; verify its hash first. From the repository root, after freezing:
+> [!NOTE]
+> This manifest is retired. The hash of `scripts/experiments/prepare_normalization_labels.py` cited below is for the version before the local data reorganization (`data/train/train/` became `data/raw/train/`); only data paths changed in that script.
+
+Input: `data/raw/train/questions.jsonl`, SHA-256 `b258ebd978a6d51b3b0b431b26926f958e56522beeb7da2984fea8333e21cec1`. Verify the hash before sampling; if it differs, stop and record a new dataset/version and protocol rather than silently resampling. Also check unique question IDs and the six counts above. The local existing `scripts/experiments/prepare_normalization_labels.py` implements this procedure with SHA-256 `d54d838e5620ca91a417ec38b3d7b088af7cc934583375d9be71ad4489d0fa7f`; verify its hash first. From the repository root, after freezing:
 ```bash
 .venv/bin/python -m scripts.experiments.prepare_normalization_labels \
   --businesses biz_104 biz_113 biz_116 biz_117 biz_120 biz_129 \

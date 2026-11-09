@@ -82,7 +82,7 @@ def load(path):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('predictions',type=Path);p.add_argument('--reference',type=Path,default=Path('data/train/train/answers.jsonl'));p.add_argument('--sample-template',type=Path);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('predictions',type=Path);p.add_argument('--reference',type=Path,default=Path('data/raw/train/answers.jsonl'));p.add_argument('--sample-template',type=Path);args=p.parse_args()
     refs=load(args.reference);preds=load(args.predictions)
     if args.sample_template:
         sample=json.loads(args.sample_template.read_text())

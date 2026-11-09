@@ -41,7 +41,7 @@ def main():
     sample=json.loads(args.sample.read_text())
     if sample.get('split')!='train':raise ValueError('train-only dataset')
     questions={};answers={}
-    for path,target in ((Path('data/train/train/questions.jsonl'),questions),(Path('data/train/train/answers.jsonl'),answers)):
+    for path,target in ((Path('data/raw/train/questions.jsonl'),questions),(Path('data/raw/train/answers.jsonl'),answers)):
         for line in path.read_text().splitlines():
             item=json.loads(line);target[item['id']]=item
     selected=[]

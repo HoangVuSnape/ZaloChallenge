@@ -50,7 +50,7 @@ def main():
     sample=json.loads(args.sample.read_text()); a=json.loads(args.spell.read_text())['records']; b=json.loads(args.diacritic.read_text())['records']
     if sample.get('split')!='train' or len(a)!=len(b) or len(a)!=len(sample['records']):raise ValueError('invalid sample')
     originals={}
-    with Path('data/train/train/questions.jsonl').open(encoding='utf-8') as f:
+    with Path('data/raw/train/questions.jsonl').open(encoding='utf-8') as f:
         for line in f:
             r=json.loads(line);originals[r['id']]=r
     groups=defaultdict(list)
@@ -60,7 +60,7 @@ def main():
             raise ValueError('sample or condition mismatch')
         groups[selected['business_id']].append((orig,x,y))
     args.outdir.mkdir(parents=True,exist_ok=True)
-    rulebook=Path('data/train/train/rulebook.md').read_text()
+    rulebook=Path('data/raw/train/rulebook.md').read_text()
     last_call=0
     for business, records in groups.items():
         db,coverage=materialize(business,max_rows=100_000)
@@ -77,7 +77,7 @@ def main():
                 preview=query(db,'SELECT * FROM "'+unit['table']+'" LIMIT 3')['rows']
                 columns=[{'sql_column':'c'+str(i).zfill(3),'first_row':preview[0][i] if preview else None} for i in range(1,unit['columns']+1)]
                 schema.append({**unit,'columns_detail':columns,'preview':preview,'optional_header_view':add_header_candidate_view(db,unit)})
-            readme=(Path('data/train/train/data')/business/'README.md').read_text()
+            readme=(Path('data/raw/train/data')/business/'README.md').read_text()
             for variant in ('raw','rules','spell','diacritic'):
                 path=args.outdir/(business+'-'+variant+'.json')
                 questions=[]

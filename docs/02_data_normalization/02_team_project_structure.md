@@ -25,7 +25,10 @@ skills-lock.json, .agents/skills/             Skill dùng chung của team (Arch
 src/datamate/                                 Code inference (được nộp). Hiện có `contracts/`
 tests/                                        Test của src/: contracts, quy tắc import
 models/                                       Trọng số model, git-ignored (chỉ `.gitkeep`)
-data/                                         Dữ liệu cuộc thi và output cục bộ, git-ignored
+data/raw/<split>/                             Dữ liệu chính thức, chỉ đọc; mỗi split có cùng hình dạng với `/data` của container
+data/derived/<artifact>/<run>/                Output do code sinh từ raw, xoá và sinh lại được
+data/labels/<artifact>/                       Nhãn đã được người duyệt, không sinh lại được (tạo khi có review đầu tiên)
+data/datazip/                                 File zip tải về. Cả `data/` đều git-ignored; quy tắc xem README
 docs/00_reviews/                              Đề bài, chấm điểm, quy định chính thức
 docs/02_data_normalization/                   Đặc tả Phase 1 và hướng dẫn nhóm
 docs/04_experiments/                          Phương pháp và kết quả thí nghiệm

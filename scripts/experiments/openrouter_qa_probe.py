@@ -51,7 +51,7 @@ def main():
     if chosen['id']!=prediction['id'] or chosen['raw_question']!=prediction['raw']:raise ValueError('sample mismatch')
     question=prediction[args.variant]
     source_questions={}
-    with Path('data/train/train/questions.jsonl').open(encoding='utf-8') as f:
+    with Path('data/raw/train/questions.jsonl').open(encoding='utf-8') as f:
         for line in f:
             item=json.loads(line);source_questions[item['id']]=item
     original=source_questions.get(chosen['id'])
@@ -67,8 +67,8 @@ def main():
             columns=[{'sql_column':'c'+str(i).zfill(3), 'first_row':preview[0][i] if preview else None, 'examples':[row[i] for row in preview[1:] if len(row)>i]} for i in range(1,unit['columns']+1)]
             view=add_header_candidate_view(db,unit)
             schema.append({**unit,'columns_detail':columns,'preview':preview,'optional_header_view':view})
-        rulebook=Path('data/train/train/rulebook.md').read_text()
-        readme=(Path('data/train/train/data')/chosen['business_id']/'README.md').read_text()
+        rulebook=Path('data/raw/train/rulebook.md').read_text()
+        readme=(Path('data/raw/train/data')/chosen['business_id']/'README.md').read_text()
         prompt=('You are a Vietnamese business data analyst. Return exactly one JSON object with keys type and sql. '
                 'type must be number, percent, string, date, boolean, list, table or abstain. '
                 'For a value type provide one SQLite SELECT that returns the answer. '

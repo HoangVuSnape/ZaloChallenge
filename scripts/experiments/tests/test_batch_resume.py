@@ -29,9 +29,9 @@ class BatchResumeTests(unittest.TestCase):
             real_path=Path
             def fake_path(arg):
                 value=str(arg)
-                if value=='data/train/train/questions.jsonl':return source
-                if value=='data/train/train/rulebook.md':return rulebook
-                if value=='data/train/train/data':return root/'data'
+                if value=='data/raw/train/questions.jsonl':return source
+                if value=='data/raw/train/rulebook.md':return rulebook
+                if value=='data/raw/train/data':return root/'data'
                 return real_path(arg)
             fake_data=root/'data'/'fake';fake_data.mkdir(parents=True);(fake_data/'README.md').write_text('synthetic')
             args=['prog','--sample',str(sample),'--spell',str(spell),'--diacritic',str(dia),'--outdir',str(out)]

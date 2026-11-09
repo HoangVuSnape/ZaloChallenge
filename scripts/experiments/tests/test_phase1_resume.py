@@ -68,7 +68,7 @@ class Phase1ResumeTests(unittest.TestCase):
         root = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         self.data = root / "data"
         self.data.mkdir()
-        self.output = self.data / "references"
+        self.output = self.data / "derived" / "references"
         self.train = self.data / "train.jsonl"
         self.source = [
             {"id": "q-b", "business_id": "biz_011", "question": "Second business first", "as_of_date": "2024-01-02"},
@@ -96,6 +96,14 @@ class Phase1ResumeTests(unittest.TestCase):
 
     def start(self, *args):
         return self.cli("--mode", "sequential", "--model", FIRST, *args)
+
+    def test_output_outside_derived_is_rejected_before_any_call(self):
+        for forbidden in (self.data / "raw" / "references", self.data / "references"):
+            with self.subTest(output=forbidden), patch.object(generator, "OUTPUT", forbidden):
+                with self.assertRaises(ValueError):
+                    self.start()
+                self.assertFalse(forbidden.exists())
+        self.assertEqual(len(self.provider.calls), 0)
 
     def test_batch_pauses_in_source_order_then_resume_continues(self):
         self.start("--batch", "2")

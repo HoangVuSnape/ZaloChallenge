@@ -16,5 +16,6 @@ Development-only tools. Nothing here is packaged for inference, and `src/datamat
 3. Keep competition data, outputs and logs under git-ignored `data/`. Never commit keys or `.env`.
 4. Logic that inference needs belongs in `src/datamate/`, written for offline use and tested there. A script may call into `datamate`; the reverse is forbidden.
 5. When a tool generates training data through a hosted API, keep its prompts and raw responses so they can be packaged under `training_code/data_generation/` (see [ADR 0001](../docs/adr/0001_repo_layout_follows_submission_contract.md)).
+6. Read official data only from `data/raw/<split>/` and write only to `data/derived/<artifact>/<run>/` (regenerable) or `data/labels/<artifact>/` (human-reviewed). See the README "Local data layout".
 
 Tests for a tool live in `scripts/experiments/tests/` (module path `scripts.experiments.tests.test_<name>`). Run all experiment tests from the repo root with `python -m unittest discover -s scripts/experiments/tests`.

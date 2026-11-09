@@ -20,11 +20,11 @@ Pipeline dùng LangChain để ghép prompt và parse response theo schema Pydan
 > - Chỉ tạo đề xuất từ câu hỏi train; không dùng câu hỏi public/private test hoặc `answers.jsonl`.
 > - Generator xử lý **toàn bộ** câu train, kể cả 6 business trong [holdout manifest](08_phase_1_evaluation_holdout.md); manifest đó đã **retired** nên các business này là dữ liệu development, không còn là tập đánh giá độc lập.
 > - Câu hỏi được gửi tới OpenRouter và provider được chọn. Provider miễn phí có thể lưu hoặc sử dụng prompt/response để huấn luyện; kiểm tra chính sách dữ liệu trước khi chạy.
-> - Không commit dữ liệu, output, prompt, response hoặc API key. Dữ liệu dưới `data/phase1_reference_questions/` được git-ignore.
+> - Không commit dữ liệu, output, prompt, response hoặc API key. Dữ liệu dưới `data/derived/reference_questions/` được git-ignore.
 
 ## 1. Chuẩn bị
 
-Chạy các lệnh từ thư mục gốc repository. Cần có `uv`, môi trường Python phù hợp với `pyproject.toml`, dữ liệu `data/train/train/questions.jsonl` đúng phiên bản đã chốt, kết nối mạng và OpenRouter API key.
+Chạy các lệnh từ thư mục gốc repository. Cần có `uv`, môi trường Python phù hợp với `pyproject.toml`, dữ liệu `data/raw/train/questions.jsonl` đúng phiên bản đã chốt, kết nối mạng và OpenRouter API key.
 
 ```bash
 uv sync --group dev
@@ -112,7 +112,7 @@ Mỗi dòng trong file đối chiếu là một JSON object. Ví dụ **dữ li�
 Để đọc file, thay đường dẫn bằng run thực tế:
 
 ```bash
-RUN_DIR="data/phase1_reference_questions/<run-id>"
+RUN_DIR="data/derived/reference_questions/<run-id>"
 cat "$RUN_DIR/sample_10.jsonl"
 ```
 
@@ -125,7 +125,7 @@ Nếu `normalized_question` là `null`, xem `alternatives` và `unresolved` tron
 Thay `<run-id>` bằng tên thư mục đã lưu từ dòng `Run directory:`:
 
 ```bash
-RUN_DIR="data/phase1_reference_questions/<run-id>"
+RUN_DIR="data/derived/reference_questions/<run-id>"
 uv run python -m scripts.experiments.question_preprocessing.reference_questions --status "$RUN_DIR"
 uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions --resume "$RUN_DIR"
 ```

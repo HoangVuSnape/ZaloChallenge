@@ -16,7 +16,7 @@ def validate_inputs(data):
     if data.get('split') != 'train' or not records or len({r['id'] for r in records}) != len(records):
         raise ValueError('expected nonempty unique train records')
     originals = {}
-    with (ROOT / 'data/train/train/questions.jsonl').open(encoding='utf-8') as f:
+    with (ROOT / 'data/raw/train/questions.jsonl').open(encoding='utf-8') as f:
         for line in f:
             row = json.loads(line)
             originals[row['id']] = (row['business_id'], row['question'])

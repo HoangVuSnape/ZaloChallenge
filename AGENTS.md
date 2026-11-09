@@ -6,7 +6,7 @@ You are helping a team build a solution for **DataMate (Zalo AI Challenge 2026)*
 
 1. [`README.md`](README.md): task, answer formats, hard constraints, data facts.
 2. [`docs/00_reviews/Evaluation.md`](docs/00_reviews/Evaluation.md): exact matching rules. Format errors score −1.
-3. [`docs/00_reviews/Data.md`](docs/00_reviews/Data.md) and `data/train/train/rulebook.md`: default business rules and answer formatting rules.
+3. [`docs/00_reviews/Data.md`](docs/00_reviews/Data.md) and `data/raw/train/rulebook.md`: default business rules and answer formatting rules.
 4. [`docs/00_reviews/Docker_guideline.md`](docs/00_reviews/Docker_guideline.md): before writing anything that touches `/data`, `/result`, logging, `predict.sh` or the Docker image.
 5. [`docs/00_reviews/01_open_questions.md`](docs/00_reviews/01_open_questions.md): resolved ambiguities. Do not re-introduce assumptions marked wrong there.
 
@@ -30,10 +30,10 @@ Docs with `status: "official"` in their front matter are the organizers' texts (
 
 | Split | Path |
 |---|---|
-| Train (with answers) | `data/train/train/` |
-| Public test | `data/public_test/` |
+| Train (with answers) | `data/raw/train/` |
+| Public test | `data/raw/public_test/` |
 
-To score yourself, run on `data/train/train/` and compare to `answers.jsonl` using the matching rules in `Evaluation.md` (string normalization: NFC → lowercase → non-alphanumerics to space → collapse whitespace; accept any `alias`).
+To score yourself, run on `data/raw/train/` and compare to `answers.jsonl` using the matching rules in `Evaluation.md` (string normalization: NFC → lowercase → non-alphanumerics to space → collapse whitespace; accept any `alias`).
 
 ## Documentation conventions
 
@@ -45,6 +45,7 @@ New docs follow [`docs/00_reviews/00_documentation_guidelines.md`](docs/00_revie
 - Dependency directions and ownership: [`docs/02_data_normalization/02_team_project_structure.md`](docs/02_data_normalization/02_team_project_structure.md). `tests/test_import_boundaries.py` enforces them, and fails for an undeclared package or any network/dev-only import.
 - `scripts/` is development-only. Never import it from `src/`. Do not move or rename the flat Phase 0 files in `scripts/experiments/`; see `scripts/README.md`.
 - Repo ↔ submission mapping: [`docs/adr/0001_repo_layout_follows_submission_contract.md`](docs/adr/0001_repo_layout_follows_submission_contract.md).
+- Data layout: `data/raw/<split>/` is read-only official data; code writes only to `data/derived/` (regenerable) or `data/labels/` (human-reviewed). See README "Local data layout".
 
 ## Agent skills
 

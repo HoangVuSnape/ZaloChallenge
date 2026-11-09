@@ -14,7 +14,7 @@ from pathlib import Path
 from python_calamine import CalamineWorkbook
 from profile_questions import no_marks
 
-BASE = Path(__file__).resolve().parents[1] / 'data/train/train'
+BASE = Path(__file__).resolve().parents[1] / 'data/raw/train'
 WORD = re.compile(r'[^\W_]+', re.UNICODE)
 
 def norm(s):

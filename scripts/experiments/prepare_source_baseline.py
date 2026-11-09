@@ -13,7 +13,7 @@ def main():
     sample=json.loads(args.sample.read_text())
     if sample.get('split')!='train':p.error('only train sample allowed')
     originals={}
-    for line in Path('data/train/train/questions.jsonl').read_text().splitlines():
+    for line in Path('data/raw/train/questions.jsonl').read_text().splitlines():
         q=json.loads(line);originals[q['id']]=q
     groups=defaultdict(dict)
     for row in sample['records']:

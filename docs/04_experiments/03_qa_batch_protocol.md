@@ -18,6 +18,9 @@ Compare the unchanged question, the same experimental two-rule input, and each o
 
 The pre-call SHA-256 hashes of the batch runner (preserved at `scripts/experiments/archive/openrouter_batch_qa_v1.py`), materializer, restricted query gate and local scorer are respectively `9b33e94d071163b248f1a6c0dee0287a95ee383c4da7065a144c502fd9e032bb`, `8fd240d0ed1de724b143ca997ccb687a5e019b9e33146eb4ff18b2e13661548c`, `4c69ff6861f596c45f2d75c48b97318f0623e6e9d7ed7665b3aa2c886de6e441` and `566708546931492bd76a257d199e685f2884dbc5250fc6e3d4e28738267c7aa0`. A provider rate-limit failure stops the run and is not treated as evidence of QA performance.
 
+> [!NOTE]
+> The hashes above identify the scripts before the local data directory was reorganized (`data/train/train/` became `data/raw/train/`). `scripts/experiments/archive/openrouter_batch_qa_v1.py` is preserved unchanged and still matches its hash, so it points at the old path. `materialize_train_sources.py` differed from its hashed version only in the data path when it was updated; use git history before the "data layout" commit to reproduce the hashed versions.
+
 This is a **feasibility comparison** of an incomplete QA prototype and a two-rule baseline, not the agreed final normalization evaluation. The QA model was developed against other train questions, the provider is remote and may be nondeterministic, source interpretation remains uncertain, and no independently reviewed normalization/entity labels or target RTX 5090 timings are available. Do not adopt a model or treat the evaluation-only QA model's cost/parameters as an inference budget recommendation. Report coverage, provider failures, unanswered questions, source limitations and any deviations. If results guide development, this sample becomes development data for the changed system. A higher-quality final assessment still needs a validated baseline and independently reviewed train labels.
 
 > [!INFO] **Agent Attribution**

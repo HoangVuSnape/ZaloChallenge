@@ -9,4 +9,4 @@
 - [ ] Generate only from train questions; reject every public-test or private-test question before generation.
 - [ ] Produce UTF-8 JSONL records conforming to canonical spec §3.15, with exact raw text, proposed text or null, alternatives, valid zero-based end-exclusive code-point offsets and `unreviewed` status.
 - [ ] Preserve meaning, names, codes and numbers unless source evidence supports a reading; do not resolve relative time, apply business rules or invent information.
-- [ ] Store records and per-run pipeline/model, date, settings, exact instructions and raw responses under git-ignored `data/phase1_reference_questions/`; do not use the hosted pipeline at inference.
+- [ ] Store records and per-run pipeline/model, date, settings, exact instructions and raw responses under git-ignored `data/derived/reference_questions/`; do not use the hosted pipeline at inference.

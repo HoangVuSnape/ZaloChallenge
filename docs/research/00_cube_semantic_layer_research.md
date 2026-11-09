@@ -29,11 +29,11 @@ Ví dụ khái niệm trong DataMate, nếu nguồn thực sự hỗ trợ:
 - **Measure**: số lượng đã bán, hoặc doanh thu được định nghĩa theo rulebook của split đang chạy.
 - **Relationship**: liên hệ giữa dòng hàng và đơn hàng, *chỉ khi có đủ bằng chứng về khóa và hạt dữ liệu*.
 
-Các định nghĩa này cần được tạo từ dữ liệu, README và rulebook đang dùng. Cube không tự xác nhận rằng một cột tên `thành tiền` là doanh thu hợp lệ hay một khóa join là duy nhất. Đây là suy luận về yêu cầu tích hợp, không phải kết quả thử nghiệm. Nhà tổ chức nêu quy tắc mặc định về doanh thu, loại đơn hủy/trả và rulebook khác theo split: [Data](../00_reviews/Data.md), [rulebook của train](../../data/train/train/rulebook.md).
+Các định nghĩa này cần được tạo từ dữ liệu, README và rulebook đang dùng. Cube không tự xác nhận rằng một cột tên `thành tiền` là doanh thu hợp lệ hay một khóa join là duy nhất. Đây là suy luận về yêu cầu tích hợp, không phải kết quả thử nghiệm. Nhà tổ chức nêu quy tắc mặc định về doanh thu, loại đơn hủy/trả và rulebook khác theo split: [Data](../00_reviews/Data.md), [rulebook của train](../../data/raw/train/rulebook.md).
 
 Một semantic layer có thể được xây bằng metadata và SQL views riêng mà không dùng Cube Core; Cube Core là một lựa chọn triển khai cụ thể, không phải tên của toàn bộ ý tưởng. [Giới thiệu semantic layer của Cube](https://cube.dev/articles/what-is-a-semantic-layer).
 
-Ví dụ về lý do không đặt một bộ lọc “đơn hợp lệ” duy nhất cho mọi measure: rulebook train loại cả đơn có hàng trả khi tính **doanh thu**, nhưng đơn trả hàng vẫn có thể được tính vào **công nợ**. Tương tự, giá bán theo ngày có quy tắc riêng với đơn hủy/trả. Đây là các ví dụ của split train; phải đọc rulebook thực tế khi chạy và tôn trọng yêu cầu cụ thể của câu hỏi. [Rulebook train, mục 1, 4 và 5](../../data/train/train/rulebook.md).
+Ví dụ về lý do không đặt một bộ lọc “đơn hợp lệ” duy nhất cho mọi measure: rulebook train loại cả đơn có hàng trả khi tính **doanh thu**, nhưng đơn trả hàng vẫn có thể được tính vào **công nợ**. Tương tự, giá bán theo ngày có quy tắc riêng với đơn hủy/trả. Đây là các ví dụ của split train; phải đọc rulebook thực tế khi chạy và tôn trọng yêu cầu cụ thể của câu hỏi. [Rulebook train, mục 1, 4 và 5](../../data/raw/train/rulebook.md).
 
 ## 3. Tính năng có liên quan và giới hạn xác minh
 

@@ -7,7 +7,7 @@ last_updated: "2026-11-07"
 author: "Big Pickle"
 model: "big-pickle"
 role: "Reviewer"
-source_ref: "Rule_submission.md; Evaluation.md; Data.md; Docker_guideline.md; data/train/train/rulebook.md"
+source_ref: "Rule_submission.md; Evaluation.md; Data.md; Docker_guideline.md; data/raw/train/rulebook.md"
 tags:
   - open-questions
   - clarification

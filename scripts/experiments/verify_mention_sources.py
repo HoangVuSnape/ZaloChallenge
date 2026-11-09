@@ -12,7 +12,7 @@ from collections import defaultdict
 from pathlib import Path
 from python_calamine import CalamineWorkbook
 
-BASE = Path('data/train/train/data')
+BASE = Path('data/raw/train/data')
 
 
 def key(s):

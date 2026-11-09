@@ -31,7 +31,7 @@ def main():
     sample=json.loads(args.sample.read_text())
     if sample.get('split')!='train':raise ValueError('train-only sample required')
     selected=sample['records']; sample_by_business={}
-    questions=load(Path('data/train/train/questions.jsonl'))
+    questions=load(Path('data/raw/train/questions.jsonl'))
     spell_rows=json.loads(args.spell.read_text())['records']; diacritic_rows=json.loads(args.diacritic.read_text())['records']
     if len(spell_rows)!=len(selected) or len(diacritic_rows)!=len(selected):raise ValueError('normalizer output length mismatch')
     variants={}
@@ -67,7 +67,7 @@ def main():
         if qid in dataset_rows:raise ValueError('duplicate dataset question ID')
         dataset_rows[qid]=item
     if set(dataset_rows)!={r['id'] for r in selected}:raise ValueError('dataset IDs differ from sample')
-    refs=load(Path('data/train/train/answers.jsonl'))
+    refs=load(Path('data/raw/train/answers.jsonl'))
     for row in selected:
         item=dataset_rows[row['id']];ref=refs[row['id']]
         if item.metadata['business_id']!=row['business_id'] or item.input.get('question')!=row['raw_question'] or item.input.get('as_of_date')!=questions[row['id']]['as_of_date'] or item.expected_output!={'type':ref['type'],'answer':ref.get('answer'),'alias':ref.get('alias',[])}:

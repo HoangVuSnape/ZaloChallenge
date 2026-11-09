@@ -22,7 +22,7 @@ def main():
     if args.output.resolve().is_relative_to(Path.cwd().resolve()):
         parser.error('write question-level data outside the repository')
     grouped = defaultdict(list)
-    with Path('data/train/train/questions.jsonl').open(encoding='utf-8') as src:
+    with Path('data/raw/train/questions.jsonl').open(encoding='utf-8') as src:
         for line in src:
             question = json.loads(line)
             if question['business_id'] in args.businesses:

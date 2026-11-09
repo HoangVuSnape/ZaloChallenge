@@ -11,7 +11,7 @@ import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SPLITS = {'train': ROOT / 'data/train/train', 'public_test': ROOT / 'data/public_test'}
+SPLITS = {'train': ROOT / 'data/raw/train', 'public_test': ROOT / 'data/raw/public_test'}
 TOKEN = re.compile(r'[^\W_]+', re.UNICODE)
 # Fixed probes chosen before scanning; matches are not necessarily intended expansions.
 ABBREVIATIONS = ('sp', 'dc', 'đc', 'ko', 'k', 'kh', 'sl', 'dt', 'tr', 'bao nhiu', 'bn', 'nv')

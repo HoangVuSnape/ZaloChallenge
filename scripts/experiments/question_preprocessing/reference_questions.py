@@ -33,8 +33,8 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict
 
 ROOT = Path(__file__).resolve().parents[3]
-TRAIN = ROOT / "data/train/train/questions.jsonl"
-OUTPUT = ROOT / "data/phase1_reference_questions"
+TRAIN = ROOT / "data/raw/train/questions.jsonl"
+OUTPUT = ROOT / "data/derived/reference_questions"
 TRAIN_SHA256 = "b258ebd978a6d51b3b0b431b26926f958e56522beeb7da2984fea8333e21cec1"
 DEFAULT_MODELS: tuple[str, ...] = (
     "liquid/lfm-3-1.7b:free",
@@ -219,11 +219,17 @@ def atomic_write(path: Path, data: bytes) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def inside_derived(path: Path) -> bool:
+    """Generated artifacts may only be written under data/derived, never next to raw competition data."""
+    derived = ROOT / "data" / "derived"
+    return not (ROOT / "data").is_symlink() and not derived.is_symlink() and path.resolve().is_relative_to(derived.resolve())
+
+
 def checked_run(path: Path) -> Path:
     root = OUTPUT.absolute()
     candidate = path.absolute()
-    if root.is_symlink() or (ROOT / "data").is_symlink() or not root.resolve().is_relative_to((ROOT / "data").resolve()):
-        raise ValueError("reference output must remain inside the ignored data directory")
+    if root.is_symlink() or not inside_derived(root):
+        raise ValueError("reference output must remain inside the ignored data/derived directory")
     if candidate.parent != root or candidate.is_symlink() or not candidate.is_dir():
         raise ValueError("run must be a non-symlink directory directly inside the output root")
     for item in candidate.iterdir():
@@ -433,8 +439,8 @@ def main() -> None:
                                  args.sample, sample_seed)
     if not os.environ.get("OPENROUTER_API_KEY"):
         raise ValueError("OPENROUTER_API_KEY must be set")
-    if OUTPUT.is_symlink() or not OUTPUT.resolve().is_relative_to((ROOT / "data").resolve()):
-        raise ValueError("reference output must remain inside the ignored data directory")
+    if OUTPUT.is_symlink() or not inside_derived(OUTPUT):
+        raise ValueError("reference output must remain inside the ignored data/derived directory")
     run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex
     run = OUTPUT / run_id
     run.mkdir(mode=0o700, parents=True, exist_ok=False)

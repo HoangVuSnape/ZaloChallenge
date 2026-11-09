@@ -9,4 +9,4 @@
 - [ ] Export only human-accepted or human-revised records; keep unreviewed, rejected and unresolved records separately accessible with their status.
 - [ ] Validate the §3.15 record format, exact raw text and offsets, human review metadata and exclusion of holdout and public/private-test questions.
 - [ ] Report counts by business and review status, and produce source, generation-log, configuration, file-size and SHA-256 manifest information needed to package training data reproducibly.
-- [ ] Keep competition-derived records under git-ignored `data/phase1_reference_questions/`; model training and inference adoption are out of scope.
+- [ ] Keep competition-derived records git-ignored: reviewed inputs in `data/labels/reference_questions/`, the regenerable export in `data/derived/`; model training and inference adoption are out of scope.

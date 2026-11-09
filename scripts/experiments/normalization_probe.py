@@ -39,7 +39,7 @@ def main():
     torch.manual_seed(SEED)
     torch.set_num_threads(4)
     grouped = defaultdict(list)
-    for line in Path('data/train/train/questions.jsonl').read_text().splitlines():
+    for line in Path('data/raw/train/questions.jsonl').read_text().splitlines():
         q = json.loads(line)
         if q['business_id'] in BUSINESSES:
             grouped[q['business_id']].append(q)
@@ -49,7 +49,7 @@ def main():
             raise ValueError('only train sample templates are allowed')
         selected = [{'id': r['id'], 'business_id': r['business_id'], 'question': r['raw_question']} for r in template['records']]
         actual = {}
-        with Path('data/train/train/questions.jsonl').open(encoding='utf-8') as src:
+        with Path('data/raw/train/questions.jsonl').open(encoding='utf-8') as src:
             for line in src:
                 q = json.loads(line)
                 actual[q['id']] = (q['business_id'], q['question'])

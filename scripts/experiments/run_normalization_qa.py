@@ -36,7 +36,7 @@ def observed(batch):
 
 
 def summarize(sample_path,batch_dir,output):
-    sample=json.loads(sample_path.read_text())['records'];refs=load(ROOT/'data/train/train/answers.jsonl')
+    sample=json.loads(sample_path.read_text())['records'];refs=load(ROOT/'data/raw/train/answers.jsonl')
     groups={};conditions=('raw','rules','spell','diacritic')
     for f in batch_dir.glob('*.json'):
         batch=json.loads(f.read_text())
@@ -82,10 +82,10 @@ def main():
     if sample.get('split')!='train':p.error('only train sample templates are allowed')
     sample_ids=[r['id'] for r in sample['records']]
     if not sample_ids or len(sample_ids)!=len(set(sample_ids)):p.error('sample IDs must be unique and nonempty')
-    source_files=[ROOT/'data/train/train/questions.jsonl',ROOT/'data/train/train/answers.jsonl',ROOT/'data/train/train/rulebook.md']
+    source_files=[ROOT/'data/raw/train/questions.jsonl',ROOT/'data/raw/train/answers.jsonl',ROOT/'data/raw/train/rulebook.md']
     for business in sorted({r['business_id'] for r in sample['records']}):
-        folder=(ROOT/'data/train/train/data'/business).resolve()
-        if folder.parent!=(ROOT/'data/train/train/data').resolve() or not folder.is_dir():p.error('invalid business path')
+        folder=(ROOT/'data/raw/train/data'/business).resolve()
+        if folder.parent!=(ROOT/'data/raw/train/data').resolve() or not folder.is_dir():p.error('invalid business path')
         source_files.extend(f for f in sorted(folder.iterdir()) if f.is_file() and (f.name=='README.md' or f.suffix.lower() in ('.csv','.xlsx','.sqlite')))
     data_hashes={str(f.relative_to(ROOT)):sha(f) for f in source_files}
     def versions(python_path,packages):
