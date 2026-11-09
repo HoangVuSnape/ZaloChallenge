@@ -2,7 +2,7 @@
 id: "08_phase_1_evaluation_holdout"
 title: "Phase 1 evaluation holdout manifest"
 category: "experiments"
-status: "reserved"
+status: "retired"
 last_updated: "2026-11-09"
 author: "OpenAI Codex"
 model: "openai-codex/gpt-6.1-terra"
@@ -13,6 +13,8 @@ tags: [phase-1, evaluation, train-only, holdout]
 # Phase 1 evaluation holdout manifest
 
 ## Purpose and selection
+
+> **Retired 2026-11-09.** The reference generator now processes every train question, including these six businesses; they are development data and this manifest no longer reserves anything. Keep it only as a record of the selection and protocol. A new fresh evaluation set must be selected before any fresh-set claim.
 
 This manifest records the six train businesses reserved for Phase 1 evaluation before reference normalized questions are generated or reviewed. It supplies the selection pending in [the canonical spec](../02_data_normalization/01_phase_1_preprocessing_spec.md) §3.0; it does not claim that evaluation, labeling, independent review, or baseline freezing has happened. The IDs are for data partitioning, never inference logic.
 

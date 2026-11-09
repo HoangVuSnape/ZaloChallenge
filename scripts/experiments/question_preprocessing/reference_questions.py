@@ -4,7 +4,7 @@ Set OPENROUTER_API_KEY and run from the repository root:
   python -m scripts.experiments.question_preprocessing.reference_questions \
     --model openrouter/free --businesses biz_101 --limit 5
 
-The pinned train dataset and holdout manifest are mandatory. Prompts, requests
+The pinned train dataset is mandatory. Prompts, requests
 and responses remain under ignored data/. The model cannot consult source evidence.
 """
 
@@ -34,7 +34,6 @@ from pydantic import BaseModel, ConfigDict
 
 ROOT = Path(__file__).resolve().parents[3]
 TRAIN = ROOT / "data/train/train/questions.jsonl"
-MANIFEST = ROOT / "docs/04_experiments/08_phase_1_evaluation_holdout.md"
 OUTPUT = ROOT / "data/phase1_reference_questions"
 TRAIN_SHA256 = "b258ebd978a6d51b3b0b431b26926f958e56522beeb7da2984fea8333e21cec1"
 DEFAULT_MODELS: tuple[str, ...] = (
@@ -75,29 +74,15 @@ PROMPT = ChatPromptTemplate.from_messages([("human", PROMPT_TEXT)])
 PARSER = PydanticOutputParser(pydantic_object=NormalizationProposal)
 
 
-def reserved_businesses() -> set[str]:
-    text = MANIFEST.read_text(encoding="utf-8")
-    if 'status: "reserved"' not in text:
-        raise ValueError("holdout manifest is not reserved")
-    section = text.split("## Purpose and selection", 1)[1].split("## Question sampling protocol", 1)[0]
-    ids = re.findall(r"^\|\s*`(biz_\d+)`\s*\|", section, re.MULTILINE)
-    if len(ids) != 6 or len(set(ids)) != 6:
-        raise ValueError("holdout manifest must contain six unique reserved businesses")
-    return set(ids)
-
-
 def load_questions(businesses: list[str] | None, limit: int | None) -> list[dict[str, str]]:
-    reserved = reserved_businesses()
     if businesses is not None:
         if not businesses or len(set(businesses)) != len(businesses):
             raise ValueError("select unique development businesses")
         if any(not re.fullmatch(r"biz_\d+", b) for b in businesses):
             raise ValueError("invalid business identifier")
-        if reserved.intersection(businesses):
-            raise ValueError("reserved business requested; no generation performed")
     data = TRAIN.read_bytes()
     if hashlib.sha256(data).hexdigest() != TRAIN_SHA256:
-        raise ValueError("train dataset hash differs from reserved manifest; stop")
+        raise ValueError("train dataset hash differs from the pinned dataset; stop")
     selected, found, ids = [], set(), set()
     for line in data.decode("utf-8").splitlines():
         row = json.loads(line)
@@ -105,7 +90,7 @@ def load_questions(businesses: list[str] | None, limit: int | None) -> list[dict
         if not isinstance(identifier, str) or not identifier or identifier in ids:
             raise ValueError("invalid or duplicate train question ID")
         ids.add(identifier)
-        if business not in reserved and (businesses is None or business in businesses):
+        if businesses is None or business in businesses:
             if not isinstance(question, str) or not question:
                 raise ValueError("invalid development question")
             found.add(business)
@@ -265,11 +250,10 @@ def build_config(mode: str, businesses: list[str] | None, limit: int | None,
                  models: list[str], questions: list[dict[str, str]], sample_size: int | None,
                  sample_seed: int | None, output_file: str) -> dict[str, Any]:
     return {
-        "version": 3, "mode": mode, "businesses": businesses, "limit": limit,
+        "version": 4, "mode": mode, "businesses": businesses, "limit": limit,
         "models": models, "temperature": 0, "sample_size": sample_size, "sample_seed": sample_seed,
         "output_file": output_file,
         "train_sha256": digest(TRAIN.read_bytes()),
-        "manifest_sha256": digest(MANIFEST.read_bytes()),
         "system_sha256": digest(SYSTEM.encode("utf-8")),
         "prompt_sha256": digest(PROMPT_TEXT.encode("utf-8")),
         "implementation_sha256": digest(Path(__file__).read_bytes()),
@@ -281,7 +265,7 @@ def build_config(mode: str, businesses: list[str] | None, limit: int | None,
 def load_run(run: Path) -> tuple[dict[str, Any], list[dict[str, str]]]:
     metadata = json.loads((run / "run.json").read_text(encoding="utf-8"), object_pairs_hook=unique_object)
     config = metadata.get("config")
-    if not isinstance(config, dict) or config.get("version") != 3:
+    if not isinstance(config, dict) or config.get("version") != 4:
         raise ValueError("legacy or incompatible run configuration")
     if metadata.get("config_sha256") != digest(encode_json(config)):
         raise ValueError("run configuration fingerprint mismatch")
@@ -300,7 +284,7 @@ def load_run(run: Path) -> tuple[dict[str, Any], list[dict[str, str]]]:
         raise ValueError("invalid stored sampling or output configuration")
     questions = sample_questions(load_questions(businesses, limit), sample_size, sample_seed)
     if config != build_config(mode, businesses, limit, models, questions, sample_size, sample_seed, output_file):
-        raise ValueError("input, manifest, prompt or configuration changed since run creation")
+        raise ValueError("input, prompt or configuration changed since run creation")
     if metadata.get("run_id") != run.name or metadata.get("question_count") != len(questions):
         raise ValueError("run identity or question count mismatch")
     if (run / "system.txt").read_text(encoding="utf-8") != SYSTEM:

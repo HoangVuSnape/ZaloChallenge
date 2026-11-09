@@ -80,7 +80,7 @@ Quy tắc business, lịch và câu trả lời thuộc các phase sau. Runtime 
 2. Với logic runtime mới, đặt code trong package runtime tương ứng và test hành vi bằng dữ liệu tổng hợp. Với thử nghiệm chỉ dùng train hoặc API ngoài, đặt dưới `scripts/experiments/`, ghi rõ mục đích và giới hạn; không import ngược từ runtime.
 3. Khi đổi seam giữa nhóm, cập nhật đặc tả/tài liệu liên quan, consumer và test tích hợp trong cùng thay đổi. Không hard-code business ID để xử lý dữ liệu.
 4. Chạy test hẹp của phần thay đổi và một kịch bản tích hợp thực tế khi có đủ implementation. Báo rõ phần chưa triển khai; không tuyên bố có DuckDB ingestion chỉ vì dependency đã được cài.
-5. Không commit dữ liệu cuộc thi, key, database, output hoặc log chứa dữ liệu. Ghi cách tái lập và các phiên bản liên quan; tôn trọng holdout trong [manifest](../04_experiments/08_phase_1_evaluation_holdout.md).
+5. Không commit dữ liệu cuộc thi, key, database, output hoặc log chứa dữ liệu. Ghi cách tái lập và các phiên bản liên quan. Generator reference xử lý toàn bộ câu train; [holdout manifest](../04_experiments/08_phase_1_evaluation_holdout.md) đã retired.
 
 ## Ràng buộc khi tích hợp inference
 

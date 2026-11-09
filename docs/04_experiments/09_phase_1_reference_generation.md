@@ -17,8 +17,8 @@ Script `scripts/experiments/question_preprocessing/reference_questions.py` đọ
 Pipeline dùng LangChain để ghép prompt và parse response theo schema Pydantic, sau đó kiểm tra các span so với câu gốc. Validation diễn ra **sau** khi model trả lời, không phải structured decoding bắt buộc từ provider; response không hợp lệ không được commit thành đề xuất. LangChain tracing được tắt cho các prompt này.
 
 > [!WARNING] **Phạm vi dữ liệu**
-> - Chỉ tạo đề xuất từ câu hỏi train của business development; không dùng câu hỏi public/private test hoặc `answers.jsonl`.
-> - Không gửi hoặc duyệt câu hỏi của sáu business holdout. Danh sách và lý do nằm trong [holdout manifest](08_phase_1_evaluation_holdout.md). `sequential` tự bỏ qua; `business` từ chối nếu chọn nhầm holdout.
+> - Chỉ tạo đề xuất từ câu hỏi train; không dùng câu hỏi public/private test hoặc `answers.jsonl`.
+> - Generator xử lý **toàn bộ** câu train, kể cả 6 business trong [holdout manifest](08_phase_1_evaluation_holdout.md); manifest đó đã **retired** nên các business này là dữ liệu development, không còn là tập đánh giá độc lập.
 > - Câu hỏi được gửi tới OpenRouter và provider được chọn. Provider miễn phí có thể lưu hoặc sử dụng prompt/response để huấn luyện; kiểm tra chính sách dữ liệu trước khi chạy.
 > - Không commit dữ liệu, output, prompt, response hoặc API key. Dữ liệu dưới `data/phase1_reference_questions/` được git-ignore.
 
@@ -50,7 +50,7 @@ uv run --env-file .env python -m scripts.experiments.question_preprocessing.refe
 
 Khi bắt đầu, script in `Run directory: ...`; **lưu lại đường dẫn này** để xem kết quả hoặc chạy tiếp. Mỗi câu được xử lý tuần tự và script in tiến độ dạng `1/10`, `2/10`...
 
-`--sample 10` chọn đúng 10 câu sau khi lọc business và holdout. Cùng dữ liệu, kích thước và seed sẽ chọn cùng tập câu; các câu được xử lý theo thứ tự file gốc, không theo thứ tự ngẫu nhiên. Seed mặc định là `0`; số mẫu phải dương và không lớn hơn số câu đủ điều kiện.
+`--sample 10` chọn đúng 10 câu sau khi lọc business. Cùng dữ liệu, kích thước và seed sẽ chọn cùng tập câu; các câu được xử lý theo thứ tự file gốc, không theo thứ tự ngẫu nhiên. Seed mặc định là `0`; số mẫu phải dương và không lớn hơn số câu đủ điều kiện.
 
 Muốn xử lý **10 câu đầu tiên** thay vì lấy mẫu, dùng `--limit 10`. Không dùng `--sample` và `--limit` cùng lúc.
 
@@ -68,7 +68,7 @@ uv run --env-file .env python -m scripts.experiments.question_preprocessing.refe
   --mode business --businesses biz_101 biz_102 --fallback --limit 3
 ```
 
-Có thể dùng `--sample N --seed S` với cả hai chế độ. Ở chế độ `business`, việc lấy mẫu diễn ra sau khi lọc business; nếu chỉ định business holdout, script dừng trước khi gọi model.
+Có thể dùng `--sample N --seed S` với cả hai chế độ. Ở chế độ `business`, việc lấy mẫu diễn ra sau khi lọc business.
 
 ### Một model hoặc danh sách fallback
 
@@ -154,7 +154,7 @@ Nếu prompt hoặc script phải đổi sau khi review đợt đầu, run cũ k
 | `repair-needed X/Y` | Chạy `--resume` để dựng lại file đối chiếu từ checkpoint. |
 | `complete X/Y` | Đã ghi đủ record và file đối chiếu; tiếp tục bước review. |
 
-`records.jsonl` là checkpoint; không tự sửa, xóa hoặc đổi tên các file của run. Resume kiểm tra fingerprint dữ liệu, manifest, script, prompt và phiên bản LangChain/Pydantic. Nếu chúng thay đổi, hoặc run được tạo bằng định dạng cũ, script từ chối resume để tránh trộn cấu hình. Giữ nguyên môi trường/script ban đầu nếu cần tiếp tục run đó. Lock ngăn hai tiến trình cùng truy cập một run; `--status` cũng cần chờ tiến trình đang chạy dừng.
+`records.jsonl` là checkpoint; không tự sửa, xóa hoặc đổi tên các file của run. Resume kiểm tra fingerprint dữ liệu, script, prompt và phiên bản LangChain/Pydantic. Nếu chúng thay đổi, hoặc run được tạo bằng định dạng cũ, script từ chối resume để tránh trộn cấu hình. Giữ nguyên môi trường/script ban đầu nếu cần tiếp tục run đó. Lock ngăn hai tiến trình cùng truy cập một run; `--status` cũng cần chờ tiến trình đang chạy dừng.
 
 Nếu dừng sau khi provider đã trả lời nhưng trước khi record được commit, câu đang xử lý có thể được gửi lại. Các câu đã commit không được gọi lại.
 
@@ -164,8 +164,8 @@ Nếu dừng sau khi provider đã trả lời nhưng trước khi record đư�
 |---|---|
 | Thiếu `OPENROUTER_API_KEY`, HTTP 401/403 | Kiểm tra key/quyền và cách nạp `.env`; không in hoặc chia sẻ key. Sau đó resume run nếu đã có thư mục run. |
 | HTTP 429, model không khả dụng hoặc output sai cấu trúc | Kiểm tra file `*.attempt-NNNN.json` và response trong run. Fallback thử model kế tiếp; nếu tất cả thất bại, chờ quota hoặc xử lý nguyên nhân rồi resume. Danh sách model đã lưu không đổi khi resume. |
-| `sample size ... larger than ... eligible question count` | Giảm `--sample` hoặc kiểm tra business được chọn; không nới holdout. Chạy một run mới. |
-| `input, manifest, prompt or configuration changed` hoặc run cũ không tương thích | Không ép resume hay sửa checkpoint. Khôi phục đúng phiên bản đã dùng hoặc tạo run mới và ghi nhận sự khác biệt. |
+| `sample size ... larger than ... eligible question count` | Giảm `--sample` hoặc kiểm tra business được chọn. Chạy một run mới. |
+| `input, prompt or configuration changed` hoặc run cũ không tương thích | Không ép resume hay sửa checkpoint. Khôi phục đúng phiên bản đã dùng hoặc tạo run mới và ghi nhận sự khác biệt. |
 | `run is already locked` | Đảm bảo tiến trình đang giữ run đã dừng trước khi thử lại; không chạy đồng thời hai worker trên cùng run. |
 
 Hướng dẫn này mô tả tạo đề xuất, không thay thế quy trình review tại đặc tả [§3.15](../02_data_normalization/01_phase_1_preprocessing_spec.md).

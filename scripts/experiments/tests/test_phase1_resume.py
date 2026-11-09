@@ -72,19 +72,12 @@ class Phase1ResumeTests(unittest.TestCase):
         self.train = self.data / "train.jsonl"
         self.source = [
             {"id": "q-b", "business_id": "biz_011", "question": "Second business first", "as_of_date": "2024-01-02"},
-            {"id": "holdout", "business_id": "biz_001", "question": "Reserved secret", "as_of_date": "2024-01-03"},
             {"id": "q-a", "business_id": "biz_010", "question": "First business second", "as_of_date": "2024-01-04"},
             {"id": "q-c", "business_id": "biz_011", "question": "Second business again", "as_of_date": "2024-01-05"},
         ]
         self.train.write_text("".join(json.dumps(r) + "\n" for r in self.source), encoding="utf-8")
-        manifest = root / "holdout.md"
-        manifest.write_text(
-            'status: "reserved"\n## Purpose and selection\n'
-            + "".join(f"| `biz_{n:03}` |\n" for n in range(1, 7))
-            + "## Question sampling protocol\n", encoding="utf-8",
-        )
         for name, value in {
-            "ROOT": root, "TRAIN": self.train, "MANIFEST": manifest,
+            "ROOT": root, "TRAIN": self.train,
             "OUTPUT": self.output, "TRAIN_SHA256": hashlib.sha256(self.train.read_bytes()).hexdigest(),
         }.items():
             self.stack.enter_context(patch.object(generator, name, value))
@@ -117,7 +110,7 @@ class Phase1ResumeTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.cli("--status", run, "--batch", "1")
 
-    def test_sequential_skips_reserved_and_retains_file_order_and_sources(self):
+    def test_sequential_retains_file_order_and_sources(self):
         self.start()
         run = self.run_dir()
         records = rows(run / "records.jsonl")
@@ -140,7 +133,6 @@ class Phase1ResumeTests(unittest.TestCase):
         self.assertTrue(all(r["review"]["status"] == "unreviewed" for r in records))
         self.assertTrue(all(r["generation"]["model"] == FIRST for r in records))
         self.assertEqual([p["model"] for p in self.provider.calls], [FIRST] * 3)
-        self.assertNotIn("Reserved secret", json.dumps(self.provider.calls))
         self.assertEqual(json.loads((run / "run.json").read_text())["status"], "complete")
 
     def test_fixed_model_does_not_fallback_and_paid_model_is_rejected(self):
@@ -170,13 +162,12 @@ class Phase1ResumeTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in rows(run / "questions.jsonl")], ["q-b", "q-a"])
         self.assertEqual(len(self.provider.calls), 2)
 
-    def test_sample_is_reproducible_ordered_and_excludes_holdout(self):
+    def test_sample_is_reproducible_and_ordered(self):
         self.start("--sample", "2", "--seed", "42", "--output-file", "sample.jsonl")
         run = self.run_dir()
         sample = rows(run / "sample.jsonl")
         self.assertEqual([r["id"] for r in sample], ["q-a", "q-c"])
         self.assertFalse((run / "questions.jsonl").exists())
-        self.assertNotIn("Reserved secret", json.dumps(self.provider.calls))
         self.provider.calls.clear()
         self.cli("--resume", run)
         self.assertEqual(rows(run / "sample.jsonl"), sample)

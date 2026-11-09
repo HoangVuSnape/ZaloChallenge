@@ -1,4 +1,4 @@
-"""Behavioral checks for reference isolation and raw-text offsets."""
+"""Behavioral checks for question selection and raw-text offsets."""
 import hashlib
 import json
 import tempfile
@@ -10,19 +10,17 @@ from scripts.experiments.question_preprocessing import reference_questions as ge
 
 
 class ReferenceQuestionsTests(unittest.TestCase):
-    def test_reserved_business_is_rejected_before_generation(self):
+    def test_every_train_business_is_selectable_in_file_order(self):
         with tempfile.TemporaryDirectory() as directory:
-            manifest = Path(directory) / "holdout.md"
-            manifest.write_text(
-                'status: "reserved"\n## Purpose and selection\n'
-                + ''.join(f'| `biz_{i:03}` |\n' for i in range(1, 7))
-                + '## Question sampling protocol\n', encoding="utf-8"
-            )
             train = Path(directory) / "questions.jsonl"
-            train.write_text(json.dumps({"id": "q1", "business_id": "biz_001", "question": "hello"}), encoding="utf-8")
-            with patch.object(generator, "MANIFEST", manifest), patch.object(generator, "TRAIN", train), patch.object(generator, "TRAIN_SHA256", hashlib.sha256(train.read_bytes()).hexdigest()):
-                with self.assertRaisesRegex(ValueError, "reserved business"):
-                    generator.load_questions(["biz_001"], None)
+            rows = [{"id": f"q{i}", "business_id": f"biz_{b:03}", "question": "hello", "as_of_date": "2024-01-01"}
+                    for i, b in enumerate((104, 101, 129))]
+            train.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+            with patch.object(generator, "TRAIN", train), patch.object(
+                    generator, "TRAIN_SHA256", hashlib.sha256(train.read_bytes()).hexdigest()):
+                self.assertEqual([q["id"] for q in generator.load_questions(None, None)], ["q0", "q1", "q2"])
+                self.assertEqual([q["id"] for q in generator.load_questions(["biz_129", "biz_104"], None)],
+                                 ["q0", "q2"])
 
     def test_unresolved_offsets_index_unicode_code_points(self):
         raw = "a😀e\u0301"
