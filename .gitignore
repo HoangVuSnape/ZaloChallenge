@@ -21,3 +21,6 @@ wheels/
 /.obsidian
 /.playwright-mcp
 /test_code
+
+# Local secrets
+/.env

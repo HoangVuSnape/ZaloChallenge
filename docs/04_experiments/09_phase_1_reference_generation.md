@@ -12,7 +12,7 @@ tags: [phase-1, normalization, provenance, train-only]
 
 # Hướng dẫn tạo câu hỏi chuẩn hóa tham chiếu
 
-Script `scripts/experiments/phase1_reference_questions.py` đọc câu hỏi train, gửi từng câu đủ điều kiện tới OpenRouter và lưu đề xuất chuẩn hóa để người trong nhóm đối chiếu, duyệt. Đây là **công cụ phát triển chạy online**, không phải pipeline inference trong Docker. Các đề xuất mặc định là `unreviewed`, chưa phải nhãn đã được duyệt.
+Script `scripts/experiments/question_preprocessing/reference_questions.py` đọc câu hỏi train, gửi từng câu đủ điều kiện tới OpenRouter và lưu đề xuất chuẩn hóa để người trong nhóm đối chiếu, duyệt. Đây là **công cụ phát triển chạy online**, không phải pipeline inference trong Docker. Các đề xuất mặc định là `unreviewed`, chưa phải nhãn đã được duyệt.
 
 Pipeline dùng LangChain để ghép prompt và parse response theo schema Pydantic, sau đó kiểm tra các span so với câu gốc. Validation diễn ra **sau** khi model trả lời, không phải structured decoding bắt buộc từ provider; response không hợp lệ không được commit thành đề xuất. LangChain tracing được tắt cho các prompt này.
 
@@ -35,7 +35,7 @@ uv sync --group dev
 Xem đầy đủ các option:
 
 ```bash
-uv run python -m scripts.experiments.phase1_reference_questions --help
+uv run python -m scripts.experiments.question_preprocessing.reference_questions --help
 ```
 
 ## 2. Chạy thử một tập mẫu
@@ -43,7 +43,7 @@ uv run python -m scripts.experiments.phase1_reference_questions --help
 Lệnh sau chọn 10 câu từ toàn bộ tập development, dùng danh sách fallback mặc định và ghi file đối chiếu `sample_10.jsonl`:
 
 ```bash
-uv run --env-file .env python -m scripts.experiments.phase1_reference_questions \
+uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions \
   --mode sequential --fallback \
   --sample 10 --seed 42 --output-file sample_10.jsonl
 ```
@@ -60,11 +60,11 @@ Muốn xử lý **10 câu đầu tiên** thay vì lấy mẫu, dùng `--limit 10
 
 ```bash
 # Toàn bộ câu development theo thứ tự file gốc.
-uv run --env-file .env python -m scripts.experiments.phase1_reference_questions \
+uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions \
   --mode sequential --fallback
 
 # Chỉ câu thuộc các business được chọn, vẫn theo thứ tự file gốc.
-uv run --env-file .env python -m scripts.experiments.phase1_reference_questions \
+uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions \
   --mode business --businesses biz_101 biz_102 --fallback --limit 3
 ```
 
@@ -83,7 +83,7 @@ Chọn **một** trong ba option:
 Ví dụ cấu hình danh sách riêng:
 
 ```bash
-uv run --env-file .env python -m scripts.experiments.phase1_reference_questions \
+uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions \
   --mode sequential --sample 10 --seed 42 \
   --models liquid/lfm-3-1.7b:free nvidia/nemotron-3.5-super-vl:free \
   --output-file sample_10.jsonl
@@ -126,8 +126,8 @@ Thay `<run-id>` bằng tên thư mục đã lưu từ dòng `Run directory:`:
 
 ```bash
 RUN_DIR="data/phase1_reference_questions/<run-id>"
-uv run python -m scripts.experiments.phase1_reference_questions --status "$RUN_DIR"
-uv run --env-file .env python -m scripts.experiments.phase1_reference_questions --resume "$RUN_DIR"
+uv run python -m scripts.experiments.question_preprocessing.reference_questions --status "$RUN_DIR"
+uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions --resume "$RUN_DIR"
 ```
 
 `--status` không gọi model và không cần key. `--resume` dùng cấu hình đã lưu; không truyền thêm `--model`, `--sample`, `--output-file` hoặc option cấu hình khác. Nếu run đã hoàn tất, resume không gọi lại model.

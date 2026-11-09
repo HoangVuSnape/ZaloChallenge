@@ -21,6 +21,9 @@ dependencies = [
 dev = [
     "ipykernel>=7.4.0",
     "jupyterlab>=4.6.6",
+    "langchain-core>=1.7.6",
+    "langsmith>=0.14.17",
+    "pydantic>=2.14.3",
 ]
 
 [tool.uv]
