@@ -64,6 +64,8 @@ src/datamate/
   linking/                  search_entity_links: ghép câu hỏi với dữ liệu business (§3.8). Điểm nối hai nhóm.
   runtime/                  Đọc rulebook/calendar của split, deadline/budget, vòng lặp theo câu hỏi,
                             ghi submission.jsonl (append + flush) và log theo Docker guideline.
+  engines/                  CHƯA CÓ (tạo khi có model đầu tiên). Nạp `models/manifest.toml`, kiểm tra offline/hash/15B,
+                            tạo backend cho model đã chọn. Xem ADR 0002.
   resources/                Từ điển có version đóng gói cùng package (teencode...).
   __main__.py               Điểm vào cho predict.sh.
 tests/                      Phản chiếu package; thêm integration/ và fixtures/ tổng hợp khi có.
@@ -82,6 +84,7 @@ question_preprocessing    → contracts, values
 storage                   → contracts
 business_data             → contracts, values, storage
 linking                   → contracts, values, business_data (API công khai)
+engines                   → contracts (chỉ `runtime` nối vào các gói khác)
 runtime                   → tất cả
 ```
 
@@ -89,7 +92,8 @@ runtime                   → tất cả
 - `business_data` không import `question_preprocessing`. Chỉ `linking` và `runtime` thấy cả hai nhánh.
 - `contracts` chỉ đổi khi cả hai nhóm đồng ý (cùng PR cập nhật consumer và đặc tả §3.9). `tests/test_import_boundaries.py` đọc AST để kiểm các quy tắc này.
 - Không có `utils/`: mỗi hàm thuộc miền nào thì ở miền đó. Chưa có `cleaning`: spec không có chế độ "bảng sạch tốt nhất"; chỉ có view/interpretation được chọn tường minh.
-- Số liệu budget chưa đo (§3.11) nên không đặt vào file cấu hình; giá trị mặc định nằm trong code, kèm version vào fingerprint.
+- Số liệu budget chưa đo (§3.11) nên không đặt vào file cấu hình; giá trị mặc định nằm trong code, kèm version vào fingerprint. Ngoại lệ có chủ đích duy nhất là `models/manifest.toml` ([ADR 0002](../adr/0002_model_registry_and_selection.md)).
+- Gói nghiệp vụ không import `engines`: chúng khai báo Protocol cho thứ cần, `runtime` nối model vào.
 
 ## Ranh giới công việc
 
@@ -97,7 +101,7 @@ runtime                   → tất cả
 |---|---|---|
 | Question preprocessing | `question_preprocessing/`, `resources/` (từ điển): raw question, NFC và span, candidate Telex/VNI/teencode; refinement khi có evidence hợp lệ. | Không suy đoán schema hoặc chỉnh dữ liệu doanh nghiệp; không tự quyết quy tắc nghiệp vụ hay thời gian tương đối. |
 | Business data + DuckDB | `business_data/`, `storage/`: catalog, đọc CSV/XLSX/SQLite, source reference, coverage/failure, artifact DuckDB theo scope. | Không xóa thông tin nguồn theo giả định header/type; không coi mọi bảng hoặc join là đã xác nhận. |
-| Tích hợp | `contracts/`, `values/`, `linking/`, `runtime/`, `tests/integration/`: hợp đồng chung, orchestration, runtime rulebook, đánh giá xuyên hai nhóm. | Không phụ thuộc OpenRouter lúc inference hoặc coi dữ liệu thiếu là `unanswerable` chỉ vì preprocessing thất bại. |
+| Tích hợp | `contracts/`, `values/`, `linking/`, `engines/`, `runtime/`, `tests/integration/`: hợp đồng chung, chạy và chọn model, orchestration, runtime rulebook, đánh giá xuyên hai nhóm. | Không phụ thuộc OpenRouter lúc inference hoặc coi dữ liệu thiếu là `unanswerable` chỉ vì preprocessing thất bại. |
 
 Các nhóm có thể làm song song: question preparation ban đầu không phụ thuộc dữ liệu business; source search và refinement là seam tích hợp sau đó. Không gắn logic vào ID câu hỏi hay business.
 

@@ -18,6 +18,7 @@ ALLOWED: dict[str, set[str]] = {
     "storage": {"contracts"},
     "business_data": {"contracts", "values", "storage"},
     "linking": {"contracts", "values", "business_data"},
+    "engines": {"contracts"},
 }
 SEES_ALL = {"runtime"}
 

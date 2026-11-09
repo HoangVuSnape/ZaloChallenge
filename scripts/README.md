@@ -11,7 +11,7 @@ Development-only tools. Nothing here is packaged for inference, and `src/datamat
 
 ## Adding a new tool
 
-1. Pick the topic folder that matches the owning team: `experiments/question_preprocessing/` or `experiments/business_data/` (create it with its first tool). Do not add new files to the flat `experiments/` root.
+1. Pick the topic folder that matches the owning team or purpose: `experiments/question_preprocessing/`, `experiments/business_data/` or `experiments/model_comparison/` (compare candidate models; see [ADR 0002](../docs/adr/0002_model_registry_and_selection.md)). Create it with its first tool. Do not add new files to the flat `experiments/` root.
 2. Run as a module from the repo root: `python -m scripts.experiments.<topic>.<tool>`. Resolve data paths from `ROOT = Path(__file__).resolve().parents[N]`, never from the working directory.
 3. Keep competition data, outputs and logs under git-ignored `data/`. Never commit keys or `.env`.
 4. Logic that inference needs belongs in `src/datamate/`, written for offline use and tested there. A script may call into `datamate`; the reverse is forbidden.

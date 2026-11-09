@@ -80,7 +80,7 @@ The agent reads `/data/data/<business_id>/` (data files + `README.md`), the spli
 | `notebooks/` | Exploration only; logic that inference needs moves to `src/datamate/` |
 | [`src/datamate/`](src/datamate/) | Inference code shipped in the image (src layout; currently `contracts/`) |
 | `tests/` | Tests for `src/datamate/`, including package import-boundary rules |
-| `models/` | Model weights (git-ignored; packaged into the image) |
+| `models/` | Model weights (git-ignored; packaged into the image) and the tracked `manifest.toml` listing candidate models and the one-line selection switch, see [ADR 0002](docs/adr/0002_model_registry_and_selection.md) |
 | [`docs/adr/`](docs/adr/) | Architecture decisions, including how this repo maps to the submission `/code/` layout |
 | [`scripts/README.md`](scripts/README.md) | Dev-only tools and the rule that frozen Phase 0 experiments are not moved |
 | [`docs/02_data_normalization/02_team_project_structure.md`](docs/02_data_normalization/02_team_project_structure.md) | Team layout, question/business-data boundaries and integration contract |
