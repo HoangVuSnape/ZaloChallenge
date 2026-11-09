@@ -8,8 +8,16 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Competition data: never commit (Regulations §4.3). Keep only the placeholder.
+/data/*
+!/data/.gitkeep
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Local tooling / OS clutter
+.DS_Store
 /.obsidian
-/data/public_test
-/data/datazip
-/data/train/train
+/.playwright-mcp
 /test_code

@@ -1,0 +1,40 @@
+# AGENTS.md — instructions for AI agents
+
+You are helping a team build a solution for **DataMate (Zalo AI Challenge 2026)**: an offline agent that answers Vietnamese questions over tabular business data.
+
+## Read first, in this order
+
+1. [`README.md`](README.md): task, answer formats, hard constraints, data facts.
+2. [`docs/00_reviews/Evaluation.md`](docs/00_reviews/Evaluation.md): exact matching rules. Format errors score −1.
+3. [`docs/00_reviews/Data.md`](docs/00_reviews/Data.md) and `data/train/train/rulebook.md`: default business rules and answer formatting rules.
+4. [`docs/00_reviews/Docker_guideline.md`](docs/00_reviews/Docker_guideline.md): before writing anything that touches `/data`, `/result`, logging, `predict.sh` or the Docker image.
+5. [`docs/00_reviews/01_open_questions.md`](docs/00_reviews/01_open_questions.md): resolved ambiguities. Do not re-introduce assumptions marked wrong there.
+
+Docs with `status: "official"` in their front matter are the organizers' texts (verbatim or transcribed). Treat them as the source of truth; if any team doc disagrees with them, the official doc wins.
+
+## Non-negotiable rules for any code you write
+
+- **Offline at inference.** No API calls, no model/package downloads at run time. All weights load from local paths inside the image.
+- **≤ 15B parameters summed over every model used at inference.** Weights must be publicly released before 26 Oct 2026 with a permissive licence. Record name, source, revision, release date, licence and parameter count for each model.
+- **Never** hard-code answers or branch on `id` / `business_id` values.
+- **Never** train, tune prompts or fit thresholds on public-test or private-test answers. Train data (`answers.jsonl`) and self-generated data only.
+- **Read the rulebook at run time** from `/data/rulebook.md`; it differs between splits.
+- `/data` is read-only; write temp files to `/tmp`.
+- **Write each answer to `/result/submission.jsonl` as soon as it is final** (append + flush), so a timeout keeps finished answers.
+- **Write one log record per question** to `/result/logs/` with `id`, `answer`, `elapsed_ms`, raw untruncated `thinking` (or `null`), and the actual `code` + `output` when code was executed.
+- **Determinism:** fixed seeds, greedy decoding, fixed batch settings; all defaults set inside `predict.sh` (run with no arguments).
+- **Time budget:** ~500 questions in 6 h including model load. Measure seconds/question on the public test.
+- **When unsure, abstain.** Wrong = −1, abstain = 0; answer only when P(correct) > 0.5. Use `unanswerable` only when the data truly lacks the needed information (rulebook §7).
+
+## Local data paths
+
+| Split | Path |
+|---|---|
+| Train (with answers) | `data/train/train/` |
+| Public test | `data/public_test/` |
+
+To score yourself, run on `data/train/train/` and compare to `answers.jsonl` using the matching rules in `Evaluation.md` (string normalization: NFC → lowercase → non-alphanumerics to space → collapse whitespace; accept any `alias`).
+
+## Documentation conventions
+
+New docs follow [`docs/00_reviews/00_documentation_guidelines.md`](docs/00_reviews/00_documentation_guidelines.md): numbered snake_case files, YAML front matter with `author` / `model` / `role`, and an Agent Attribution callout. Never commit anything under `data/`.
