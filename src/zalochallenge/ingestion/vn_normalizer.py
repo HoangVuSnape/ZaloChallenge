@@ -24,9 +24,27 @@ class VNNormalizer:
         r"^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$"
     )
 
-    # Unit suffixes often appended to quantity/price (e.g., '1 ly', '2 hộp', '5 cái', '3 chai')
+    # Regex for shorthand dd/mm or dd-mm without year (e.g. '1/2', '28/2')
+    _DATE_SHORTHAND_PATTERN = re.compile(
+        r"^(\d{1,2})[/-](\d{1,2})$"
+    )
+
+    # Comprehensive Vietnamese Commercial Unit Taxonomy across 6 domains (accented & unaccented)
+    _VN_COMMERCIAL_UNITS = (
+        r"quả|qua|trái|trai|bắp|bap|củ|cu|nải|nai|bó|bo|mớ|mo|nhánh|nhanh|tép|tep|bông|bong|"
+        r"thùng|thung|hộp|hop|gói|goi|chai|lon|lốc|loc|két|ket|bao|bịch|bich|túi|tui|can|bình|binh|"
+        r"hũ|hu|lọ|lo|khay|giỏ|gio|thúng|vỉ|vi|chum|vò|ly|cốc|coc|"
+        r"cuộn|cuon|cục|cuc|thanh|que|tấm|tam|miếng|mieng|lát|lat|khoanh|ống|ong|tuýp|tuyp|tip|con|xe|"
+        r"chiếc|chiec|cái|cai|viên|vien|đôi|doi|bộ|bo|kiện|kien|tờ|to|thẻ|the|tá|ta|"
+        r"gram|gam|kg|g|lạng|lang|tấn|tan|yến|yen|tạ|ta|lít|lit|ml|m3|m2|m|l|"
+        r"chén|chen|đĩa|dia|dĩa|suất|suat|phần|phan|nồi|noi|chảo|chao|bát|bat|tô|to|ổ|o|"
+        r"cây|cay|set|combo|lần|lan"
+    )
+
+    # Unit suffixes often appended to quantity/price, with optional compound packaging specs
+    # (e.g., '1 ly', '2 hộp', '5 cái', '3 quả', '2 lốc', '1 bao 25kg', '1 hộp 30', '2 lốc 6 lon', '5 xe 4m3')
     _UNIT_SUFFIX_PATTERN = re.compile(
-        r"^([+-]?\d+(?:[.,]\d+)?)\s*(?:ly|cốc|hộp|gói|chai|lon|bát|tô|cái|chiếc|đôi|bộ|kg|g|ml|lít|m|viên|vỉ|thùng|bao|két)$",
+        rf"^([+-]?\d+(?:[\d.,\s]*\d+)?)\s*(?:(?:{_VN_COMMERCIAL_UNITS})(?:\s+(?:\d+.*|[a-zA-Z0-9_]+)|\s*\(.*?\))?)$",
         re.IGNORECASE
     )
 
@@ -45,14 +63,55 @@ class VNNormalizer:
     }
 
     @classmethod
-    def parse_vn_date(cls, val: Any) -> Optional[str]:
+    def infer_column_date_format(cls, sample_values: Any) -> Tuple[str, bool]:
+        """Infer column-level date format ('%d/%m/%Y' vs '%m/%d/%Y') from sample values.
+
+        Returns:
+            Tuple of (inferred_format, is_ambiguous).
+            - If samples contain day > 12 in pos 1 -> ('%d/%m/%Y', False)
+            - If samples contain day > 12 in pos 2 -> ('%m/%d/%Y', False)
+            - If all sample days and months <= 12 -> ('%d/%m/%Y', True) (VN default)
+        """
+        has_pos1_gt_12 = False
+        has_pos2_gt_12 = False
+
+        if not sample_values:
+            return "%d/%m/%Y", True
+
+        for val in sample_values:
+            if val is None:
+                continue
+            val_str = str(val).strip()
+            m = cls._DATE_SLASH_PATTERN.match(val_str)
+            if m:
+                p1, p2 = int(m.group(1)), int(m.group(2))
+                if p1 > 12:
+                    has_pos1_gt_12 = True
+                if p2 > 12:
+                    has_pos2_gt_12 = True
+
+        if has_pos1_gt_12 and not has_pos2_gt_12:
+            return "%d/%m/%Y", False
+        elif has_pos2_gt_12 and not has_pos1_gt_12:
+            return "%m/%d/%Y", False
+        else:
+            return "%d/%m/%Y", True
+
+    @classmethod
+    def parse_vn_date(
+        cls,
+        val: Any,
+        date_format: Optional[str] = None,
+        context_year: Optional[int] = None,
+    ) -> Optional[str]:
         """Convert any date representation to standard ISO format 'YYYY-MM-DD'.
 
         Handles:
         - Excel serial numbers (e.g. 45717.0 -> '2025-02-28')
         - Python datetime/date objects
         - Vietnamese string '1 thg 6 2025', '15 tháng 8 2024'
-        - Slash formats '15/08/2024', '1/6/2025'
+        - Slash formats '15/08/2024', '1/6/2025' (respects date_format '%m/%d/%Y' if provided)
+        - Shorthand formats '1/2', '28/2' when context_year is supplied
         - ISO string '2025-08-15'
         """
         if val is None:
@@ -72,6 +131,7 @@ class VNNormalizer:
             return None
 
         val_str = str(val).strip()
+        val_str = re.sub(r"[\xa0\u200b\t]+", " ", val_str).strip()
         if not val_str or val_str.lower() in ("null", "none", "nan", "-"):
             return None
 
@@ -94,10 +154,13 @@ class VNNormalizer:
             except ValueError:
                 pass
 
-        # 4. Match dd/mm/yyyy or dd-mm-yyyy
+        # 4. Match dd/mm/yyyy or dd-mm-yyyy (respects date_format '%m/%d/%Y' if specified)
         m_slash = cls._DATE_SLASH_PATTERN.match(val_str)
         if m_slash:
-            d, m, y = int(m_slash.group(1)), int(m_slash.group(2)), int(m_slash.group(3))
+            if date_format == "%m/%d/%Y":
+                m, d, y = int(m_slash.group(1)), int(m_slash.group(2)), int(m_slash.group(3))
+            else:
+                d, m, y = int(m_slash.group(1)), int(m_slash.group(2)), int(m_slash.group(3))
             try:
                 return datetime.date(y, m, d).strftime("%Y-%m-%d")
             except ValueError:
@@ -109,6 +172,18 @@ class VNNormalizer:
             y, m, d = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
             try:
                 return datetime.date(y, m, d).strftime("%Y-%m-%d")
+            except ValueError:
+                pass
+
+        # 6. Match shorthand dd/mm or dd-mm with context year (e.g. '1/2' -> 2025-02-01)
+        m_short = cls._DATE_SHORTHAND_PATTERN.match(val_str)
+        if m_short and context_year is not None:
+            if date_format == "%m/%d":
+                m, d = int(m_short.group(1)), int(m_short.group(2))
+            else:
+                d, m = int(m_short.group(1)), int(m_short.group(2))
+            try:
+                return datetime.date(context_year, m, d).strftime("%Y-%m-%d")
             except ValueError:
                 pass
 
@@ -135,19 +210,12 @@ class VNNormalizer:
             return float(val)
 
         val_str = str(val).strip()
+        val_str = re.sub(r"[\xa0\u200b\t]+", " ", val_str).strip()
         if not val_str or val_str.lower() in ("null", "none", "nan", "-", ""):
             return None
 
-        # Check unit suffix first (e.g. "1 ly" -> 1.0)
-        m_unit = cls._UNIT_SUFFIX_PATTERN.match(val_str)
-        if m_unit:
-            num_part = m_unit.group(1).replace(",", ".")
-            try:
-                return float(num_part)
-            except ValueError:
-                pass
-
-        # Clean accounting parentheses for negative numbers, e.g. (50,000) -> -50000
+        # Clean accounting parentheses and trailing minus signs for negative numbers
+        # e.g. (50,000) -> -50000, 15.000- -> -15000, (10 hộp) -> -10
         is_negative = False
         if val_str.startswith("(") and val_str.endswith(")"):
             is_negative = True
@@ -155,6 +223,15 @@ class VNNormalizer:
         elif val_str.startswith("-"):
             is_negative = True
             val_str = val_str[1:].strip()
+        elif val_str.endswith("-"):
+            is_negative = True
+            val_str = val_str[:-1].strip()
+
+        # Check unit suffix and packaging specification (e.g. "3 quả" -> "3", "1 bao 25kg" -> "1", "1.000 cái" -> "1.000")
+        # Strip the unit suffix and forward the numeric part through the full number normalization logic.
+        m_unit = cls._UNIT_SUFFIX_PATTERN.match(val_str)
+        if m_unit:
+            val_str = m_unit.group(1).strip()
 
         # Check multiplier words (e.g. "1.5 triệu", "500k")
         multiplier = 1.0
@@ -169,6 +246,30 @@ class VNNormalizer:
         cleaned = re.sub(r"[đĐvndVND\$\s%]", "", val_str)
         if not cleaned:
             return None
+
+        # Check infix multiplier words / abbreviations (e.g. "1tr440", "409tr663", "25k5", "-2tr150")
+        m_infix = re.match(
+            r"^([+-]?\d+)\s*(tr|triệu|trieu|tỷ|ty|k|nghìn|ngàn|nghin|ngan)\s*(\d+)$",
+            cleaned,
+            re.IGNORECASE,
+        )
+        if m_infix:
+            int_part = m_infix.group(1)
+            unit_part = m_infix.group(2).lower()
+            frac_part = m_infix.group(3)
+            if unit_part in ("tr", "triệu", "trieu"):
+                mult = 1_000_000.0
+            elif unit_part in ("tỷ", "ty"):
+                mult = 1_000_000_000.0
+            elif unit_part in ("k", "nghìn", "ngàn", "nghin", "ngan"):
+                mult = 1_000.0
+            else:
+                mult = 1.0
+            try:
+                res = float(f"{int_part}.{frac_part}") * mult
+                return -res if is_negative else res
+            except ValueError:
+                pass
 
         # Determine thousands vs decimal separator
         # Case A: Both '.' and ',' present
@@ -187,9 +288,9 @@ class VNNormalizer:
             if len(parts) > 2:
                 # Multiple dots: definitely thousand separators -> 1.500.000 -> 1500000
                 cleaned = cleaned.replace(".", "")
-            elif len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3:
+            elif len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3 and parts[0] != "0":
                 # Ambiguous: e.g. "27.333" or "1.500" - in VN SME currency/revenue this is usually 27333 or 1500
-                # If multiplier applied or length is 3, treat as thousands
+                # If parts[0] == "0" (e.g. "0.001"), it is strictly decimal!
                 cleaned = cleaned.replace(".", "")
         # Case C: Only commas present
         elif "," in cleaned:
@@ -197,11 +298,11 @@ class VNNormalizer:
             if len(parts) > 2:
                 # Multiple commas: US style thousand separators -> 1,500,000 -> 1500000
                 cleaned = cleaned.replace(",", "")
-            elif len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3:
+            elif len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3 and parts[0] != "0":
                 # Ambiguous: e.g. "27,333" - in biz_110 'Chưa trả' this is 27333
                 cleaned = cleaned.replace(",", "")
             else:
-                # e.g. "1,5" -> 1.5
+                # e.g. "1,5" -> 1.5, "0,001" -> 0.001
                 cleaned = cleaned.replace(",", ".")
 
         try:
@@ -209,3 +310,45 @@ class VNNormalizer:
             return -res if is_negative else res
         except ValueError:
             return None
+
+    @classmethod
+    def extract_quantity(cls, val: Any) -> Optional[float]:
+        """Fallback extractor for dedicated quantity columns.
+
+        Extracts the leading numeric float regardless of arbitrary unlisted suffixes
+        (e.g. '15 cuộn', '4 tuýp', '8 thanh', '0.5 sợi').
+        """
+        if val is None:
+            return None
+
+        if isinstance(val, (int, float)):
+            return float(val)
+
+        val_str = str(val).strip()
+        val_str = re.sub(r"[\xa0\u200b\t]+", " ", val_str).strip()
+        if not val_str or val_str.lower() in ("null", "none", "nan", "-", ""):
+            return None
+
+        # Try standard parse first
+        parsed = cls.parse_vn_number(val_str)
+        if parsed is not None:
+            return parsed
+
+        # Clean accounting parentheses for negative numbers
+        is_negative = False
+        if val_str.startswith("(") and val_str.endswith(")"):
+            is_negative = True
+            val_str = val_str[1:-1].strip()
+        elif val_str.startswith("-"):
+            is_negative = True
+            val_str = val_str[1:].strip()
+
+        # Leading numeric extraction fallback
+        m = re.match(r"^([+-]?\d+(?:[\d.,\s]*\d+)?)\s*(?:[^\d\s].*)?$", val_str)
+        if m:
+            num_part = m.group(1).strip()
+            parsed_num = cls.parse_vn_number(num_part)
+            if parsed_num is not None:
+                return -parsed_num if is_negative else parsed_num
+
+        return None
