@@ -1,5 +1,5 @@
 [project]
-name = "zalochallenge"
+name = "datamate"
 version = "0.1.0"
 description = "DataMate (Zalo AI Challenge 2026): offline agent answering Vietnamese questions over tabular business data"
 readme = "README.md"

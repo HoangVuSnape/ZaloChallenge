@@ -37,28 +37,56 @@ notebook/                                 Khám phá và thử nghiệm
 
 **Chưa có** package runtime preprocessing hoặc pipeline insert dữ liệu vào DuckDB trong repository hiện tại. Các tên trong phần dưới là vị trí thống nhất cho code mới, không khẳng định chúng đã chạy được. Không tạo module rỗng hay dùng prototype online làm inference.
 
-## Vị trí cho code runtime mới
+## Cấu trúc runtime đã chốt (đích, chưa tồn tại)
 
-Khi triển khai inference, tạo package cài đặt được theo `src/` và cấu hình build tương ứng trong `pyproject.toml`. Nhóm triển khai tính năng đầu tiên chịu trách nhiệm tạo package và test của chính tính năng đó, không thêm placeholder.
+Khi triển khai inference, tạo package cài đặt được theo `src/` và cấu hình build trong `pyproject.toml`. Package đặt theo **miền chức năng**, không theo số phase: tên phase đổi, miền thì không. Người triển khai tính năng đầu tiên tạo package và test của chính tính năng đó; không thêm placeholder.
 
 ```text
 src/datamate/
-  question_preprocessing/    Giữ raw question, tạo candidate và refine có evidence
-  business_data/             Catalog, đọc nguồn, provenance, coverage
-  storage/                   Quản lý DuckDB/artifact cục bộ và vòng đời cache
-  ...                        Các phase khác chỉ thêm khi được triển khai
-tests/                       Test runtime theo cùng phạm vi module
+  contracts/                Kiểu dữ liệu dùng chung, chỉ dữ liệu: SourceRef, Coverage, Issue, Budget,
+                            Interpretation, QuestionRecord, EntityLink, Trace. Không I/O, không logic.
+  values/                   Parse số/ngày thành candidate (§3.3); hàm thuần, dùng cho cả cột dữ liệu và span câu hỏi.
+  question_preprocessing/   NFC + span, teencode, Telex/VNI, prepare_question, refine_question (§3.6–3.7).
+  business_data/            Catalog, đọc nguồn (csv/xlsx/sqlite), vùng bảng/header/view, column role,
+                            relationship, coverage (§3.1–3.5).
+  storage/                  DuckDB một-writer, manifest artifact, fingerprint, publish, eviction (§3.10).
+  linking/                  search_entity_links: ghép câu hỏi với dữ liệu business (§3.8). Điểm nối hai nhóm.
+  runtime/                  Đọc rulebook/calendar của split, deadline/budget, vòng lặp theo câu hỏi,
+                            ghi submission.jsonl (append + flush) và log theo Docker guideline.
+  resources/                Từ điển có version đóng gói cùng package (teencode...).
+  __main__.py               Điểm vào cho predict.sh.
+tests/                      Phản chiếu package + integration/ + fixtures/ tổng hợp.
 ```
 
-`src/datamate/` và `tests/` ở sơ đồ này là **đích dự kiến**, chưa tồn tại; không có lệnh import hay entrypoint runtime nào được đảm bảo trước khi code thực sự được tích hợp. Không di chuyển các prototype đang được dùng chỉ để khớp sơ đồ: mỗi lần chuyển phải cập nhật toàn bộ import, lệnh, test và fingerprint liên quan.
+Hình dung ở cấp repo khi nộp bài: `predict.sh`, `requirements.txt`, `README.md`, `src/` (inference), `models/`, `training_code/`. Bảng ánh xạ repo → `/code/` và các thư mục không vào image: [ADR 0001](../adr/0001_repo_layout_follows_submission_contract.md). Vì vậy `scripts/experiments/` giữ tự đủ, không import ngược từ `src/` ngoài `contracts`.
+
+Các thư mục này là **đích dự kiến**; chưa có lệnh import hay entrypoint nào được đảm bảo. Không di chuyển các prototype đang được dùng chỉ để khớp sơ đồ: mỗi lần chuyển phải cập nhật import, lệnh, test và fingerprint.
+
+### Quy tắc phụ thuộc
+
+```text
+contracts                 → (không import gói nào khác)
+values                    → contracts
+question_preprocessing    → contracts, values
+storage                   → contracts
+business_data             → contracts, values, storage
+linking                   → contracts, values, business_data (API công khai)
+runtime                   → tất cả
+```
+
+- `question_preprocessing` **không** import `business_data`/`storage`/`linking`: `prepare_question` chỉ phụ thuộc câu hỏi và từ điển (§3.0). `refine_question` nhận kết quả search dưới dạng kiểu trong `contracts`.
+- `business_data` không import `question_preprocessing`. Chỉ `linking` và `runtime` thấy cả hai nhánh.
+- `contracts` chỉ đổi khi cả hai nhóm đồng ý (cùng PR cập nhật consumer và đặc tả §3.9). Kiểm tra quy tắc import bằng một test đọc AST khi package đầu tiên được tạo.
+- Không có `utils/`: mỗi hàm thuộc miền nào thì ở miền đó. Chưa có `cleaning`: spec không có chế độ "bảng sạch tốt nhất"; chỉ có view/interpretation được chọn tường minh.
+- Số liệu budget chưa đo (§3.11) nên không đặt vào file cấu hình; giá trị mặc định nằm trong code, kèm version vào fingerprint.
 
 ## Ranh giới công việc
 
 | Nhóm | Sở hữu | Không tự quyết thay nhóm khác |
 |---|---|---|
-| Question preprocessing | Raw question, NFC và span, candidate Telex/VNI/teencode và dạng tìm kiếm; refinement khi có evidence hợp lệ. | Không suy đoán schema hoặc chỉnh dữ liệu doanh nghiệp; không tự quyết quy tắc nghiệp vụ hay thời gian tương đối. |
-| Business data + DuckDB | Catalog business, đọc CSV/XLSX/SQLite, source reference, coverage/failure, dữ liệu và artifact DuckDB theo scope. | Không xóa thông tin nguồn theo giả định header/type; không coi mọi bảng hoặc join là đã xác nhận. |
-| Tích hợp | Hợp đồng shared, orchestration, runtime rulebook, kiểm thử và đánh giá xuyên hai nhóm. | Không phụ thuộc OpenRouter lúc inference hoặc coi dữ liệu thiếu là `unanswerable` chỉ vì preprocessing thất bại. |
+| Question preprocessing | `question_preprocessing/`, `resources/` (từ điển): raw question, NFC và span, candidate Telex/VNI/teencode; refinement khi có evidence hợp lệ. | Không suy đoán schema hoặc chỉnh dữ liệu doanh nghiệp; không tự quyết quy tắc nghiệp vụ hay thời gian tương đối. |
+| Business data + DuckDB | `business_data/`, `storage/`: catalog, đọc CSV/XLSX/SQLite, source reference, coverage/failure, artifact DuckDB theo scope. | Không xóa thông tin nguồn theo giả định header/type; không coi mọi bảng hoặc join là đã xác nhận. |
+| Tích hợp | `contracts/`, `values/`, `linking/`, `runtime/`, `tests/integration/`: hợp đồng chung, orchestration, runtime rulebook, đánh giá xuyên hai nhóm. | Không phụ thuộc OpenRouter lúc inference hoặc coi dữ liệu thiếu là `unanswerable` chỉ vì preprocessing thất bại. |
 
 Các nhóm có thể làm song song: question preparation ban đầu không phụ thuộc dữ liệu business; source search và refinement là seam tích hợp sau đó. Không gắn logic vào ID câu hỏi hay business.
 

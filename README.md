@@ -84,7 +84,7 @@ The agent reads `/data/data/<business_id>/` (data files + `README.md`), the spli
 
 ## Team workflows
 
-Question preprocessing and business-data/DuckDB preparation are separate work streams. See the [team project structure](docs/02_data_normalization/02_team_project_structure.md) for ownership, intended runtime layout and evidence/coverage handoff. The [reference-generation guide](docs/04_experiments/09_phase_1_reference_generation.md) describes the existing online development tool.
+Question preprocessing and business-data/DuckDB preparation are separate work streams. See the [team project structure](docs/02_data_normalization/02_team_project_structure.md) for ownership, intended runtime layout and evidence/coverage handoff, and [ADR 0001](docs/adr/0001_repo_layout_follows_submission_contract.md) for how the repository maps to the organizers' `/code/` submission layout. The [reference-generation guide](docs/04_experiments/09_phase_1_reference_generation.md) describes the existing online development tool.
 
 The runtime preprocessing package and DuckDB ingestion are **not yet implemented**; existing scripts are experiments, not a submission pipeline. New inference code must run offline and preserve access to the original business data.
 
