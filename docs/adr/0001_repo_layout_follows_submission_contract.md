@@ -31,7 +31,18 @@ Ban tổ chức cố định cấu trúc `/code/` và Dockerfile mẫu chỉ `CO
 | `models/` | `/code/models/` | Trọng số; git-ignored. Mọi thứ cần cho inference phải ở trong image. |
 | `training_code/` | `/code/training_code/` | Lắp lúc đóng gói (`README.md`, `requirements.txt`, `configs/`, `data_generation/`, `data/`, `logs/`...). Chứa script và log tạo dữ liệu bằng API, ví dụ `reference_questions.py`. Không tạo sớm. |
 
-Không vào image: `data/`, `docs/`, `notebooks/`, `scripts/`, `tests/`, `.scratch/`, `.env`, `.archify/`. Cần `.dockerignore` tương ứng khi viết Dockerfile.
+Không vào image: `data/` (nguyên thư mục), `docs/`, `notebooks/`, `scripts/`, `tests/`, `.scratch/`, `.env`, `.archify/`. Dockerfile mẫu chỉ `COPY` `models/`, `training_code/`, `predict.sh`, `README.md`, `src/`.
+
+**Dữ liệu lúc chạy và lúc đóng gói** (Docker guideline §1, §3, §8, §9; Rule 6):
+
+| Dữ liệu | Ở repo | Trong image | Ghi chú |
+|---|---|---|---|
+| Bộ test mà ban tổ chức chấm (public hoặc private) | `data/raw/<split>/` chỉ để chạy thử | **Không.** Tổ chức gắn vào `/data:ro` lúc chạy | Code inference chỉ đọc `/data`, không bao giờ đọc `data/` của repo. |
+| Thứ inference cần khi chạy (từ điển, ví dụ few-shot rút từ train...) | `src/datamate/resources/` | `/code/src/datamate/resources/` | "Mọi thứ cần cho inference phải ở trong image"; nạp qua đường dẫn tương đối với package. |
+| Dữ liệu dùng để huấn luyện hoặc sinh dữ liệu, kèm prompt và response API | `data/derived/`, `data/labels/` | `/code/training_code/data/` kèm `data_manifest.json` (đường dẫn, nguồn, kích thước, SHA-256) | Bước đóng gói xuất sang `training_code/data/`. `.dockerignore` **không được** loại trừ nó. |
+| Kết quả chạy trên public/private test | `data/derived/runs/<split>/<run-id>/` | Không | Chỉ để upload và chấm; không bao giờ dùng để huấn luyện hay chỉnh tham số (Rule 6). |
+
+Vì vậy bộ test thật nằm ngoài `src/` và ngoài image là đúng. Cái phải đi theo bài nộp là dữ liệu huấn luyện và tài nguyên inference, mỗi loại ở đúng chỗ ở bảng trên, không phải thư mục `data/`.
 
 **Vì sao thêm tầng `datamate/` trong `src/`.** Docker chỉ bắt buộc `/code/src/`. Tầng `datamate` là namespace: package như `contracts`, `storage`, `runtime` không trùng với thư viện bên thứ ba, và import luôn là `from datamate.<miền> import ...`. Src layout cũng ngăn import nhầm code ở thư mục làm việc khi test.
 

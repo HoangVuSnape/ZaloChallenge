@@ -1,10 +1,11 @@
-"""Enforce the package dependency rules and the offline-inference rule on ``src/datamate``.
+"""Enforce dependency, offline and data-path rules on ``src/datamate``.
 
 Rules live in ``docs/02_data_normalization/02_team_project_structure.md``. When a new
 top-level package is added under ``src/datamate``, add it to ``ALLOWED`` and the doc in
 the same change; this test fails for unknown packages on purpose.
 """
 import ast
+import re
 import unittest
 from pathlib import Path
 
@@ -82,6 +83,20 @@ class ImportBoundaryTests(unittest.TestCase):
             for name in _imports(path):
                 if any(name == bad or name.startswith(bad + ".") for bad in FORBIDDEN):
                     violations.append(f"{path.relative_to(SRC)}: {name}")
+        self.assertFalse(violations, "\n".join(violations))
+
+    def test_no_repo_local_data_paths_or_answer_files(self):
+        """Inference reads only the mounted /data (never the repo's data/) and never answers.jsonl.
+
+        Competition test data is mounted by the organizers; the train split also exposes
+        ``answers.jsonl``, which inference must not read.
+        """
+        forbidden = re.compile(r"data/(raw|derived|labels|datazip|train|public_test|private_test)\b|answers\.jsonl")
+        violations = []
+        for path in SRC.rglob("*.py"):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                if forbidden.search(line):
+                    violations.append(f"{path.relative_to(SRC)}:{number}: {line.strip()}")
         self.assertFalse(violations, "\n".join(violations))
 
 
