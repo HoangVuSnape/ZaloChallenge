@@ -95,6 +95,36 @@ Setup and checks: `uv sync`, then `python -m unittest discover -s tests -t .` (r
 
 Only `src/datamate/contracts/` exists so far; the source readers, DuckDB ingestion and question normalizer are **not yet implemented**, and existing scripts are experiments, not a submission pipeline. New inference code must run offline and preserve access to the original business data.
 
+## Submission
+
+This file is copied to `/code/README.md` in the image. The organizers require the sections below (Docker guideline §8); each is filled in as the solution is built, and an unfilled section says so.
+
+The mandatory items exist: [`predict.sh`](predict.sh), [`requirements.txt`](requirements.txt) (generated, do not edit: `uv export --no-dev --no-emit-project -o requirements.txt`), [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), `src/`, `models/` and [`training_code/`](training_code/README.md). `python -m datamate` and `training_code/train.sh` currently exit with an error because the pipeline is not implemented, so a build cannot be mistaken for a working solution. `tests/test_submission_layout.py` fails if any mandatory item is removed.
+
+### Approach
+
+Pending: how data is read, how code is generated and executed, and how answers are chosen.
+
+### Models
+
+No model is selected yet. Declare every model used at inference here (name, public source, fixed revision, original release date, licence, parameter count) from `models/manifest.toml` ([ADR 0002](docs/adr/0002_model_registry_and_selection.md)). Total across all models ≤ 15B.
+
+| Name | Source | Revision | Release date | Licence | Parameters |
+|---|---|---|---|---|---|
+
+### Data
+
+Pending: sources and versions, generation and preprocessing method, train and validation sample counts. See `training_code/data_manifest.json`.
+
+### Build and run
+
+```bash
+docker build --platform linux/amd64 -t zaic2026_datamate_<team_name>:final .
+docker run --rm --gpus '"device=0,1"' --network none --shm-size=16g --entrypoint bash \
+  -v /path/to/split:/data:ro -v /path/to/output:/result \
+  zaic2026_datamate_<team_name>:final /code/predict.sh
+```
+
 ## Getting the data
 
 Data is git-ignored and must never be committed. Download and extract:

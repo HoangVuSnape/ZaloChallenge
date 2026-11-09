@@ -26,10 +26,10 @@ Ban tổ chức cố định cấu trúc `/code/` và Dockerfile mẫu chỉ `CO
 |---|---|---|
 | `predict.sh` | `/code/predict.sh` | Chạy không tham số; mặc định (model, seed, batch...) cố định trong script. |
 | `requirements.txt` | `/code/requirements.txt` | **Sinh từ `uv.lock`** (`uv export`), không sửa tay. |
-| `README.md` | `/code/README.md` | Phải có approach, khai báo model (tên, nguồn, revision, ngày phát hành, license, số tham số) và cách chạy. Bổ sung khi có inference. |
+| `README.md` | `/code/README.md` | Phải có approach, khai báo model (tên, nguồn, revision, ngày phát hành, license, số tham số) và cách chạy. Mục "Submission" trong README đã có khung; điền khi có inference. |
 | `src/datamate/` | `/code/src/datamate/` | Code inference. `predict.sh` đặt `PYTHONPATH=/code/src` và chạy `python -m datamate`. |
 | `models/` | `/code/models/` | Trọng số; git-ignored. Mọi thứ cần cho inference phải ở trong image. |
-| `training_code/` | `/code/training_code/` | Lắp lúc đóng gói (`README.md`, `requirements.txt`, `configs/`, `data_generation/`, `data/`, `logs/`...). Chứa script và log tạo dữ liệu bằng API, ví dụ `reference_questions.py`. Không tạo sớm. |
+| `training_code/` | `/code/training_code/` | Đủ khung theo §4: `README.md`, `requirements.txt`, `train.sh`, `configs/`, `src/`, `data_generation/`, `data/`, `logs/`, `checkpoints/`, `data_manifest.json`. `data/`, `logs/`, `checkpoints/` bị git-ignore vì chứa dữ liệu dẫn xuất từ cuộc thi, được tạo lúc đóng gói. Chứa script và log tạo dữ liệu bằng API, ví dụ `reference_questions.py`, khi dữ liệu đó được dùng. |
 
 Không vào image: `data/` (nguyên thư mục), `docs/`, `notebooks/`, `scripts/`, `tests/`, `.scratch/`, `.env`, `.archify/`. Dockerfile mẫu chỉ `COPY` `models/`, `training_code/`, `predict.sh`, `README.md`, `src/`.
 
@@ -50,7 +50,7 @@ Vì vậy bộ test thật nằm ngoài `src/` và ngoài image là đúng. Cái
 
 ## Hệ quả
 
-- `src/datamate/` (hiện có `contracts/`), `tests/`, build backend `uv_build` trong `pyproject.toml` và test quy tắc import đã có; thêm gói mới không phải đổi cấu trúc. Cấu trúc bên trong package và quy tắc phụ thuộc xem [cấu trúc nhóm](../02_data_normalization/02_team_project_structure.md). `predict.sh`, `requirements.txt`, Dockerfile và `training_code/` được tạo khi đóng gói lần đầu.
+- `src/datamate/` (hiện có `contracts/` và `__main__.py` báo lỗi vì pipeline chưa có), `tests/`, build backend `uv_build` trong `pyproject.toml` và test quy tắc import đã có; thêm gói mới không phải đổi cấu trúc. Cấu trúc bên trong package và quy tắc phụ thuộc xem [cấu trúc nhóm](../02_data_normalization/02_team_project_structure.md). Các mục bắt buộc của bài nộp (`predict.sh`, `requirements.txt`, `Dockerfile`, `.dockerignore`, `training_code/`) đã được tạo sẵn với nội dung trung thực: chúng báo "chưa cài đặt" chứ không giả vờ chạy. `tests/test_submission_layout.py` kiểm tra chúng không bị xóa hay hỏng.
 - `scripts/` có thể gọi `datamate`, nhưng `src/datamate/` không được import `scripts/` (test kiểm tra). `scripts/experiments/` giữ tự đủ để sao chép vào `training_code/data_generation/` mà không sửa import. Thí nghiệm Phase 0 trong `scripts/experiments/` bị đóng băng; xem `scripts/README.md`.
 - **Đổi tên thư mục gốc đang hoãn.** Khi đổi: (1) đổi thư mục, (2) `deactivate`, `uv sync` và kích hoạt lại `.venv` vì `VIRTUAL_ENV` và shebang giữ đường dẫn tuyệt đối cũ, (3) mở lại session AI ở thư mục mới, (4) chủ repo đổi tên remote GitHub (hiện `HoangVuSnape/ZaloChallenge`) rồi `git remote set-url origin <url mới>`. `.archify/` có receipt chứa đường dẫn cũ; không sửa tay vì sẽ sai sha256.
 

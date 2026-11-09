@@ -30,6 +30,15 @@ wheels/
 !/models/.gitkeep
 !/models/manifest.toml
 
+# training_code/ ships in the image, but data, logs (API responses) and checkpoints derive from
+# competition data or hold weights: generated at packaging, never committed.
+/training_code/data/*
+!/training_code/data/.gitkeep
+/training_code/logs/*
+!/training_code/logs/.gitkeep
+/training_code/checkpoints/*
+!/training_code/checkpoints/.gitkeep
+
 # Archify receipts record absolute local paths and tool locations; regenerate with `deliver`.
 # Keep only candidate.json and the HTML in each .archify/<type>-<slug>-<timestamp>/ folder.
 /.archify/*/*.delivery.json

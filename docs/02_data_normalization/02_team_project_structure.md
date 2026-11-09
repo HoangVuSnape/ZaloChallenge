@@ -22,8 +22,11 @@ Giúp hai nhóm làm việc độc lập trên chuẩn hóa câu hỏi và chu�
 README.md, AGENTS.md, CLAUDE.md, CONTEXT.md   Bắt đầu, quy tắc cho agent, thuật ngữ miền
 pyproject.toml, uv.lock, .python-version      Môi trường Python; `datamate` là package src-layout cài được
 skills-lock.json, .agents/skills/             Skill dùng chung của team (Archify chạy từ bản này, không dùng global)
-src/datamate/                                 Code inference (được nộp). Hiện có `contracts/`
-tests/                                        Test của src/: contracts, quy tắc import
+predict.sh, Dockerfile, .dockerignore         Bài nộp: entry point, image, build context (báo lỗi cho đến khi có pipeline)
+requirements.txt                              Sinh từ uv.lock bằng `uv export --no-dev --no-emit-project`, không sửa tay
+src/datamate/                                 Code inference (được nộp). Hiện có `contracts/` và `__main__.py`
+training_code/                                Khung bắt buộc của ban tổ chức (§4); `data/`, `logs/`, `checkpoints/` git-ignored
+tests/                                        Test của src/: contracts, quy tắc import và đường dẫn, bố cục bài nộp
 models/                                       Trọng số model, git-ignored (chỉ `.gitkeep`)
 data/raw/<split>/                             Dữ liệu chính thức, chỉ đọc; mỗi split có cùng hình dạng với `/data` của container
 data/derived/<artifact>/<run>/                Output do code sinh từ raw, xoá và sinh lại được
@@ -71,9 +74,9 @@ src/datamate/
 tests/                      Phản chiếu package; thêm integration/ và fixtures/ tổng hợp khi có.
 ```
 
-Cấu hình build, thư mục `tests/` và test quy tắc import đã có, nên **thêm một gói không cần đổi cấu trúc**. Người làm tính năng đầu tiên của gói tạo `src/datamate/<gói>/` cùng test của nó. Test `tests/test_import_boundaries.py` áp dụng quy tắc phụ thuộc dưới đây và thất bại với gói chưa được khai báo, nên khai báo gói vào `ALLOWED` và vào tài liệu này trong cùng thay đổi. Không tạo module hay thư mục rỗng chỉ để giữ chỗ.
+Cấu hình build, thư mục `tests/` và test quy tắc import đã có, nên **thêm một gói không cần đổi cấu trúc**. Người làm tính năng đầu tiên của gói tạo `src/datamate/<gói>/` cùng test của nó. Test `tests/test_import_boundaries.py` áp dụng quy tắc phụ thuộc dưới đây và thất bại với gói chưa được khai báo, nên khai báo gói vào `ALLOWED` và vào tài liệu này trong cùng thay đổi. Không tạo gói hay thư mục rỗng chỉ để giữ chỗ, trừ các mục bắt buộc của bài nộp bên dưới vì ban tổ chức cố định chúng.
 
-Phần nộp bài (`predict.sh`, `requirements.txt`, `training_code/`, Dockerfile) được tạo cùng lần đóng gói đầu tiên; ánh xạ repo → `/code/` ở [ADR 0001](../adr/0001_repo_layout_follows_submission_contract.md). `scripts/` có thể gọi `datamate`; `src/datamate/` **không** import `scripts/`, thư viện mạng hay công cụ phát triển (test kiểm tra).
+Phần nộp bài (`predict.sh`, `requirements.txt`, `Dockerfile`, `.dockerignore`, `training_code/`) đã có đủ khung; nội dung thật được điền khi có inference và huấn luyện. Ánh xạ repo → `/code/` ở [ADR 0001](../adr/0001_repo_layout_follows_submission_contract.md). `scripts/` có thể gọi `datamate`; `src/datamate/` **không** import `scripts/`, thư viện mạng hay công cụ phát triển (test kiểm tra).
 
 ### Quy tắc phụ thuộc
 
