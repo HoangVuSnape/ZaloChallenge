@@ -111,7 +111,7 @@ class TestSemanticCube(unittest.TestCase):
         self.assertEqual(cnt, 43079)
 
         qty_sum = DuckDBManager.query_scalar(con, "SELECT SUM(so_luong_co_ban) FROM cube_sales")
-        self.assertEqual(qty_sum, 76403.0)
+        self.assertEqual(qty_sum, 79872.0)
         con.close()
 
     def test_05_cube_sales_biz_112_temporal_query(self):

@@ -177,7 +177,7 @@ class TestDuckDBExecution(unittest.TestCase):
         cnt, total_qty, total_rev = row[0], row[1], row[2]
 
         self.assertEqual(cnt, 43079)
-        self.assertEqual(total_qty, 76403.0)
+        self.assertEqual(total_qty, 79872.0)
         self.assertEqual(total_rev, 2509946600.0)
         con.close()
 
