@@ -14,7 +14,7 @@ tags: [adr, layout, docker, src-layout]
 
 ## Quyết định
 
-1. Thư mục gốc của repo tên **`datamate`** (trước đây `ZaloChallenge`). Tên project trong `pyproject.toml` cũng là `datamate`.
+1. Tên project trong `pyproject.toml` và namespace package là **`datamate`**. Thư mục gốc repo **hiện vẫn là `ZaloChallenge`**, giữ nguyên để không mất session chat AI gắn với đường dẫn; sẽ đổi thành `datamate` sau (xem Hệ quả).
 2. Code chạy lúc inference nằm trong **`src/datamate/`** (src layout). Gốc repo không phải package Python.
 3. Cấu trúc repo ánh xạ trực tiếp sang `/code/` trong image theo [Docker guideline §4](../00_reviews/Docker_guideline.md). Mọi thứ được nộp nằm ở một số vị trí cố định; mọi thứ còn lại không vào image.
 
@@ -35,14 +35,13 @@ Không vào image: `data/`, `docs/`, `notebook/`, `scripts/`, `tests/`, `.scratc
 
 **Vì sao thêm tầng `datamate/` trong `src/`.** Docker chỉ bắt buộc `/code/src/`. Tầng `datamate` là namespace: package như `contracts`, `storage`, `runtime` không trùng với thư viện bên thứ ba, và import luôn là `from datamate.<miền> import ...`. Src layout cũng ngăn import nhầm code ở thư mục làm việc khi test.
 
-**Vì sao gốc repo tên `datamate`.** Gốc repo là kho chứa (dữ liệu, tài liệu, script, thí nghiệm), còn `datamate` là tên sản phẩm và tên package. Một tên duy nhất ở tên repo, tên project và namespace tránh nhầm lẫn.
+**Vì sao hướng tới tên gốc repo `datamate`.** Gốc repo là kho chứa (dữ liệu, tài liệu, script, thí nghiệm), còn `datamate` là tên sản phẩm và tên package. Một tên duy nhất ở tên repo, tên project và namespace tránh nhầm lẫn. Đây là đích; không cần đổi ngay vì code nộp chỉ phụ thuộc `src/datamate/`, không phụ thuộc tên thư mục gốc.
 
 ## Hệ quả
 
 - `src/datamate/` và `tests/` **chưa tồn tại**. Người triển khai tính năng runtime đầu tiên tạo chúng cùng cấu hình build trong `pyproject.toml` (hiện `package = false`). Cấu trúc bên trong package và quy tắc phụ thuộc xem [cấu trúc nhóm](../02_data_normalization/02_team_project_structure.md).
 - `scripts/experiments/` giữ tự đủ để có thể sao chép vào `training_code/data_generation/` mà không phải sửa import.
-- Remote GitHub hiện vẫn là `HoangVuSnape/ZaloChallenge`. Đổi tên remote là việc của chủ repo; đổi xong chạy `git remote set-url origin <url mới>`.
-- Môi trường ảo và đường dẫn tuyệt đối gắn với thư mục cũ phải tạo lại: sau khi đổi tên, `deactivate`, rồi `uv sync` và kích hoạt lại `.venv`.
+- **Đổi tên thư mục gốc đang hoãn.** Khi đổi: (1) đổi thư mục, (2) `deactivate`, `uv sync` và kích hoạt lại `.venv` vì `VIRTUAL_ENV` và shebang giữ đường dẫn tuyệt đối cũ, (3) mở lại session AI ở thư mục mới, (4) chủ repo đổi tên remote GitHub (hiện `HoangVuSnape/ZaloChallenge`) rồi `git remote set-url origin <url mới>`. `.archify/` có receipt chứa đường dẫn cũ; không sửa tay vì sẽ sai sha256.
 
 ## Phương án đã loại
 
