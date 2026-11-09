@@ -184,7 +184,7 @@ def main():
     test_data_dir = root_dir / "data" / "public_test" / "public_test" / "data"
     data_dir = test_data_dir if args.test_set else train_data_dir
 
-    log_file = root_dir / "log" / "semantic_cube_execution.log"
+    log_file = root_dir / "log" / "logs" / "semantic_cube_execution.log"
     persist_dir = root_dir / "data" / "duckdb" if args.persist else None
 
     logger = setup_logger(log_file)
