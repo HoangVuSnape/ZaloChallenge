@@ -31,7 +31,7 @@ Ban tổ chức cố định cấu trúc `/code/` và Dockerfile mẫu chỉ `CO
 | `models/` | `/code/models/` | Trọng số; git-ignored. Mọi thứ cần cho inference phải ở trong image. |
 | `training_code/` | `/code/training_code/` | Lắp lúc đóng gói (`README.md`, `requirements.txt`, `configs/`, `data_generation/`, `data/`, `logs/`...). Chứa script và log tạo dữ liệu bằng API, ví dụ `reference_questions.py`. Không tạo sớm. |
 
-Không vào image: `data/`, `docs/`, `notebook/`, `scripts/`, `tests/`, `.scratch/`, `.env`, `.archify/`. Cần `.dockerignore` tương ứng khi viết Dockerfile.
+Không vào image: `data/`, `docs/`, `notebooks/`, `scripts/`, `tests/`, `.scratch/`, `.env`, `.archify/`. Cần `.dockerignore` tương ứng khi viết Dockerfile.
 
 **Vì sao thêm tầng `datamate/` trong `src/`.** Docker chỉ bắt buộc `/code/src/`. Tầng `datamate` là namespace: package như `contracts`, `storage`, `runtime` không trùng với thư viện bên thứ ba, và import luôn là `from datamate.<miền> import ...`. Src layout cũng ngăn import nhầm code ở thư mục làm việc khi test.
 
@@ -47,6 +47,9 @@ Không vào image: `data/`, `docs/`, `notebook/`, `scripts/`, `tests/`, `.scratc
 
 - **`src/` phẳng** (`src/contracts/`, `src/storage/`...): đúng Docker nhưng package top-level có thể trùng tên thư viện khác và phải đặt `PYTHONPATH` thủ công.
 - **Package ở gốc repo**: trộn code nộp với dữ liệu, tài liệu và thí nghiệm; `COPY` phải liệt kê từng thư mục con.
+- **`configs/` ở gốc repo**: hiện không có gì để đặt vào. Tham số ảnh hưởng hành vi nằm trong code kèm version và đi vào fingerprint (spec §3.10–3.11); đường dẫn do hợp đồng cố định (`/data`, `/result`); luật nghiệp vụ đọc từ `/data/rulebook.md` lúc chạy; từ điển là dữ liệu có version trong `src/datamate/resources/`. Một file cấu hình thứ hai chỉ làm hành vi khó tái lập hơn. Cấu hình huấn luyện nếu có sẽ ở `training_code/configs/` theo Docker guideline, tức là một thư mục huấn luyện duy nhất, không phải `configs/` gốc rồi sao chép.
+- **`artifacts/`**: trọng số đã có chỗ là `models/` (tên Docker bắt buộc, git-ignored); không có preprocessor đã huấn luyện vì chuẩn hóa dựa trên luật và từ điển; output chạy thử vào `data/derived/` hoặc `/tmp`. Thêm `artifacts/` chỉ tạo hai nơi cho cùng một thứ.
+- **`data/interim/` + `data/processed/`**: `processed` ngụ ý "sẵn sàng huấn luyện", không đúng với đề xuất chưa duyệt; `interim` và `processed` khó phân ranh giới. Repo dùng `derived/` (sinh lại được) và `labels/` (người đã duyệt, không sinh lại được), phân theo khả năng sinh lại chứ không theo giai đoạn.
 
 > [!INFO] **Agent Attribution**
 > Prepared by **Claude Code (anthropic/claude-sonnet-5-5)** on 2026-11-10 from the Docker guideline §4/§9 and the repository layout decision confirmed by the driver.

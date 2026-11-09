@@ -77,7 +77,7 @@ The agent reads `/data/data/<business_id>/` (data files + `README.md`), the spli
 | [`docs/00_reviews/00_documentation_guidelines.md`](docs/00_reviews/00_documentation_guidelines.md) | How to write docs in this repo |
 | `docs/00_reviews/assets/` | Original official PDFs and images |
 | `data/` | Competition data (git-ignored, see below) |
-| `notebook/` | Exploration notebooks |
+| `notebooks/` | Exploration only; logic that inference needs moves to `src/datamate/` |
 | [`src/datamate/`](src/datamate/) | Inference code shipped in the image (src layout; currently `contracts/`) |
 | `tests/` | Tests for `src/datamate/`, including package import-boundary rules |
 | `models/` | Model weights (git-ignored; packaged into the image) |

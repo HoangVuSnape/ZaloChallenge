@@ -38,7 +38,7 @@ scripts/experiments/question_preprocessing/   Tool online tạo reference (đang
 scripts/experiments/*.py, archive/, tests/    Thí nghiệm Phase 0: ĐÓNG BĂNG, không di chuyển
 .scratch/                                     Spec, ticket, bản đồ công việc (issue tracker cục bộ)
 .archify/                                     Diagram: chỉ `candidate.json` và HTML được commit
-notebook/                                     Khám phá
+notebooks/                                    Khám phá, không chứa logic production
 ```
 
 `docs/adr/`, `docs/agents/`, `docs/research/` không đánh số vì skill và công cụ mong đợi đúng tên thư mục này; các thư mục còn lại giữ quy ước đánh số.
