@@ -94,7 +94,35 @@ NORMALIZATION RULES
 Preserve its meaning. Only apply Unicode NFC normalization and resolve the domain abbreviations and teencode listed above. Never change a proper name, product code, or numeric value. Do not resolve relative time expressions (hôm nay, tháng này, tuần này, năm nay, etc.) — leave them exactly as written. Do not apply business rules, answer the question, or add information not present in the raw text. Preserve genuine ambiguity; do not invent a reading.
 
 OUTPUT FORMAT
-Return precisely these fields: proposed_text (string or null), alternatives (array of other acceptable strings), unresolved (array of objects with start, end, reason). Each unresolved span uses zero-based, end-exclusive Unicode code-point offsets into the exact raw question, not bytes or UTF-16. Include a nonempty reason. If no single reading is supportable, proposed_text must be null and unresolved must be nonempty. If the text is already correct or only whitespace/Unicode normalization is needed, proposed_text may equal the input. Alternatives may be empty. Human review is required; these are proposals, not verified labels."""
+Return precisely these fields: proposed_text (string or null), alternatives (array of other acceptable strings), unresolved (array of objects with start, end, reason). Each unresolved span uses zero-based, end-exclusive Unicode code-point offsets into the exact raw question, not bytes or UTF-16. Include a nonempty reason. If no single reading is supportable, proposed_text must be null and unresolved must be nonempty. If the text is already correct or only whitespace/Unicode normalization is needed, proposed_text may equal the input. Alternatives may be empty. Human review is required; these are proposals, not verified labels.
+
+FEW-SHOT EXAMPLES
+The examples below show the expected JSON for different normalization cases.
+
+Example 1 — multiple teencode + abbreviation + Vietnamese number format
+Input:  "thang 7/2026 co bao nhiu don co dthu tu 55.000 dong tro len"
+Output: {"proposed_text": "tháng 7/2026 có bao nhiêu đơn có doanh thu từ 55.000 đồng trở lên", "alternatives": [], "unresolved": []}
+Explanation: "thang"->tháng, "nhiu"->nhiêu, "co"->có, "dthu"->doanh thu, "tu"->từ, "dong"->đồng, "tro len"->trở lên. "55.000" is a valid Vietnamese thousands-separator notation; preserve exactly.
+
+Example 2 — mixed teencode (thang, bnhiu)
+Input:  "trong thang 10/2025, ti le don huy la bnhiu %"
+Output: {"proposed_text": "trong tháng 10/2025, tỉ lệ đơn huỷ là bao nhiêu %", "alternatives": ["trong tháng 10/2025, tỉ lệ đơn hủy là bao nhiêu %"], "unresolved": []}
+Explanation: "thang"->tháng, "ti le"->tỉ lệ, "don"->đơn, "huy"->huỷ (alternative spelling hủy noted), "bnhiu"->bao nhiêu.
+
+Example 3 — relative time must be preserved unchanged
+Input:  "tháng này tổng giá trị các phiếu nhập hàng là bao nhiu"
+Output: {"proposed_text": "tháng này tổng giá trị các phiếu nhập hàng là bao nhiêu", "alternatives": [], "unresolved": []}
+Explanation: "tháng này" is a relative time expression — leave it exactly as written, do NOT replace with an absolute month. Only "nhiu"->nhiêu is changed.
+
+Example 4 — input is already well-formed Vietnamese; no changes needed
+Input:  "Tổng doanh thu trong ngày hôm nay là bao nhiêu?"
+Output: {"proposed_text": "Tổng doanh thu trong ngày hôm nay là bao nhiêu?", "alternatives": [], "unresolved": []}
+Explanation: Input is correct Vietnamese. Relative time "hôm nay" is preserved. proposed_text equals input.
+
+Example 5 — genuinely ambiguous abbreviation; use unresolved
+Input:  "ck cho don nay la bao nhieu"
+Output: {"proposed_text": null, "alternatives": [], "unresolved": [{"start": 0, "end": 2, "reason": "ck is ambiguous between chiết khấu (discount) and chuyển khoản (bank transfer) in this context"}]}
+Explanation: When "ck" appears without enough context to distinguish discount from bank transfer, proposed_text must be null and the ambiguous span is flagged."""
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
