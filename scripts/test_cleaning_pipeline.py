@@ -72,9 +72,8 @@ def sweep_all_30_smes():
     print("-" * 95)
 
     for sme in all_smes:
-        profile = SMERegistry.get_profile(sme)
-        arch_name = profile.archetype.value if profile else "Unknown"
         sme_dir = train_data_dir / sme
+        arch_name = SMERegistry.infer_archetype(WorkbookCensus.scan_folder(sme_dir)).value
 
         try:
             tables = WorkbookCensus.ingest_sme(sme_dir)

@@ -221,7 +221,7 @@ class CubeBuilder:
             safe_t = DuckDBManager.sanitize_identifier(tbl_name, is_table=True)
 
             # A flat line table without its own date takes date and invoice attributes from the
-            # sales header sharing its order IDs (biz_106/108/109/119/120/128 line-item exports).
+            # sales header sharing its order IDs (line-item exports split from their invoice list).
             join_clauses = []
             hm = None
             if not m.order_date and m.order_id:
@@ -319,7 +319,7 @@ class CubeBuilder:
             {joins_str}
             '''
 
-        # Case B: Relational Header + Detail Join (e.g. biz_123 SQLite, or biz_102, biz_103)
+        # Case B: Relational Header + Detail Join (separate order and order-line tables, Excel or SQLite)
         elif header_entry and detail_entry:
             h_name, h_cls = header_entry
             d_name, d_cls = detail_entry
@@ -392,7 +392,7 @@ class CubeBuilder:
             {join_p_clause}
             '''
 
-        # Case C: Sales Header Only (biz_110)
+        # Case C: Sales Header Only (one row per bill, no line items)
         elif header_entry:
             tbl_name, cls_info = header_entry
             m = cls_info.column_mapping

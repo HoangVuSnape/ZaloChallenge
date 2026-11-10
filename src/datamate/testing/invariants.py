@@ -264,6 +264,7 @@ def check_row_retention_anomaly(
     pruned_ratio = pruned_rows / orig_rows
     false_positives = 0
     issues: List[str] = []
+    labelled_summary_rows = 0
 
     # If raw_df is provided and pruning occurred, inspect what was dropped
     if raw_df is not None and pruned_rows > 0:
@@ -292,6 +293,7 @@ def check_row_retention_anomaly(
             is_summary_mask = is_summary_mask | match_mask
 
         dropped_df = non_empty.filter(is_summary_mask)
+        labelled_summary_rows = dropped_df.height
         # Check if any dropped row had positive numeric transactions
         num_cols = [c for c in dropped_df.columns if dropped_df[c].dtype in (pl.Float64, pl.Int64)]
         qty_col = next((c for c in num_cols if any(k in c.lower() for k in ("số lượng", "so_luong", "sl"))), None)
@@ -305,8 +307,9 @@ def check_row_retention_anomaly(
                     false_positives += 1
                     issues.append(f"Dòng giao dịch hợp lệ bị lọc nhầm: Qty={q}, Price={p}")
 
-    # Flag anomaly if > 5% pruned AND not a verified summary table (like biz_110 danh_sach_hoa_don)
-    is_known_summary_table = ("danh_sach_hoa_don" in table.table_name) or ("cộng ngày" in " ".join(stats.notes).lower())
+    # Flag anomaly if > 5% pruned, unless every pruned row carries its own subtotal label
+    # ("Cộng ngày", "Tổng cộng", ...): an export that interleaves daily subtotals prunes many rows legitimately.
+    is_known_summary_table = (labelled_summary_rows >= pruned_rows > 0) or ("cộng ngày" in " ".join(stats.notes).lower())
     suspicious_rate = (pruned_ratio > 0.05) and not is_known_summary_table
     if suspicious_rate:
         issues.append(f"Tỷ lệ lọc dòng bất thường: {pruned_ratio:.2%} (>5.0%)")
@@ -372,31 +375,34 @@ def check_mass_conservation(
             "message": "PASS: Bảng rỗng (0 dòng).",
         }
 
-    # 1. Daily summary reconciliation (e.g. biz_110 danh_sach_hoa_don)
-    # Check if table has 'Ngày giao dịch' and 'TongTien'
+    # 1. Daily summary reconciliation: an export that interleaves its own "Cộng ngày dd/mm/yyyy"
+    # subtotal rows must have its cleaned bills for that day add up to the subtotal it printed.
     date_col = next((c for c in df.columns if any(k in c.lower() for k in ("ngày giao dịch", "ngay_giao_dich"))), None)
     total_col = next((c for c in df.columns if c.lower() in ("tongtien", "tổng tiền", "tong_tien")), None)
 
-    if date_col and total_col and raw_df is not None:
-        # Search raw_df for 'Cộng ngày' rows to verify exact match
+    if date_col and total_col and raw_df is not None and total_col in raw_df.columns:
+        day_pattern = r"(?i)cộng\s*ngày\s*(\d{1,2})/(\d{1,2})/(\d{4})"
+        cleaned_days = df[date_col].cast(pl.String, strict=False).str.slice(0, 10)
+        cleaned_totals = df[total_col].cast(pl.Float64, strict=False)
         for r_col in raw_df.columns:
-            matches = raw_df.filter(
-                raw_df[r_col].cast(pl.String, strict=False).str.contains(r"(?i)cộng\s*ngày\s*(\d{2}/\d{2}/\d{4})").fill_null(False)
-            )
-            if matches.height > 0:
-                recon_type = "daily_summary_reconciliation"
-                # Test Day 1: 2025-05-01 / 01/05/2025
-                day1_cleaned = df.filter(df[date_col] == "2025-05-01")
-                if day1_cleaned.height > 0:
-                    day1_sum = day1_cleaned[total_col].cast(pl.Float64, strict=False).drop_nulls().sum()
-                    # Expected for Day 1 in biz_110 is 5,786,000 VND
-                    if "110" in table.table_name or "danh_sach_hoa_don" in table.table_name:
-                        expected_sum = 5786000.0
-                        diff = abs(day1_sum - expected_sum)
-                        discrepancy = diff
-                        if diff > 0.01:
-                            issues.append(f"Lệch tổng doanh thu ngày 2025-05-01: Thực tế {day1_sum} vs Kỳ vọng {expected_sum}")
-                break
+            labels = raw_df[r_col].cast(pl.String, strict=False)
+            subtotal_rows = raw_df.filter(labels.str.contains(day_pattern).fill_null(False))
+            if subtotal_rows.height == 0:
+                continue
+            recon_type = "daily_summary_reconciliation"
+            parts = subtotal_rows[r_col].cast(pl.String).str.extract_groups(day_pattern)
+            printed = subtotal_rows[total_col].cast(pl.Float64, strict=False)
+            for d, m, y, expected in zip(parts.struct.field("1"), parts.struct.field("2"),
+                                         parts.struct.field("3"), printed):
+                if expected is None:
+                    continue
+                day = f"{y}-{int(m):02d}-{int(d):02d}"
+                actual = float(cleaned_totals.filter(cleaned_days == day).drop_nulls().sum())
+                diff = abs(actual - expected)
+                discrepancy = max(discrepancy, diff)
+                if diff > 0.01:
+                    issues.append(f"Lệch tổng ngày {day}: Thực tế {actual} vs dòng Cộng ngày {expected}")
+            break
 
     # 2. Line-item math reconciliation: Qty * Price ~ Amount
     cols_lower = {c: c.lower() for c in df.columns}

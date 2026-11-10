@@ -217,7 +217,7 @@ class DataCleaner:
                 col_type_map[col_name] = "date"
                 continue
 
-            # Check if numeric column is actually Excel serial date (e.g. 45717.0 in biz_107)
+            # Check if numeric column is actually Excel serial date (e.g. 45717.0 in a workbook exported with serial dates)
             if dtype in (pl.Int64, pl.Int32, pl.Float64, pl.Float32):
                 sample_nums = series.drop_nulls().head(30).to_list()
                 if (

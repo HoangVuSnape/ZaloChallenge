@@ -128,8 +128,7 @@ results = []
 for sme in all_smes:
     sme_dir = train_data_dir / sme
     tables = WorkbookCensus.ingest_sme(sme_dir)
-    profile = SMERegistry.get_profile(sme)
-    arch = profile.archetype.value if profile else "Unknown"
+    arch = SMERegistry.infer_archetype(WorkbookCensus.scan_folder(sme_dir)).value
     
     orig = sum(t.stats.original_rows for t in tables.values())
     clean = sum(t.stats.cleaned_rows for t in tables.values())

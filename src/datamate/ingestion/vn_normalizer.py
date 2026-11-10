@@ -299,7 +299,7 @@ class VNNormalizer:
                 # Multiple commas: US style thousand separators -> 1,500,000 -> 1500000
                 cleaned = cleaned.replace(",", "")
             elif len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3 and parts[0] != "0":
-                # Ambiguous: e.g. "27,333" - in biz_110 'Chưa trả' this is 27333
+                # Ambiguous: e.g. "27,333" - in a debt column such as 'Chưa trả' this is 27333
                 cleaned = cleaned.replace(",", "")
             else:
                 # e.g. "1,5" -> 1.5, "0,001" -> 0.001

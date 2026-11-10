@@ -258,7 +258,7 @@ class DataQualityAuditor(InvariantAuditor):
         """Audit all SMEs within a dataset directory.
 
         Args:
-            data_dir: Path to directory containing SME folders (e.g. biz_101, biz_102, ...).
+            data_dir: Path to directory containing SME folders (one folder per business).
 
         Returns:
             MasterAuditReport consolidating dataset-wide metrics.
