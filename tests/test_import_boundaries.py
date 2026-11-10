@@ -16,10 +16,14 @@ ALLOWED: dict[str, set[str]] = {
     "contracts": set(),
     "values": {"contracts"},
     "question_preprocessing": {"contracts", "values"},
-    "storage": {"contracts"},
+    "storage": {"contracts", "core"},
     "business_data": {"contracts", "values", "storage"},
     "linking": {"contracts", "values", "business_data"},
     "engines": {"contracts"},
+    "core": {"contracts"},
+    "ingestion": {"contracts", "core"},
+    "semantic": {"contracts", "core", "storage", "ingestion"},
+    "testing": {"contracts", "core", "ingestion", "storage", "semantic"},
 }
 SEES_ALL = {"runtime"}
 

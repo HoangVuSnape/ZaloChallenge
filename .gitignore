@@ -41,3 +41,11 @@ wheels/
 
 # Archify output: receipts hold absolute local paths. Share a diagram by copying it to docs/diagrams/.
 /.archify/
+
+# Agent teamwork orchestration logs
+.agents/teamwork/
+
+# SME deep-dive and quality audit reports
+/log/sme_deep_dive/
+/log/sme_quality_reports/
+/log/sme_quality_reports_public_test/
