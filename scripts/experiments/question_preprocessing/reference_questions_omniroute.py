@@ -336,7 +336,7 @@ def committed_records(run: Path, metadata: dict[str, Any], questions: list[dict[
         generation = record["generation"]
         if (generation.get("agent") != "LangChain/OmniRoute" or generation.get("run_id") != run.name
                 or generation.get("date") != metadata["date"]
-                or generation.get("requested_model") not in metadata["config"]["models"]
+                or not isinstance(generation.get("requested_model"), str) or not generation["requested_model"]
                 or not isinstance(generation.get("model"), str) or not generation["model"]
                 or record.get("review") != {"status": "unreviewed", "reviewer": None,
                                              "reviewed_at": None, "notes": None}
