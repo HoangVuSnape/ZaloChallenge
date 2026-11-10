@@ -1,0 +1,5 @@
+{
+  "fallback_order": [
+    {"provider": "omniroute", "id": "ds-web/deepseek-v4-flash"}
+  ]
+}
