@@ -3,7 +3,7 @@
 Verifies:
 1. Canonical synonyms and table role classification.
 2. TemporalUnifier on 17-sheet Excel workbook (biz_112).
-3. CubeBuilder on biz_110 (Revenue invariance: 5,786,000 VND, 84 bills).
+3. CubeBuilder on biz_110 (all bills 5,786,000 VND; rulebook revenue 5,741,000 VND; 84 bills).
 4. CubeBuilder on biz_107 (43,079 rows high-volume aggregation).
 5. CubeBuilder on biz_112 (Cross-month 1-line query on 113,325 rows).
 6. CubeBuilder on biz_123 (Relational multi-table JOIN in SQLite).
@@ -73,7 +73,7 @@ class TestSemanticCube(unittest.TestCase):
         self.assertIn("_inferred_month", master_df.columns)
 
     def test_03_cube_sales_biz_110_invariants(self):
-        """Verify cube_sales on biz_110 reproduces exact 5,786,000 VND on 2025-05-01 across 84 bills."""
+        """Verify cube_sales on biz_110 on 2025-05-01: 84 bills, 5,786,000 VND in all, 5,741,000 VND revenue."""
         raw_tables = WorkbookCensus.ingest_sme(self.data_dir / "biz_110")
         tables = TemporalUnifier.unify_tables(raw_tables, keep_individual=True)
         classifications = TableClassifier.classify_all(tables)
@@ -86,10 +86,14 @@ class TestSemanticCube(unittest.TestCase):
         views = DuckDBManager.list_tables(con, include_views=True)
         self.assertIn("cube_sales", views)
 
-        # Query revenue on 2025-05-01
+        # Every bill on 2025-05-01 sums to the shop's own 'Cộng ngày' row (5,786,000 VND)
+        sql_all = "SELECT SUM(thanh_tien) FROM cube_sales WHERE ngay_dat = '2025-05-01'"
+        self.assertEqual(DuckDBManager.query_scalar(con, sql_all), 5786000.0)
+
+        # Rulebook §1 revenue drops the one 'Hoàn trả' (returned) bill of 45,000 VND
         sql_rev = "SELECT SUM(doanh_thu_chuan) FROM cube_sales WHERE ngay_dat = '2025-05-01'"
         rev = DuckDBManager.query_scalar(con, sql_rev)
-        self.assertEqual(rev, 5786000.0)
+        self.assertEqual(rev, 5741000.0)
 
         # Query distinct bills
         sql_bills = "SELECT COUNT(DISTINCT ma_don_hang) FROM cube_sales WHERE ngay_dat = '2025-05-01'"

@@ -1,0 +1,162 @@
+# DataMate metric catalogue: cube columns, shared predicates (business rules), dimensions, measures.
+#
+# Global and hand-written; never names a business. Each rule-backed entry points at the rulebook row
+# that defines it:
+#   rule.section  rulebook section number ("1".."10")
+#   rule.anchor   the row's first cell ("Luật" / "Cách ghi"), matched on folded text
+#   rule.expect   folded phrases that must appear in that row; if one is missing the rule has changed
+#                 in this split's /data/rulebook.md and the entry is reported as rule_changed.
+# requires / fallback_requires name concepts from vocabulary.yaml. Every column used in sql / expr must
+# be a column of a cube declared below (the loader checks both).
+
+version: 1
+
+cubes:
+  cube_sales:
+    grain: order_line
+    columns: [ma_don_hang, ngay_dat, thang, nam, ca_ban_hang, ma_san_pham, ten_san_pham, don_vi,
+              so_luong, so_luong_co_ban, don_gia, thanh_tien, gia_von, lai_gop, ten_khach_hang,
+              phuong_thuc_thanh_toan, trang_thai, trang_thai_chuan, trang_thai_don,
+              is_valid_revenue, doanh_thu_chuan]
+  cube_products:
+    grain: product
+    columns: [ma_san_pham, ten_san_pham, nhom_hang, don_vi_co_ban, gia_von, gia_ban]
+  cube_customers:
+    grain: customer
+    columns: [ma_khach_hang, ten_khach_hang]
+
+predicates:
+  counts_as_revenue:
+    sql: "trang_thai_don NOT IN ('huy', 'tra_hang')"
+    rule: {section: "1", anchor: "Đơn tính vào doanh thu",
+           expect: ["khong huy", "khong tra hang", "ca don", "dang giao van tinh"]}
+  is_cancelled:
+    sql: "trang_thai_don = 'huy'"
+    rule: {section: "1", anchor: "Đơn bị huỷ", expect: ["trang thai huy", "khong phai don huy"]}
+  as_of:
+    sql: "ngay_dat <= :as_of_date"
+    rule: {section: "2", anchor: "Ngày X, hôm nay, hôm qua"}
+
+dimensions:
+  thoi_gian:
+    cube: cube_sales
+    column: ngay_dat
+    grains: [day, week_mon, month, quarter, year]
+    requires: [order_date]
+    rule: {section: "2", anchor: "Tuần", expect: ["thu hai"]}
+  ca_ban_hang:
+    cube: cube_sales
+    column: ca_ban_hang
+    requires: [order_datetime]
+    rule: {section: "2", anchor: "Ca sáng, ca chiều", expect: ["06 00 13 59", "14 00 21 59"]}
+  mat_hang:
+    cube: cube_sales
+    column: ten_san_pham
+    requires: [product_name]
+    rule: {section: "3", anchor: "Mặt hàng"}
+  khach_hang:
+    cube: cube_sales
+    column: ten_khach_hang
+    requires: [customer_name]
+    rule: {section: "3", anchor: "Xác định khách"}
+  hinh_thuc_thanh_toan:
+    cube: cube_sales
+    column: phuong_thuc_thanh_toan
+    requires: [payment_method]
+    rule: {section: "1", anchor: "Doanh thu theo hình thức thanh toán", expect: ["ghi tren don"]}
+  nhom_hang:
+    cube: cube_products
+    column: nhom_hang
+    requires: [product_group]
+    rule: {section: "3", anchor: "Nhóm hàng", expect: ["dung ten nhom"]}
+
+measures:
+  doanh_thu:
+    cube: cube_sales
+    agg: sum
+    expr: thanh_tien
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date, line_amount]
+    fallback_requires: [[order_id, order_date, order_goods_amount]]
+    answer: {type: number, round: 0}
+    rule: {section: "1", anchor: "Doanh thu một đơn",
+           expect: ["thanh tien cac dong hang", "khong tru giam gia tren ca don", "khong cong thue vat"]}
+    synonyms: ["doanh thu", "dthu", "revenue", "tiền hàng", "tiền bán", "bán được bao nhiêu tiền"]
+
+  so_don:
+    cube: cube_sales
+    agg: count_distinct
+    expr: ma_don_hang
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date]
+    answer: {type: number, round: 0}
+    rule: {section: "1", anchor: "Số đơn", expect: ["khong huy khong tra"]}
+    synonyms: ["số đơn", "mấy đơn", "bao nhiêu đơn", "số bill", "order"]
+
+  so_don_huy:
+    cube: cube_sales
+    agg: count_distinct
+    expr: ma_don_hang
+    filters: [is_cancelled, as_of]
+    requires: [order_id, order_date, order_status]
+    answer: {type: number, round: 0}
+    rule: {section: "1", anchor: "Đơn bị huỷ", expect: ["trang thai huy"]}
+    synonyms: ["đơn bị huỷ", "đơn đã huỷ", "trạng thái huỷ"]
+
+  ty_le_huy:
+    cube: cube_sales
+    agg: ratio
+    numerator: {agg: count_distinct, expr: ma_don_hang, filters: [is_cancelled]}
+    denominator: {agg: count_distinct, expr: ma_don_hang}
+    filters: [as_of]
+    requires: [order_id, order_date, order_status]
+    answer: {type: percent, round: 2}
+    rule: {section: "1", anchor: "Tỉ lệ đơn huỷ trong kỳ", expect: ["moi don dat trong ky", "moi trang thai"]}
+    synonyms: ["tỉ lệ huỷ", "tỉ lệ đơn huỷ", "% đơn bị huỷ"]
+
+  so_luong_ban:
+    cube: cube_sales
+    agg: sum
+    expr: so_luong_co_ban
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date, quantity]
+    answer: {type: number, round: 2}
+    rule: {section: "3", anchor: "Bán chạy", expect: ["don vi co ban", "bo don huy tra"]}
+    synonyms: ["bán được bao nhiêu", "số lượng bán", "bán chạy"]
+
+  lai_gop:
+    cube: cube_sales
+    agg: sum
+    expr: "thanh_tien - so_luong * gia_von"
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date, line_amount, quantity, cost_per_sale_unit]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Lãi gộp", expect: ["gia von ghi tren dong ban"]}
+    synonyms: ["lãi gộp", "lợi nhuận gộp", "lời"]
+
+  gia_tri_trung_binh_don:
+    cube: cube_sales
+    agg: ratio
+    numerator: {agg: sum, expr: thanh_tien}
+    denominator: {agg: count_distinct, expr: ma_don_hang}
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date, line_amount]
+    answer: {type: number, round: 0, rounding: half_up}
+    rule: {section: "3", anchor: "Giá trị trung bình một đơn", expect: ["nua dong lam tron len"]}
+    synonyms: ["bình quân mỗi đơn", "trung bình một đơn", "giá trị trung bình đơn"]
+
+  so_san_pham:
+    cube: cube_products
+    agg: count_distinct
+    expr: ma_san_pham
+    requires: [product_key]
+    answer: {type: number, round: 0}
+    synonyms: ["bao nhiêu mặt hàng", "số sản phẩm"]
+
+  so_khach_hang:
+    cube: cube_customers
+    agg: count_distinct
+    expr: ma_khach_hang
+    requires: [customer_key]
+    answer: {type: number, round: 0}
+    synonyms: ["bao nhiêu khách", "số khách hàng"]

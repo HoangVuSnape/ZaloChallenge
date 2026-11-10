@@ -90,6 +90,26 @@ CANONICAL_SYNONYMS: Dict[str, List[str]] = {
 }
 
 
+# Rulebook §8: every order has exactly one of four states. Raw status text is folded (NFC, lower
+# case, accents stripped, đ → d) and matched against these RE2 patterns in order; the first match
+# wins, anything else (xong, ok, đã lấy, đã giao, thành công, completed, NULL) is completed.
+# "không giao được" counts as cancelled: on train, biz_116/biz_118 cancel rates match only that way.
+ORDER_STATUS_CANCELLED = "huy"
+ORDER_STATUS_RETURNED = "tra_hang"
+ORDER_STATUS_IN_DELIVERY = "dang_giao"
+ORDER_STATUS_COMPLETED = "hoan_thanh"
+
+ORDER_STATUS_PATTERNS: List[tuple[str, str]] = [
+    (ORDER_STATUS_CANCELLED, r"\bhuy\b|cancel|khong giao duoc"),
+    (ORDER_STATUS_RETURNED, r"\btra\b|hoan hang|return"),
+    (ORDER_STATUS_IN_DELIVERY, r"\bdang\b|\bcho\b|shipping|pending|processing"),
+]
+
+# Rulebook §1: revenue excludes cancelled and returned orders (whole order, even a partial return).
+# Orders in delivery still count.
+ORDER_STATUS_EXCLUDED_FROM_REVENUE: Set[str] = {ORDER_STATUS_CANCELLED, ORDER_STATUS_RETURNED}
+
+
 @dataclass
 class ColumnMapping:
     """Resolved mapping from canonical semantic fields to actual table column names."""
