@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from scripts.experiments.question_preprocessing import reference_questions as generator
@@ -31,18 +32,19 @@ class ReferenceQuestionsTests(unittest.TestCase):
             generator.validate_proposal(proposal, raw)
 
     def test_openrouter_response_requires_completed_assistant_and_preserves_model(self):
-        response = {
+        choice: dict[str, Any] = {"finish_reason": "stop", "message": {
+            "role": "assistant",
+            "content": '{"proposed_text":"Xin chào","alternatives":[],"unresolved":[]}',
+        }}
+        response: dict[str, Any] = {
             "model": "example/model:free",
-            "choices": [{"finish_reason": "stop", "message": {
-                "role": "assistant",
-                "content": '{"proposed_text":"Xin chào","alternatives":[],"unresolved":[]}',
-            }}],
+            "choices": [choice],
         }
         raw = json.dumps(response, ensure_ascii=False).encode()
         text, model = generator.parse_response(raw)
         self.assertEqual(model, "example/model:free")
         self.assertEqual(json.loads(text)["proposed_text"], "Xin chào")
-        response["choices"][0]["finish_reason"] = "length"
+        choice["finish_reason"] = "length"
         with self.assertRaisesRegex(ValueError, "did not stop"):
             generator.parse_response(json.dumps(response).encode())
 
