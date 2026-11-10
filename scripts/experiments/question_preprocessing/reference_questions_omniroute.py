@@ -503,7 +503,8 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
 
             pipeline = PROMPT | RunnableLambda(invoke_omniroute) | PARSER
             proposal: dict[str, Any] | None = None
-            for attempt in range(1, 4):
+            max_retries = 5
+            for attempt in range(1, max_retries + 1):
                 try:
                     with tracing_context(enabled=False):
                         parsed = pipeline.invoke({"question": json.dumps(question["raw_text"], ensure_ascii=False)})
@@ -512,9 +513,14 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
                 except (RetryableAttempt, ValueError, OutputParserException, UnicodeDecodeError) as exc:
                     reason = str(exc) if isinstance(exc, RetryableAttempt) else "invalid model response"
                     model_errors[model] = reason
-                    if attempt < 3:
-                        print(f"{run}: record {index + 1}, model {model} (attempt {attempt}/3): {reason}; retrying in 3s...", file=sys.stderr, flush=True)
-                        time.sleep(3)
+                    if attempt < max_retries:
+                        # Progressive backoff: 5s, 10s, 15s, 20s
+                        wait_sec = attempt * 5
+                        reset_match = re.search(r"reset after (\d+)s?", reason)
+                        if reset_match:
+                            wait_sec = max(wait_sec, int(reset_match.group(1)) + 2)
+                        print(f"{run}: record {index + 1}, model {model} (attempt {attempt}/{max_retries}): {reason}; retrying in {wait_sec}s...", file=sys.stderr, flush=True)
+                        time.sleep(wait_sec)
                     else:
                         print(f"{run}: record {index + 1}, model {model}: {reason}", file=sys.stderr, flush=True)
                 except RuntimeError:
