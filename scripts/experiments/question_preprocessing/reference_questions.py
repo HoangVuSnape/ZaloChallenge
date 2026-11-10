@@ -489,6 +489,7 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
             print(f"{run}: paused {len(records)}/{len(questions)}; review, then --resume to continue")
             return
         question = questions[index]
+        model_errors: dict[str, str] = {}
         for model in metadata["config"]["models"]:
             actual_model = ""
 
@@ -506,9 +507,19 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
                     with opener.open(request, timeout=120) as response:
                         raw_response = response.read()
                 except urllib.error.HTTPError as exc:
+                    detail = ""
+                    try:
+                        err_body = exc.read()
+                        err_json = json.loads(err_body.decode("utf-8"))
+                        if isinstance(err_json, dict) and "error" in err_json:
+                            err_info = err_json["error"]
+                            detail = err_info.get("message") if isinstance(err_info, dict) else str(err_info)
+                    except Exception:
+                        pass
+                    msg = f"HTTP {exc.code} - {detail}" if detail else f"HTTP {exc.code}"
                     if exc.code in (404, 408, 409, 425, 429) or 500 <= exc.code <= 599:
-                        raise RetryableAttempt(f"HTTP {exc.code}") from exc
-                    raise RuntimeError(f"OpenRouter returned HTTP {exc.code}") from exc
+                        raise RetryableAttempt(msg) from exc
+                    raise RuntimeError(f"OpenRouter returned {msg}") from exc
                 except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as exc:
                     raise RetryableAttempt("network failure") from exc
                 text, actual_model = parse_response(raw_response)
@@ -521,6 +532,7 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
                 proposal = validate_proposal(parsed.model_dump(), question["raw_text"])
             except (RetryableAttempt, ValueError, OutputParserException, UnicodeDecodeError) as exc:
                 reason = str(exc) if isinstance(exc, RetryableAttempt) else "invalid model response"
+                model_errors[model] = reason
                 print(f"{run}: record {index + 1}, model {model}: {reason}", file=sys.stderr, flush=True)
                 continue
             except RuntimeError:
@@ -539,6 +551,17 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
             print(f"{run}: {len(records)}/{len(questions)}")
             break
         else:
+            err_details = "\n".join(f"  - [{m}]: {r}" for m, r in model_errors.items())
+            report = (
+                f"\n[ERROR] All fallback models failed on question {index + 1}/{len(questions)} "
+                f"(ID: {question['id']}).\n"
+                f"[ERROR] Raw question: {question['raw_text']}\n"
+                f"[ERROR] Provider failure details:\n{err_details}\n"
+                f"[INFO] Progress saved: {len(records)}/{len(questions)} records written to {run / metadata['config']['output_file']}.\n"
+                f"[INFO] To resume when ready, run:\n"
+                f"  uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions --resume {run}\n"
+            )
+            print(report, file=sys.stderr, flush=True)
             raise RuntimeError(f"all models failed on record {index + 1}; resume to retry")
     print(f"{run}: complete {len(records)}/{len(questions)}")
 
@@ -551,8 +574,8 @@ if __name__ == "__main__":
     try:
         main()
     except OutputParserException:
-        print("Reference generation stopped: invalid model response; inspect run artifacts", file=sys.stderr)
+        print("[ERROR] Reference generation stopped: invalid model response; inspect run artifacts", file=sys.stderr)
         sys.exit(1)
     except (OSError, ValueError, KeyError, RuntimeError, json.JSONDecodeError) as exc:
-        print(f"Reference generation stopped: {exc}", file=sys.stderr)
+        print(f"[ERROR] Reference generation stopped: {exc}", file=sys.stderr)
         sys.exit(1)
