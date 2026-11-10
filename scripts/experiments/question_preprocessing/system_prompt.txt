@@ -34,6 +34,9 @@ Common teencode / phonetic spellings (resolve confidently):
 - duoi -> dưới
 - tu ... den -> từ ... đến
 - vd -> ví dụ
+- vaayj / vay -> vậy
+- hnay -> hôm nay
+- giup / gium -> giúp / giùm
 
 Number formats that are VALID Vietnamese business notation — do NOT flag these as errors:
 - Periods are thousands separators: 55.000 = 55,000 đồng; 1.000.000 = 1,000,000 đồng

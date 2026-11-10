@@ -22,6 +22,7 @@ import re
 import urllib.error
 import urllib.request
 import sys
+import time
 import uuid
 from contextlib import contextmanager
 from importlib.metadata import version
@@ -153,6 +154,13 @@ def validate_proposal(proposal: dict[str, Any], raw_text: str) -> dict[str, Any]
         raise ValueError("unresolved span required when proposed text is null")
     for item in unresolved:
         start, end = item["start"], item["end"]
+        if not (0 <= start < end <= len(raw_text)):
+            m = re.search(r"['\"]([^'\"]+)['\"]", item.get("reason", ""))
+            if m and m.group(1) in raw_text:
+                idx = raw_text.find(m.group(1))
+                item["start"] = idx
+                item["end"] = idx + len(m.group(1))
+                start, end = item["start"], item["end"]
         if not (0 <= start < end <= len(raw_text)):
             raise ValueError("unresolved offsets out of range")
         if not item.get("reason", "").strip():
@@ -494,17 +502,27 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
                 return text
 
             pipeline = PROMPT | RunnableLambda(invoke_omniroute) | PARSER
-            try:
-                with tracing_context(enabled=False):
-                    parsed = pipeline.invoke({"question": json.dumps(question["raw_text"], ensure_ascii=False)})
-                proposal = validate_proposal(parsed.model_dump(), question["raw_text"])
-            except (RetryableAttempt, ValueError, OutputParserException, UnicodeDecodeError) as exc:
-                reason = str(exc) if isinstance(exc, RetryableAttempt) else "invalid model response"
-                model_errors[model] = reason
-                print(f"{run}: record {index + 1}, model {model}: {reason}", file=sys.stderr, flush=True)
+            proposal: dict[str, Any] | None = None
+            for attempt in range(1, 4):
+                try:
+                    with tracing_context(enabled=False):
+                        parsed = pipeline.invoke({"question": json.dumps(question["raw_text"], ensure_ascii=False)})
+                    proposal = validate_proposal(parsed.model_dump(), question["raw_text"])
+                    break
+                except (RetryableAttempt, ValueError, OutputParserException, UnicodeDecodeError) as exc:
+                    reason = str(exc) if isinstance(exc, RetryableAttempt) else "invalid model response"
+                    model_errors[model] = reason
+                    if attempt < 3:
+                        print(f"{run}: record {index + 1}, model {model} (attempt {attempt}/3): {reason}; retrying in 3s...", file=sys.stderr, flush=True)
+                        time.sleep(3)
+                    else:
+                        print(f"{run}: record {index + 1}, model {model}: {reason}", file=sys.stderr, flush=True)
+                except RuntimeError:
+                    raise
+
+            if proposal is None:
                 continue
-            except RuntimeError:
-                raise
+
             record = {**question, **proposal,
                       "generation": {"agent": "LangChain/OmniRoute", "model": actual_model,
                                      "requested_model": model, "run_id": run.name, "date": metadata["date"]},
