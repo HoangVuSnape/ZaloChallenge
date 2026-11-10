@@ -367,7 +367,7 @@ def update_progress(run: Path, metadata: dict[str, Any], records: list[dict[str,
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     selectors = parser.add_mutually_exclusive_group()
-    selectors.add_argument("--model", help="one OmniRoute model ID (e.g. ds-web/deepseek-v4-flash)")
+    selectors.add_argument("--model", help="one OmniRoute model ID (e.g. cx/gpt-5.6-luna-low)")
     selectors.add_argument("--models", nargs="+", help="ordered model fallback list")
     selectors.add_argument("--fallback", action="store_true",
                            help="use models_omniroute.json default fallback list: " + ", ".join(DEFAULT_MODELS))
