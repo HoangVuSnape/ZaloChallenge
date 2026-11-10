@@ -48,6 +48,17 @@ grains:
   unit_conversion:
     description: big unit -> base unit factors
     requires_any: [[big_unit, factor_to_base]]
+  price_change:
+    description: one row per selling-price change of a product
+    requires_any: [[product_key, price_new], [product_name, price_new]]
+    forbids: [order_id]
+  sale_lot:
+    description: one row per lot a sale line took goods from
+    requires_any: [[order_id, lot_no, lot_quantity]]
+  expense:
+    description: one row per operating expense entry (sổ chi phí)
+    requires_any: [[expense_amount, expense_date], [expense_amount, expense_category]]
+    forbids: [order_id, product_name]
 
 concepts:
   # ---- order identity and time --------------------------------------------------------------
@@ -163,6 +174,14 @@ concepts:
     type: text
     readme: ['nhan vien ban', '^tho lam phieu']
     header: [nhan_vien, nhan_vien_ban, tho]
+  shift_id:
+    type: key
+    readme: ['ma ca ban hang']
+    header: [ma_ca, ma_ca_lam, macalam]
+  promotion_code:
+    type: key
+    readme: ['ma khuyen mai']
+    header: [ma_khuyen_mai, makhuyenmai]
 
   # ---- customers ----------------------------------------------------------------------------
   customer_name:
@@ -215,6 +234,10 @@ concepts:
   prescription_flag:
     type: boolean
     readme: ['^thuoc ke don']
+  product_active:
+    type: boolean
+    readme: ['con kinh doanh']
+    header: [dang_kinh_doanh]
 
   # ---- purchases, stock, lots ---------------------------------------------------------------
   purchase_id:
@@ -259,6 +282,24 @@ concepts:
   lot_quantity:
     type: number
     readme: ['so luong ban lay tu lo']
+  stock_date:                      # date of a stock-card (thẻ kho) movement
+    type: datetime
+    readme: ['thoi diem phat sinh', '^ngay phat sinh']
+    header: [ngay_phat_sinh, thoi_gian_phat_sinh, ngay_chung_tu]
+
+  # ---- operating expenses (sổ chi phí, rulebook §5 lãi ròng) ----------------------------------
+  expense_date:
+    type: date
+    readme: ['^ngay chi', '^thang chi']
+    header: [ngay_chi, thang_chi]
+  expense_category:
+    type: category
+    readme: ['^khoan chi', '^loai chi', '^noi dung chi']
+    header: [khoan_chi, loai_chi, noi_dung_chi, hang_muc]
+  expense_amount:
+    type: money
+    readme: ['^tien chi', 'so tien chi']
+    header: [tien_chi, so_tien_chi]
 
   # ---- payments, debt terms, delivery -------------------------------------------------------
   payment_id:

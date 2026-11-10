@@ -1,0 +1,228 @@
+# DataMate gold layer: the fixed business tables every SME is bound to.
+#
+# Layers:  bronze = /data files as delivered (read-only)
+#          silver = one cleaned DuckDB table per source sheet/table, original column names kept
+#          gold   = THIS contract: the same tables, columns and types for every SME
+#          metrics.yaml = measures computed at question time on top of gold
+#
+# Gold applies only rulebook §8 "Cách ghi trong file" (how files are written): four order states,
+# identical lines of one order kept once, blank cells of a row group, year-less dates. Business
+# rules §1-§7 (what counts as revenue, debt, a customer, a period...) stay in metrics.yaml, so a
+# different rulebook never changes how gold is built.
+#
+# Column sources, tried in order; the first one the SME binding provides wins:
+#   from:   vocabulary concepts bound from silver columns. Default: [<column name>] when the column
+#           name is itself a concept; `from: []` means never bound directly.
+#   derive: {name, inputs, optional} - a derivation implemented in datamate.semantic.gold.DERIVATIONS,
+#           used when no `from` concept is bound. Applies only when every `inputs` entry is
+#           available; `optional` entries are used when present. Entries are vocabulary concepts or
+#           gold columns written <table>.<column>.
+# A column with no available source is NULL and unavailable. A table is available only when all of
+# its `required` columns are; a measure that needs an unavailable table or column abstains.
+#
+# Types: VARCHAR, BIGINT (VND amounts, counters), DOUBLE (quantities, factors), DATE, TIMESTAMP, BOOLEAN.
+# Never names a business (a test checks): every SME is bound to this by discovery.
+
+version: 1
+
+tables:
+  # ---- sales ------------------------------------------------------------------------------------
+  gold_order:
+    grain: order
+    description: one row per order (invoice, bill, phiếu) with the order's header attributes
+    key: [order_id]
+    columns:
+      order_id:            {type: VARCHAR, required: true}
+      order_date:          {type: DATE, required: true, from: [order_date, order_datetime]}
+      order_datetime:      {type: TIMESTAMP, description: "creation time; shifts (ca sáng, ca chiều) need it"}
+      customer_key:        {type: VARCHAR, references: gold_customer.customer_key}
+      customer_name:       {type: VARCHAR}
+      customer_group:      {type: VARCHAR}
+      employee:            {type: VARCHAR}
+      shift_id:            {type: VARCHAR}
+      payment_method:      {type: VARCHAR, description: "as written on the order, not on later payments"}
+      sales_channel:       {type: VARCHAR}
+      promotion_code:      {type: VARCHAR}
+      table_no:            {type: VARCHAR}
+      table_area:          {type: VARCHAR}
+      guest_count:         {type: DOUBLE}
+      order_note:          {type: VARCHAR}
+      status_raw:          {type: VARCHAR, from: [order_status]}
+      status:
+        type: VARCHAR
+        required: true
+        from: []
+        derive:
+          name: order_status
+          optional: [order_status, order_note, returned_quantity, gold_order_line.quantity]
+        enum: [hoan_thanh, huy, tra_hang, dang_giao]
+        description: "rulebook §8: exactly one of four states per order"
+      order_goods_amount:
+        type: BIGINT
+        derive: {name: sum_lines, inputs: [gold_order_line.line_amount]}
+        description: "tiền hàng: sum of line amounts, before the order discount and shipping"
+      order_discount:      {type: BIGINT}
+      shipping_fee:        {type: BIGINT}
+      order_total_payable: {type: BIGINT, description: "what the customer owes for the whole order; not revenue"}
+      paid_amount:         {type: BIGINT}
+      debt_remaining:      {type: BIGINT, description: "as printed, at the README data end date"}
+      due_date:            {type: DATE}
+      credit_days:         {type: DOUBLE}
+
+  gold_order_line:
+    grain: order_line
+    description: one row per item line of an order; identical lines of one order kept once (§8)
+    key: [order_id, line_no]
+    columns:
+      order_id:            {type: VARCHAR, required: true, references: gold_order.order_id}
+      line_no:             {type: BIGINT, required: true, derive: {name: row_number}}
+      product_key:         {type: VARCHAR, references: gold_product.product_key}
+      product_name:        {type: VARCHAR, from: [product_name, entity_name]}
+      quantity:            {type: DOUBLE, required: true, description: "in the line's own unit"}
+      unit:                {type: VARCHAR}
+      base_quantity:
+        type: DOUBLE
+        derive: {name: to_base_unit, inputs: [quantity], optional: [unit, gold_unit_conversion.factor_to_base]}
+        description: quantity in the product's base unit
+      unit_price:          {type: BIGINT}
+      line_discount:       {type: BIGINT}
+      line_amount:
+        type: BIGINT
+        required: true
+        derive: {name: price_times_quantity, inputs: [quantity, unit_price], optional: [line_discount]}
+        description: "after the line discount (§1)"
+      cost_per_sale_unit:  {type: BIGINT, description: cost recorded on the sale line for one sale unit}
+      returned_quantity:   {type: DOUBLE}
+      imei:                {type: VARCHAR}
+      is_non_item:
+        type: BOOLEAN
+        from: []
+        derive: {name: non_item_line, optional: [product_name, non_item_line_note]}
+        description: "voucher, points, shipping or service-fee line mixed with item lines"
+
+  gold_payment:
+    grain: payment
+    description: one row per payment received for an order (công nợ)
+    key: [order_id, payment_id]
+    columns:
+      order_id:            {type: VARCHAR, required: true, references: gold_order.order_id}
+      payment_id:          {type: VARCHAR, required: true, derive: {name: row_number}}
+      payment_time:        {type: TIMESTAMP, required: true}
+      payment_amount:      {type: BIGINT, required: true}
+      payment_method:      {type: VARCHAR}
+
+  gold_delivery:
+    grain: delivery
+    description: one row per delivery batch (đợt giao) of an order
+    key: [order_id, delivery_batch]
+    columns:
+      order_id:            {type: VARCHAR, required: true, references: gold_order.order_id}
+      delivery_batch:      {type: BIGINT, required: true, derive: {name: row_number}}
+      delivery_date:       {type: DATE, required: true}
+      driver:              {type: VARCHAR}
+      vehicle_plate:       {type: VARCHAR}
+
+  # ---- master data ------------------------------------------------------------------------------
+  gold_customer:
+    grain: customer
+    description: "customer list; one row per customer key, or per name when the shop keeps no keys (§3)"
+    key: [customer_key]
+    columns:
+      customer_key:        {type: VARCHAR, required: true, from: [customer_key, customer_name, phone]}
+      customer_name:       {type: VARCHAR, from: [customer_name, entity_name]}
+      customer_group:      {type: VARCHAR}
+      phone:               {type: VARCHAR}
+      address:             {type: VARCHAR}
+
+  gold_product:
+    grain: product
+    description: product catalogue
+    key: [product_key]
+    columns:
+      product_key:         {type: VARCHAR, required: true, from: [product_key, product_name]}
+      product_name:        {type: VARCHAR, required: true, from: [product_name, entity_name]}
+      product_group:       {type: VARCHAR}
+      base_unit:           {type: VARCHAR}
+      current_price:       {type: BIGINT, description: per base unit}
+      cost_per_base_unit:  {type: BIGINT, from: [cost_per_sale_unit], description: "catalogue cost (§5 inventory value)"}
+      active_ingredient:   {type: VARCHAR}
+      prescription_flag:   {type: BOOLEAN}
+      product_active:      {type: BOOLEAN}
+
+  gold_unit_conversion:
+    grain: unit_conversion
+    description: how many base units one big unit holds, per product
+    key: [product_key, big_unit]
+    columns:
+      product_key:         {type: VARCHAR, required: true, from: [product_key, product_name], references: gold_product.product_key}
+      big_unit:            {type: VARCHAR, required: true}
+      factor_to_base:      {type: DOUBLE, required: true}
+      base_unit:           {type: VARCHAR}
+
+  gold_price_change:
+    grain: price_change
+    description: selling-price history; a price applies from its date until the next change
+    key: [product_key, price_effective_date]
+    columns:
+      product_key:          {type: VARCHAR, required: true, from: [product_key, product_name], references: gold_product.product_key}
+      price_effective_date: {type: DATE, required: true}
+      price_new:            {type: BIGINT, required: true, description: per base unit}
+      price_old:            {type: BIGINT}
+
+  # ---- purchases, lots, stock --------------------------------------------------------------------
+  gold_purchase_line:
+    grain: purchase_line
+    description: one row per goods-receipt line; each line is one lot when the shop tracks lots
+    key: [purchase_id, purchase_line_no]
+    columns:
+      purchase_id:          {type: VARCHAR, required: true}
+      purchase_line_no:     {type: BIGINT, required: true, derive: {name: row_number}}
+      purchase_date:        {type: DATE, required: true}
+      purchase_status:      {type: VARCHAR}
+      supplier:             {type: VARCHAR}
+      product_key:          {type: VARCHAR, required: true, from: [product_key, product_name], references: gold_product.product_key}
+      purchase_quantity:    {type: DOUBLE, required: true, description: in the purchase unit}
+      purchase_unit:        {type: VARCHAR}
+      purchase_base_quantity:
+        type: DOUBLE
+        from: []
+        derive: {name: to_base_unit, inputs: [purchase_quantity], optional: [purchase_unit, gold_unit_conversion.factor_to_base]}
+      purchase_unit_price:  {type: BIGINT}
+      purchase_line_amount:
+        type: BIGINT
+        derive: {name: price_times_quantity, inputs: [purchase_quantity, purchase_unit_price]}
+      purchase_total:       {type: BIGINT, description: "the whole receipt, repeated on each of its lines"}
+      lot_no:               {type: VARCHAR}
+      expiry_date:          {type: DATE}
+
+  gold_sale_lot:
+    grain: sale_lot
+    description: which lots a sale line took goods from
+    key: [order_id, lot_no]
+    columns:
+      order_id:             {type: VARCHAR, required: true, references: gold_order.order_id}
+      product_key:          {type: VARCHAR, from: [product_key, product_name], references: gold_product.product_key}
+      lot_no:               {type: VARCHAR, required: true}
+      lot_quantity:         {type: DOUBLE, required: true, description: in base units}
+
+  gold_stock_balance:
+    grain: stock
+    description: >-
+      stock on hand in base units after a point in time. A snapshot file gives one row per product
+      at the README data end date; a stock card (thẻ kho) gives one row per movement.
+    key: [product_key, stock_date]
+    columns:
+      product_key:          {type: VARCHAR, required: true, from: [product_key, product_name], references: gold_product.product_key}
+      stock_date:           {type: TIMESTAMP, required: true, derive: {name: data_end_date}}
+      stock_on_hand:        {type: DOUBLE, required: true}
+
+  # ---- operating costs --------------------------------------------------------------------------
+  gold_expense:
+    grain: expense
+    description: "one row per operating expense entry (sổ chi phí); every entry counts (§5 lãi ròng)"
+    key: [expense_no]
+    columns:
+      expense_no:           {type: BIGINT, required: true, from: [], derive: {name: row_number}}
+      expense_date:         {type: DATE, required: true}
+      expense_category:     {type: VARCHAR}
+      expense_amount:       {type: BIGINT, required: true}
