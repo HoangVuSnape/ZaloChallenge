@@ -5,7 +5,7 @@ Set OPENROUTER_API_KEY and run from the repository root:
     --model openrouter/free --businesses biz_101 --limit 5
 
 Configuration files (same directory as this script):
-  models.txt       — ordered free-model fallback list, one per line, # comments ok
+  models.json       — ordered free-model fallback list with metadata (id, description, parameters, source, licence)
   system_prompt.txt — full system prompt sent to the model
 
 The pinned train dataset is mandatory. Prompts, requests
@@ -43,7 +43,7 @@ TRAIN_SHA256 = "b258ebd978a6d51b3b0b431b26926f958e56522beeb7da2984fea8333e21cec1
 
 # External configuration files — edit these to change models or the system prompt
 # without touching the Python source.
-DEFAULT_MODELS_FILE = Path(__file__).with_name("models.txt")
+DEFAULT_MODELS_FILE = Path(__file__).with_name("models.json")
 SYSTEM_PROMPT_FILE = Path(__file__).with_name("system_prompt.txt")
 
 PROMPT_TEXT = "Normalize this raw question (JSON string):\n{question}"
@@ -52,21 +52,27 @@ PROMPT_TEXT = "Normalize this raw question (JSON string):\n{question}"
 def _load_models(path: Path) -> tuple[str, ...]:
     """Read an ordered list of free OpenRouter model identifiers from *path*.
 
-    Lines starting with ``#`` and blank lines are ignored.  At least one
-    valid model identifier must be present, or an error is raised at import
-    time so misconfiguration is caught early.
+    The file must be a JSON object with a ``"fallback_order"`` array.  Each
+    element must have an ``"id"`` field containing a valid free-model selector.
+    At least one entry is required; validation happens at import time so a
+    misconfigured file is caught immediately.
+
+    Example entry::
+
+        {"id": "liquid/lfm-3-1.7b:free", "description": "...", "parameters": "1.7B",
+         "source": "https://...", "licence": "..."}
     """
-    lines = [
-        line.strip()
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
-    if not lines:
-        raise ValueError(f"models file is empty or has only comments: {path}")
-    bad = [m for m in lines if not re.fullmatch(r"[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:free", m)]
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("fallback_order"), list):
+        raise ValueError(f"models file must be a JSON object with a 'fallback_order' array: {path}")
+    ids = [entry.get("id") for entry in data["fallback_order"]]
+    if not ids:
+        raise ValueError(f"'fallback_order' is empty in {path}")
+    bad = [m for m in ids if not isinstance(m, str)
+           or not re.fullmatch(r"[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:free", m)]
     if bad:
-        raise ValueError(f"invalid model identifiers in {path}: {bad}")
-    return tuple(lines)
+        raise ValueError(f"invalid or missing model 'id' values in {path}: {bad}")
+    return tuple(ids)  # type: ignore[return-value]
 
 
 DEFAULT_MODELS: tuple[str, ...] = _load_models(DEFAULT_MODELS_FILE)
