@@ -1,26 +1,7 @@
 {
-  "_comment": "Ordered free-model fallback list for reference_questions.py. The script tries each model in 'fallback_order' and moves to the next on failure (HTTP 429, timeout, parse error). All models must end with ':free'. This file is NOT part of the Docker inference image.",
   "fallback_order": [
-    {
-      "id": "liquid/lfm-3-1.7b:free",
-      "description": "Liquid LFM 3 1.7B — fastest, lowest quality; first try",
-      "parameters": "1.7B",
-      "source": "https://openrouter.ai/liquid/lfm-3-1.7b:free",
-      "licence": "unknown-check-openrouter"
-    },
-    {
-      "id": "liquid/lfm-2.5-2.6b:free",
-      "description": "Liquid LFM 2.5 2.6B — slightly larger fallback",
-      "parameters": "2.6B",
-      "source": "https://openrouter.ai/liquid/lfm-2.5-2.6b:free",
-      "licence": "unknown-check-openrouter"
-    },
-    {
-      "id": "nvidia/nemotron-3.5-super-vl:free",
-      "description": "NVIDIA Nemotron 3.5 Super VL — best quality in the default list; last resort",
-      "parameters": "unknown",
-      "source": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free",
-      "licence": "unknown-check-openrouter"
-    }
+    {"provider": "liquid", "id": "liquid/lfm-3-1.7b:free"},
+    {"provider": "liquid", "id": "liquid/lfm-2.5-2.6b:free"},
+    {"provider": "nvidia", "id": "nvidia/nemotron-3.5-super-vl:free"}
   ]
 }

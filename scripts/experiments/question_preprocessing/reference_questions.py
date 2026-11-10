@@ -53,26 +53,29 @@ def _load_models(path: Path) -> tuple[str, ...]:
     """Read an ordered list of free OpenRouter model identifiers from *path*.
 
     The file must be a JSON object with a ``"fallback_order"`` array.  Each
-    element must have an ``"id"`` field containing a valid free-model selector.
-    At least one entry is required; validation happens at import time so a
-    misconfigured file is caught immediately.
+    element must have ``"provider"`` (string) and ``"id"`` (free-model selector)
+    fields.  At least one entry is required; validation happens at import time.
 
     Example entry::
 
-        {"id": "liquid/lfm-3-1.7b:free", "description": "...", "parameters": "1.7B",
-         "source": "https://...", "licence": "..."}
+        {"provider": "liquid", "id": "liquid/lfm-3-1.7b:free"}
     """
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("fallback_order"), list):
         raise ValueError(f"models file must be a JSON object with a 'fallback_order' array: {path}")
-    ids = [entry.get("id") for entry in data["fallback_order"]]
-    if not ids:
+    entries: list[Any] = data["fallback_order"]
+    if not entries:
         raise ValueError(f"'fallback_order' is empty in {path}")
-    bad = [m for m in ids if not isinstance(m, str)
-           or not re.fullmatch(r"[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:free", m)]
+    bad = [
+        e for e in entries
+        if not isinstance(e, dict)
+        or not isinstance(e.get("provider"), str) or not e["provider"]
+        or not isinstance(e.get("id"), str)
+        or not re.fullmatch(r"[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:free", e["id"])
+    ]
     if bad:
-        raise ValueError(f"invalid or missing model 'id' values in {path}: {bad}")
-    return tuple(ids)  # type: ignore[return-value]
+        raise ValueError(f"invalid entries in {path}: {bad}")
+    return tuple(e["id"] for e in entries)
 
 
 DEFAULT_MODELS: tuple[str, ...] = _load_models(DEFAULT_MODELS_FILE)
