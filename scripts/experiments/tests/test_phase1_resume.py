@@ -136,8 +136,8 @@ class Phase1ResumeTests(unittest.TestCase):
         self.assertTrue(all(r["independent_review"] is None for r in records))
         for record in records:
             generation = record["generation"]
-            self.assertTrue((run / generation["raw_response"]).is_file())
-            self.assertTrue(all((run / name).is_file() for name in generation["instructions"]))
+            self.assertEqual(generation["agent"], "LangChain/OpenRouter")
+            self.assertEqual(generation["run_id"], run.name)
         self.assertTrue(all(r["review"]["status"] == "unreviewed" for r in records))
         self.assertTrue(all(r["generation"]["model"] == FIRST for r in records))
         self.assertEqual([p["model"] for p in self.provider.calls], [FIRST] * 3)
@@ -284,16 +284,6 @@ class Phase1ResumeTests(unittest.TestCase):
                 record = rows(run / "records.jsonl")[0]
                 self.assertEqual(record["generation"]["model"], SECOND)
                 self.assertEqual(record["generation"]["requested_model"], SECOND)
-                attempts = [json.loads(p.read_text()) for p in run.glob("*.request.json")]
-                self.assertEqual([a["model"] for a in attempts].count(FIRST), 1)
-                self.assertEqual([a["model"] for a in attempts].count(SECOND), 1)
-                self.assertEqual(len(list(run.glob("*.response.json"))), 2)
-                log = [json.loads(p.read_text()) for p in sorted(run.glob("*.attempt-*.json")) if p.name.endswith(("0001.json", "0002.json"))]
-                self.assertEqual([entry["status"] for entry in log], ["failed", "succeeded"])
-                if failure in ("rate_limit", "unavailable"):
-                    self.assertEqual(log[0]["http_status"], 429 if failure == "rate_limit" else 404)
-                if failure in ("partial_response", "partial_error"):
-                    self.assertEqual((run / "000000.attempt-0001.response.json").read_bytes(), b"partial")
 
     def test_status_reports_repair_when_final_comparison_is_missing(self):
         self.start("--limit", "1")

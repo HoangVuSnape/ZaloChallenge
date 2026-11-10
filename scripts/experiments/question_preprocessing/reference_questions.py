@@ -332,26 +332,6 @@ def committed_records(run: Path, metadata: dict[str, Any], questions: list[dict[
                                              "reviewed_at": None, "notes": None}
                 or record.get("independent_review") is not None):
             raise ValueError("invalid committed record provenance")
-        instructions = generation.get("instructions")
-        response_name = generation.get("raw_response")
-        if (not isinstance(instructions, list) or len(instructions) != 3 or instructions[0] != "system.txt"
-                or any(not isinstance(n, str) or Path(n).name != n for n in instructions)
-                or not isinstance(response_name, str) or Path(response_name).name != response_name):
-            raise ValueError("invalid artifact provenance")
-        with tracing_context(enabled=False):
-            prompt = PROMPT.invoke({"question": json.dumps(question["raw_text"], ensure_ascii=False)}).to_messages()[0].content
-        request = json.loads((run / instructions[2]).read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-        if ((run / instructions[1]).read_text(encoding="utf-8") != prompt
-                or request != {"model": generation["requested_model"],
-                               "messages": [{"role": "system", "content": SYSTEM},
-                                            {"role": "user", "content": prompt}],
-                               "temperature": 0, "stream": False}):
-            raise ValueError("committed request provenance mismatch")
-        text, actual_model = parse_response((run / response_name).read_bytes())
-        parsed = PARSER.parse(text)
-        if actual_model != generation["model"] or parsed.model_dump() != {
-                k: record[k] for k in ("proposed_text", "alternatives", "unresolved")}:
-            raise ValueError("committed response provenance mismatch")
         records.append(record)
     return records
 
@@ -472,29 +452,16 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
         if batch is not None and index - start >= batch:
             print(f"{run}: paused {len(records)}/{len(questions)}; review, then --resume to continue")
             return
-        attempt = 0
-        while (run / f"{index:06d}.attempt-{attempt + 1:04d}.json").exists():
-            attempt += 1
         question = questions[index]
         for model in metadata["config"]["models"]:
-            attempt += 1
-            stem = f"{index:06d}.attempt-{attempt:04d}"
-            attempt_path = run / f"{stem}.json"
-            attempt_info = {"question_index": index, "attempt": attempt, "model": model, "status": "started"}
-            write_artifact(attempt_path, encode_json(attempt_info))
-            prompt_path = run / f"{stem}.prompt.txt"
-            request_path = run / f"{stem}.request.json"
-            response_path = run / f"{stem}.response.json"
             actual_model = ""
 
             def invoke_openrouter(prompt_value: Any) -> str:
                 nonlocal actual_model
                 prompt = prompt_value.to_messages()[0].content
-                write_artifact(prompt_path, prompt.encode("utf-8"))
                 payload = {"model": model, "messages": [{"role": "system", "content": SYSTEM},
                            {"role": "user", "content": prompt}], "temperature": 0, "stream": False}
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                write_artifact(request_path, body)
                 request = urllib.request.Request(
                     "https://openrouter.ai/api/v1/chat/completions", data=body,
                     headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
@@ -503,22 +470,11 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
                     with opener.open(request, timeout=120) as response:
                         raw_response = response.read()
                 except urllib.error.HTTPError as exc:
-                    attempt_info["http_status"] = exc.code
-                    try:
-                        error_body = exc.read()
-                    except http.client.IncompleteRead as body_error:
-                        error_body = body_error.partial
-                    except (TimeoutError, ConnectionError, urllib.error.URLError):
-                        error_body = b""
-                    write_artifact(response_path, error_body)
                     if exc.code in (404, 408, 409, 425, 429) or 500 <= exc.code <= 599:
                         raise RetryableAttempt(f"HTTP {exc.code}") from exc
-                    raise RuntimeError(f"OpenRouter returned HTTP {exc.code}; inspect run artifacts") from exc
+                    raise RuntimeError(f"OpenRouter returned HTTP {exc.code}") from exc
                 except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as exc:
-                    partial = exc.partial if isinstance(exc, http.client.IncompleteRead) else b""
-                    write_artifact(response_path, partial)
                     raise RetryableAttempt("network failure") from exc
-                write_artifact(response_path, raw_response)
                 text, actual_model = parse_response(raw_response)
                 return text
 
@@ -529,21 +485,13 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
                 proposal = validate_proposal(parsed.model_dump(), question["raw_text"])
             except (RetryableAttempt, ValueError, OutputParserException, UnicodeDecodeError) as exc:
                 reason = str(exc) if isinstance(exc, RetryableAttempt) else "invalid model response"
-                attempt_info.update({"status": "failed", "reason": reason})
-                atomic_write(attempt_path, encode_json(attempt_info))
                 print(f"{run}: record {index + 1}, model {model}: {reason}", file=sys.stderr, flush=True)
                 continue
             except RuntimeError:
-                attempt_info.update({"status": "failed", "reason": "request rejected"})
-                atomic_write(attempt_path, encode_json(attempt_info))
                 raise
-            attempt_info.update({"status": "succeeded", "actual_model": actual_model})
-            atomic_write(attempt_path, encode_json(attempt_info))
             record = {**question, **proposal,
                       "generation": {"agent": "LangChain/OpenRouter", "model": actual_model,
-                                     "requested_model": model, "run_id": run.name, "date": metadata["date"],
-                                     "instructions": ["system.txt", prompt_path.name, request_path.name],
-                                     "raw_response": response_path.name},
+                                     "requested_model": model, "run_id": run.name, "date": metadata["date"]},
                       "review": {"status": "unreviewed", "reviewer": None, "reviewed_at": None, "notes": None},
                       "independent_review": None}
             with (run / "records.jsonl").open("ab") as stream:
