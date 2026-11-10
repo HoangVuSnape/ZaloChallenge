@@ -123,6 +123,10 @@ class Phase1ResumeTests(unittest.TestCase):
         run = self.run_dir()
         records = rows(run / "records.jsonl")
         comparisons = rows(run / "questions.jsonl")
+        self.assertEqual(
+            list(comparisons[0].keys()),
+            ["id", "business_id", "question", "normalized_question", "as_of_date"],
+        )
         self.assertEqual([r["id"] for r in records], ["q-b", "q-a", "q-c"])
         self.assertEqual([r["id"] for r in comparisons], ["q-b", "q-a", "q-c"])
         self.assertEqual([r["question"] for r in comparisons], [

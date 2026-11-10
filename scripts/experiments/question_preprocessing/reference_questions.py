@@ -219,8 +219,8 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def encode_json(value: Any) -> bytes:
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+def encode_json(value: Any, sort_keys: bool = True) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, sort_keys=sort_keys) + "\n").encode("utf-8")
 
 
 def sync_directory(path: Path) -> None:
@@ -371,9 +371,12 @@ def committed_records(run: Path, metadata: dict[str, Any], questions: list[dict[
 
 def comparison_bytes(records: list[dict[str, Any]]) -> bytes:
     return b"".join(encode_json({
-        "id": r["id"], "business_id": r["business_id"], "question": r["raw_text"],
-        "as_of_date": r["as_of_date"], "normalized_question": r["proposed_text"],
-    }) for r in records)
+        "id": r["id"],
+        "business_id": r["business_id"],
+        "question": r["raw_text"],
+        "normalized_question": r["proposed_text"],
+        "as_of_date": r["as_of_date"],
+    }, sort_keys=False) for r in records)
 
 
 def update_progress(run: Path, metadata: dict[str, Any], records: list[dict[str, Any]]) -> None:
