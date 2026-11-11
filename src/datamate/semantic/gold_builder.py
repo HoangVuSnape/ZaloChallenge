@@ -16,7 +16,7 @@ from typing import Callable
 
 import duckdb
 
-from datamate.semantic.binding import GoldBinding, SilverSource, q
+from datamate.semantic.binding import SHEET_YEAR, GoldBinding, SilverSource, q
 from datamate.semantic.gold import ColumnSource, GoldAvailability, GoldColumn, GoldSpec, GoldType
 from datamate.semantic.metadata import Vocabulary
 from datamate.semantic.vn_sql import date_sql, fold_sql, number_sql, register_vn_functions
@@ -25,8 +25,11 @@ BUILT_TABLES = ("gold_order_line", "gold_order")
 _DATETIME_FORMATS = "['%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%d/%m/%Y']"
 
 
-def cast_sql(expr: str, gtype: GoldType, decimal_mark: str = "") -> str:
-    """A silver cell as the gold type: identifiers verbatim, numbers and dates via the VN parser."""
+def cast_sql(expr: str, gtype: GoldType, decimal_mark: str = "", year: str = "NULL") -> str:
+    """A silver cell as the gold type: identifiers verbatim, numbers and dates via the VN parser.
+
+    ``year`` (SQL expression) is the sheet year given to dates written without one.
+    """
     if gtype is GoldType.VARCHAR:
         return f"NULLIF(TRIM(CAST({expr} AS VARCHAR)), '')"
     if gtype is GoldType.BIGINT:
@@ -34,11 +37,11 @@ def cast_sql(expr: str, gtype: GoldType, decimal_mark: str = "") -> str:
     if gtype is GoldType.DOUBLE:
         return number_sql(expr, decimal_mark)
     if gtype is GoldType.DATE:
-        return date_sql(expr)
+        return date_sql(expr, year)
     if gtype is GoldType.TIMESTAMP:
         return (f"COALESCE(TRY_CAST({expr} AS TIMESTAMP), "
                 f"TRY_STRPTIME(CAST({expr} AS VARCHAR), {_DATETIME_FORMATS}), "
-                f"CAST(vn_date(CAST({expr} AS VARCHAR)) AS TIMESTAMP))")
+                f"CAST(vn_date(CAST({expr} AS VARCHAR), CAST({year} AS VARCHAR)) AS TIMESTAMP))")
     folded = fold_sql(expr)
     return (f"CASE WHEN {folded} IN ('true', '1', 'x', 'co', 'yes', 'dung') THEN TRUE "
             f"WHEN {folded} IN ('false', '0', 'khong', 'no', 'sai') THEN FALSE END")
@@ -71,6 +74,9 @@ def _total_row(vocab: Vocabulary) -> str | None:
     pattern = vocab.conventions.get("total_row")
     return pattern.pattern if pattern is not None else None
 
+
+# Silver provenance columns: where a row came from. Two lines that differ only here are one line (§8).
+PROVENANCE = ("_file", "_sheet", "_row_no", "_sheet_year")
 
 # The cells that say which order a line belongs to; when both are empty the line continues a group.
 GROUP_IDENTITY = ("order_id", "order_date")
@@ -132,7 +138,9 @@ def lines_sql(line: SilverSource, total_row: str | None = None, group_concepts: 
         src = f"SELECT * FROM ({src}) WHERE NOT ({' AND '.join(f'{_key(q(c))} IS NULL' for c in item_cols)})"
     if oid is not None:
         nokey = f"CASE WHEN {_key(q(oid))} IS NULL THEN _src * 10000000000 + _ord END"
-        src = (f"SELECT * EXCLUDE (_nokey) FROM (SELECT * EXCLUDE (_src, _ord), MIN(_src) AS _src, MIN(_ord) AS _ord "
+        prov = ", ".join(f"MIN({c}) AS {c}" for c in PROVENANCE)
+        src = (f"SELECT * EXCLUDE (_nokey) FROM (SELECT * EXCLUDE (_src, _ord, {', '.join(PROVENANCE)}), "
+               f"MIN(_src) AS _src, MIN(_ord) AS _ord, {prov} "
                f"FROM (SELECT *, {nokey} AS _nokey FROM ({src})) GROUP BY ALL)")
         oid_expr = f"COALESCE({_key(q(oid))}, 'line-' || _src || '-' || _ord)"
     else:
@@ -176,7 +184,7 @@ def _order_line_view(binding: GoldBinding, line: SilverSource, spec: GoldSpec, a
             return "_oid"
         if source.kind == "from":
             c = concept(source.name)
-            return cast_sql(c, column.type, line.mark(source.name)) if c else None
+            return cast_sql(c, column.type, line.mark(source.name), q(SHEET_YEAR)) if c else None
         if source.name == "row_number":
             return "ROW_NUMBER() OVER (PARTITION BY _oid ORDER BY _src, _ord)"
         if source.name == "price_times_quantity":
@@ -258,6 +266,7 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
                 if c is not None and column.name != "order_id":
                     aggs.append(f"ANY_VALUE({q(c)} ORDER BY _src, _ord) FILTER (WHERE {_key(q(c))} IS NOT NULL) "
                                 f"AS {q('l__' + concept)}")
+        aggs.append(f"ANY_VALUE({q(SHEET_YEAR)} ORDER BY _src, _ord) AS l__year")
         ctes.append(f"ln AS (SELECT {', '.join(aggs)} FROM ({_lines(line, vocab, spec)}) GROUP BY _oid)")
     id_parts = []
     if header is not None:
@@ -278,9 +287,9 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
     def bound(concept: str, gtype: GoldType) -> str | None:
         parts: list[str] = []
         if header is not None and header.col(concept) is not None:
-            parts.append(cast_sql(f"h.{q(header.col(concept) or '')}", gtype, header.mark(concept)))
+            parts.append(cast_sql(f"h.{q(header.col(concept) or '')}", gtype, header.mark(concept), f"h.{q(SHEET_YEAR)}"))
         if line is not None and line.col(concept) is not None:
-            parts.append(cast_sql(f"ln.{q('l__' + concept)}", gtype, line.mark(concept)))
+            parts.append(cast_sql(f"ln.{q('l__' + concept)}", gtype, line.mark(concept), "ln.l__year"))
         if not parts:
             return None
         return parts[0] if len(parts) == 1 else f"COALESCE({', '.join(parts)})"

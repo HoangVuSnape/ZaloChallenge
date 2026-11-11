@@ -6,7 +6,8 @@ is bound to, never through ``TRY_CAST`` on text: ``TRY_CAST('1.500' AS DOUBLE)``
 
 - ``vn_number(text, decimal_mark)``: ``VNNormalizer.parse_vn_number``; ``decimal_mark`` is the
   column-level decision for "27,333"-shaped values (see ``decimal_mark_sql``), ``''`` when unknown.
-- ``vn_date(text)``: ``VNNormalizer.parse_vn_date`` (Excel serials, "1 thg 6 2025", d/m/Y...).
+- ``vn_date(text, year)``: ``VNNormalizer.parse_vn_date`` (Excel serials, "1 thg 6 2025", d/m/Y...);
+  ``year`` is the year of the sheet (silver ``_sheet_year``), used only for dates written without one.
 
 Values that are already numeric in DuckDB skip the Python call.
 """
@@ -35,11 +36,11 @@ def _vn_number(text: str | None, decimal_mark: str | None) -> float | None:
         return None
 
 
-def _vn_date(text: str | None) -> dt.date | None:
+def _vn_date(text: str | None, year: str | None) -> dt.date | None:
     if text is None:
         return None
     try:
-        iso = VNNormalizer.parse_vn_date(text)
+        iso = VNNormalizer.parse_vn_date(text, context_year=int(year) if year and year.isdigit() else None)
         return dt.date.fromisoformat(iso) if iso else None
     except (ValueError, OverflowError):
         return None
@@ -53,7 +54,7 @@ def register_vn_functions(con: duckdb.DuckDBPyConnection) -> None:
         _ = con.create_function("vn_number", _vn_number, [VARCHAR, VARCHAR], DOUBLE,
                                 null_handling="special", side_effects=False)
     if "vn_date" not in present:
-        _ = con.create_function("vn_date", _vn_date, [VARCHAR], DATE,
+        _ = con.create_function("vn_date", _vn_date, [VARCHAR, VARCHAR], DATE,
                                 null_handling="special", side_effects=False)
 
 
@@ -71,12 +72,15 @@ def number_sql(expr: str, decimal_mark: str = "") -> str:
             f"ELSE TRY_CAST({expr} AS DOUBLE) END)")
 
 
-def date_sql(expr: str) -> str:
-    """SQL date of a silver cell: native / ISO dates and common d/m/Y layouts, else ``vn_date``."""
+def date_sql(expr: str, year: str = "NULL") -> str:
+    """SQL date of a silver cell: ISO dates and common d/m/Y layouts, else ``vn_date``.
+
+    ``year`` is a SQL expression for the sheet year, applied to "d/m" dates that carry none.
+    """
     text = f"CAST({expr} AS VARCHAR)"
     return (f"COALESCE(TRY_CAST({expr} AS DATE), TRY_CAST(TRY_STRPTIME({text}, "
             "['%d/%m/%Y', '%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%d-%m-%Y', '%Y/%m/%d']) AS DATE), "
-            f"vn_date({text}))")
+            f"vn_date({text}, CAST({year} AS VARCHAR)))")
 
 
 def decimal_mark_sql(expr: str) -> tuple[str, str]:

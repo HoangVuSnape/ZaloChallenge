@@ -1,8 +1,8 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """Authoritative End-to-End Requirement Test Suite for Data Preservation Pipeline.
 
 This test suite establishes opaque-box verification across 4 comprehensive tiers:
-- Tier 1: Feature Coverage (F3, F4, F5, F6, F7 - Unit parsing, column fallback, null masks, ffill order, keyword protection).
+- Tier 1: Feature Coverage (F3 - Unit parsing; silver cleaning is covered by test_adversarial_m2.py, gold by test_gold_file_conventions.py).
 - Tier 2: Boundary & Corner Cases (Boundary quantities, irregular unicode whitespace, packaging specs, unaccented text, sparse columns, scaling).
 - Tier 3: Cross-Feature Interactions (Merged cells with varied units, summary rows near valid items, notes with keywords, relational integrity).
 - Tier 4: Real-World SME Workload Scenarios (biz_107 produce units, biz_103 multi-item merged headers, biz_123 SQLite joins, biz_110 mass conservation).
@@ -79,152 +79,9 @@ class TestTier1FeatureCoverage(unittest.TestCase):
                     msg=f"Expected {expected} for '{text}', got {actual}"
                 )
 
-    def test_f4_column_aware_quantity_fallback(self):
-        r"""F4: Verify fallback quantity extraction on quantity-named columns.
-        
-        Interface Contract:
-        - VNNormalizer.extract_quantity(val) extracts leading float from any format `r"^([+-]?\d+(?:[.,]\d+)?)"`.
-        - DataCleaner.cast_column_types extracts numeric quantity on 'so_luong' / 'sl' columns
-          even when units are unlisted (e.g. '15 cuộn', '4 tuýp', '8 thanh').
-        """
-        # 1. Interface method contract test
-        self.assertTrue(
-            hasattr(VNNormalizer, "extract_quantity"),
-            "VNNormalizer must implement extract_quantity(val: Any) -> Optional[float]"
-        )
-        extract_func = getattr(VNNormalizer, "extract_quantity", None)
-        if extract_func:
-            self.assertEqual(extract_func("15 cuộn"), 15.0)
-            self.assertEqual(extract_func("4 tuýp"), 4.0)
-            self.assertEqual(extract_func("8 thanh"), 8.0)
-            self.assertEqual(extract_func("0.5 sợi"), 0.5)
-            self.assertIsNone(extract_func("không xác định"))
 
-        # 2. Pipeline casting test on DataFrame column
-        df = pl.DataFrame({
-            "ten_san_pham": ["Ống nhựa", "Keo dán", "Thước dây"],
-            "Số lượng": ["15 cuộn", "4 tuýp", "8 thanh"],
-            "DonGia": ["10000", "25000", "50000"]
-        })
-        cleaned_df, type_map = DataCleaner.cast_column_types(df)
-        self.assertEqual(type_map.get("Số lượng"), "numeric")
-        self.assertEqual(cleaned_df["Số lượng"].dtype, pl.Float64)
-        self.assertFalse(cleaned_df["Số lượng"].is_null().any())
-        self.assertEqual(cleaned_df["Số lượng"].to_list(), [15.0, 4.0, 8.0])
 
-    def test_f5_polars_boolean_mask_null_safety(self):
-        """F5: Verify prune_summary_rows does NOT drop valid rows with NULL optional fields.
-        
-        In Polars 3-valued boolean logic, `null | False` evaluates to `null`.
-        Evaluating `clean_s.str.contains(...)` on a string column with NULLs produces NULL.
-        Filtering by `~is_summary_mask` drops every row where the mask is NULL.
-        The fix requires `.fill_null(False)` on each column's mask.
-        """
-        # Construct DataFrame where 1 row is genuine summary, and 4 valid rows have NULLs in optional columns
-        df = pl.DataFrame({
-            "Mã đơn hàng": ["ORD001", "ORD002", "ORD003", "ORD004", None],
-            "Tên sản phẩm": ["Sản phẩm A", "Sản phẩm B", "Sản phẩm C", "Sản phẩm D", "Cộng ngày"],
-            "Ghi chú": [None, "Khách quen", None, None, None],
-            "Khuyến mãi": [None, None, "10%", None, None],
-            "Tổng tiền": [100000.0, 200000.0, 150000.0, 50000.0, 500000.0]
-        })
 
-        cleaned_df, pruned_count = DataCleaner.prune_summary_rows(df)
-
-        self.assertEqual(
-            pruned_count,
-            1,
-            f"Expected exactly 1 summary row pruned, but pruned {pruned_count}. "
-            "Rows with NULL optional fields were likely dropped due to Polars 3-valued boolean logic bug."
-        )
-        self.assertEqual(
-            cleaned_df.height,
-            4,
-            f"Expected 4 valid rows preserved, but got {cleaned_df.height}."
-        )
-        self.assertEqual(
-            cleaned_df["Mã đơn hàng"].drop_nulls().to_list(),
-            ["ORD001", "ORD002", "ORD003", "ORD004"]
-        )
-
-    def test_f6_pipeline_step_order_ffill_before_pruning(self):
-        """F6: Verify clean_table runs forward-fill BEFORE summary pruning.
-        
-        In merged Excel tables (e.g. biz_103), secondary line items have NULL in parent
-        columns (Mã đơn hàng, Ngày). If summary pruning runs first, or uses key_id_cols,
-        valid child items are falsely dropped.
-        Forward fill MUST run first to populate parent keys on all child items.
-        """
-        raw_df = pl.DataFrame({
-            "Mã đơn hàng": ["ORD100", None, None, "ORD101", None],
-            "Ngày đặt hàng": ["2025-05-01", None, None, "2025-05-01", None],
-            "Tên sản phẩm": ["Bút bi", "Vở kẻ ngang", "Thước kẻ", "Tẩy gôm", "Cộng ngày"],
-            "Số lượng": ["2", "3", "1", "5", None],
-            "Tổng tiền": ["10000", "45000", "8000", "25000", "88000"]
-        })
-
-        res = DataCleaner.clean_table(
-            raw_df=raw_df,
-            table_name="test_order_details",
-            original_file="test.xlsx",
-            sheet_name="sheet1",
-            is_excel=True,
-            ffill=True
-        )
-
-        cleaned_df = res.df
-        # Only the 'Cộng ngày' row should be pruned
-        self.assertEqual(
-            res.stats.summary_rows_pruned,
-            1,
-            f"Expected 1 summary row pruned, got {res.stats.summary_rows_pruned}"
-        )
-        self.assertEqual(
-            cleaned_df.height,
-            4,
-            f"Expected 4 order line items preserved, got {cleaned_df.height}. "
-            "Merged rows were orphaned or pruned prematurely."
-        )
-        # Verify forward fill populated 'Mã đơn hàng' on all lines of ORD100
-        ord100_rows = cleaned_df.filter(pl.col("Mã đơn hàng") == "ORD100")
-        self.assertEqual(
-            ord100_rows.height,
-            3,
-            "ORD100 should have 3 line items after forward-fill."
-        )
-        self.assertEqual(
-            ord100_rows["Tên sản phẩm"].to_list(),
-            ["Bút bi", "Vở kẻ ngang", "Thước kẻ"]
-        )
-
-    def test_f7_summary_keyword_targeting_and_protection(self):
-        """F7: Verify summary scanning targets identifying columns and protects valid items.
-        
-        - 'Tổng ngày' and 'Cộng ngày' must be recognized as summary lines.
-        - Items containing 'tổng' or 'cộng' in product name ('Trà tổng hợp', 'Bánh cộng hòa')
-          with positive quantity and price MUST NOT be dropped.
-        """
-        df = pl.DataFrame({
-            "Mã đơn": ["ORD01", "ORD02", "ORD03", None],
-            "Tên sản phẩm": ["Trà tổng hợp", "Bánh cộng hòa", "Cà phê sữa", "Tổng ngày 2025-05-01"],
-            "Số lượng": [2.0, 1.0, 3.0, None],
-            "Tổng tiền": [40000.0, 25000.0, 60000.0, 125000.0]
-        })
-
-        cleaned_df, pruned_count = DataCleaner.prune_summary_rows(df)
-
-        self.assertEqual(
-            pruned_count,
-            1,
-            f"Expected 1 summary row ('Tổng ngày') pruned, got {pruned_count}."
-        )
-        self.assertEqual(
-            cleaned_df.height,
-            3,
-            f"Expected 3 valid items preserved, got {cleaned_df.height}."
-        )
-        self.assertIn("Trà tổng hợp", cleaned_df["Tên sản phẩm"].to_list())
-        self.assertIn("Bánh cộng hòa", cleaned_df["Tên sản phẩm"].to_list())
 
 
 class TestTier2BoundaryCornerCases(unittest.TestCase):
@@ -355,7 +212,6 @@ class TestTier2BoundaryCornerCases(unittest.TestCase):
             original_file="bench.xlsx",
             sheet_name="sheet1",
             is_excel=False,
-            ffill=False
         )
         elapsed = time.perf_counter() - start_time
 
@@ -370,139 +226,9 @@ class TestTier2BoundaryCornerCases(unittest.TestCase):
 class TestTier3CrossFeatureInteractions(unittest.TestCase):
     """Tier 3: Interactions between forward-fill, unit parsing, summary pruning, and relational joins."""
 
-    def test_merged_cells_with_varied_units_interaction(self):
-        """Cross-Feature: Merged headers with diverse VN units on child items.
-        
-        Verifies:
-        1. Forward-fill correctly populates order ID and date across child items.
-        2. VNNormalizer and DataCleaner convert varied units ('3 quả', '2 lốc', '1 chai') to float.
-        3. No NaNs appear in the quantity column.
-        """
-        raw_df = pl.DataFrame({
-            "Mã bill": ["HD001", None, None, "HD002", None],
-            "Ngày tạo": ["2025-05-01", None, None, "2025-05-01", None],
-            "Sản phẩm": ["Dưa hấu", "Bia Saigon", "Sữa đặc", "Nước suối", "Khăn ướt"],
-            "Số lượng": ["3 quả", "2 lốc", "1 hộp", "5 chai", "2 bịch"],
-            "Đơn giá": ["20,000 đ", "65,000 đ", "25,000 đ", "5,000 đ", "12,000 đ"],
-            "Ghi chú": [None, None, "Hàng tặng", None, None]
-        })
 
-        res = DataCleaner.clean_table(
-            raw_df=raw_df,
-            table_name="test_interaction_units",
-            original_file="test.xlsx",
-            sheet_name="sheet1",
-            is_excel=True,
-            ffill=True
-        )
 
-        df = res.df
-        self.assertEqual(df.height, 5, f"Expected 5 items, got {df.height}")
-        self.assertEqual(df["Mã bill"].drop_nulls().len(), 5, "Mã bill must be 100% non-null after ffill")
-        self.assertEqual(df["Ngày tạo"].drop_nulls().len(), 5, "Ngày tạo must be 100% non-null after ffill")
 
-        # Check numeric quantity casting
-        self.assertEqual(df["Số lượng"].dtype, pl.Float64, "Số lượng must be cast to Float64")
-        self.assertEqual(
-            df["Số lượng"].null_count(),
-            0,
-            f"Expected 0 nulls in Số lượng, found {df['Số lượng'].null_count()}! ('3 quả' or '2 lốc' failed)"
-        )
-        self.assertEqual(df["Số lượng"].to_list(), [3.0, 2.0, 1.0, 5.0, 2.0])
-
-    def test_summary_row_adjacent_to_valid_items(self):
-        """Cross-Feature: Interspersed daily summary rows between legitimate transaction items."""
-        df = pl.DataFrame({
-            "Mã bill": ["B01", "B02", None, "B03", "B04", None],
-            "Ngày": ["2025-05-01", "2025-05-01", "2025-05-01", "2025-05-02", "2025-05-02", None],
-            "Diễn giải": ["Cà phê", "Trà đào", "Cộng ngày 01/05", "Bạc xỉu", "Sinh tố bơ", "Tổng cộng"],
-            "Thành tiền": [30000.0, 35000.0, 65000.0, 32000.0, 45000.0, 142000.0]
-        })
-
-        cleaned_df, pruned_count = DataCleaner.prune_summary_rows(df)
-
-        self.assertEqual(pruned_count, 2, "Expected exactly 2 summary rows pruned")
-        self.assertEqual(cleaned_df.height, 4, "Expected 4 valid order items retained")
-        self.assertEqual(
-            cleaned_df["Mã bill"].to_list(),
-            ["B01", "B02", "B03", "B04"]
-        )
-        # Mass conservation: sum of individual bills must equal 142,000
-        self.assertEqual(cleaned_df["Thành tiền"].sum(), 142000.0)
-
-    def test_product_name_containing_summary_keywords(self):
-        """Cross-Feature: Real products containing 'cộng' or 'tổng' in their name must never be pruned."""
-        df = pl.DataFrame({
-            "Mã hàng": ["SP01", "SP02", "SP03", "SP04"],
-            "Tên hàng": [
-                "Cà phê Cộng đặc biệt",
-                "Nước ép tổng hợp 5 loại quả",
-                "Bánh mì xúc xích cộng phô mai",
-                "Gia vị lẩu thái tổng hợp"
-            ],
-            "Số lượng": ["2 ly", "3 chai", "1 ổ", "5 gói"],
-            "Thành tiền": ["60000", "75000", "25000", "50000"]
-        })
-
-        cleaned_df, pruned_count = DataCleaner.prune_summary_rows(df)
-
-        self.assertEqual(
-            pruned_count,
-            0,
-            f"False positive pruning: {pruned_count} valid products containing 'cộng'/'tổng' were pruned!"
-        )
-        self.assertEqual(cleaned_df.height, 4)
-
-    def test_multi_table_relational_integrity(self):
-        """Cross-Feature: Relational integrity across master orders and item lines.
-        
-        Ensures cleaning neither drops valid child lines nor introduces referential corruption.
-        """
-        # Master Orders
-        orders_raw = pl.DataFrame({
-            "order_id": ["ORD-101", "ORD-102", "ORD-103", None],
-            "order_date": ["2025-05-01", "2025-05-01", "2025-05-02", "Tổng cộng"],
-            "customer": ["Nguyễn Văn A", "Trần Thị B", "Lê Văn C", None],
-            "total_amount": [150000.0, 80000.0, 220000.0, 450000.0]
-        })
-
-        # Order Items
-        items_raw = pl.DataFrame({
-            "item_id": [1, 2, 3, 4, 5, 6],
-            "order_id": ["ORD-101", "ORD-101", "ORD-102", "ORD-103", "ORD-103", "ORD-103"],
-            "product_name": ["Áo thun", "Nón kết", "Vớ thể thao", "Quần jean", "Áo khoác", "Thắt lưng"],
-            "quantity": ["1 cái", "2 cái", "4 đôi", "1 cái", "1 cái", "1 cái"],
-            "line_total": [100000.0, 50000.0, 80000.0, 120000.0, 70000.0, 30000.0]
-        })
-
-        clean_orders, pruned_orders = DataCleaner.prune_summary_rows(orders_raw)
-        clean_items, pruned_items = DataCleaner.prune_summary_rows(items_raw)
-
-        self.assertEqual(pruned_orders, 1)
-        self.assertEqual(pruned_items, 0)
-        self.assertEqual(clean_orders.height, 3)
-        self.assertEqual(clean_items.height, 6)
-
-        # Relational join test
-        joined = clean_items.join(clean_orders, on="order_id", how="inner")
-        self.assertEqual(
-            joined.height,
-            6,
-            "100% of order items must match a valid master order."
-        )
-
-        # Groupby sum per order must equal master order total_amount
-        grouped_sums = (
-            joined.group_by("order_id")
-            .agg(pl.col("line_total").sum().alias("item_sum"))
-            .join(clean_orders, on="order_id")
-        )
-        for row in grouped_sums.iter_rows(named=True):
-            self.assertEqual(
-                row["item_sum"],
-                row["total_amount"],
-                f"Order {row['order_id']} line item sum {row['item_sum']} != header {row['total_amount']}"
-            )
 
 
 class TestTier4RealWorldSMEWorkloads(unittest.TestCase):
@@ -512,59 +238,6 @@ class TestTier4RealWorldSMEWorkloads(unittest.TestCase):
     def setUpClass(cls):
         cls.train_dir = project_root / "data" / "train" / "train" / "data"
 
-    def test_scenario_biz_107_retail_unit_preservation(self):
-        """Tier 4 / biz_107: Verify produce units ('3 quả', '2 lốc') are NOT converted to NaN.
-        
-        This is the exact case identified in ORIGINAL_REQUEST.md and Notebook 05.
-        In biz_107/SoBanHang.xlsx, 'Số lượng' contains retail units like '3 quả', '2 lốc', '1 hộp', '5 chai'.
-        The cleaned table must achieve 0 unexpected NaNs on extractable quantity values.
-        """
-        biz_dir = self.train_dir / "biz_107"
-        if biz_dir.exists():
-            tables = WorkbookCensus.ingest_sme(biz_dir)
-            t = list(tables.values())[0]
-            df = t.df
-
-            # Verify 'Số lượng' column exists
-            self.assertIn("Số lượng", df.columns)
-            qty_col = df["Số lượng"]
-
-            # Ground truth: 'Số lượng' must be cast to numeric Float64
-            self.assertEqual(
-                qty_col.dtype,
-                pl.Float64,
-                f"Column 'Số lượng' in biz_107 must be Float64, got {qty_col.dtype}"
-            )
-
-            # Check zero unexpected NaN: In the raw table, rows with '3 quả' and '2 lốc' must have valid floats
-            # On current buggy pipeline, 1,883 rows fail and become null!
-            unexpected_null_count = qty_col.null_count()
-            self.assertEqual(
-                unexpected_null_count,
-                0,
-                f"Zero Unexpected NaN violation in biz_107: found {unexpected_null_count} NaNs in 'Số lượng'. "
-                f"'3 quả' and '2 lốc' were dropped/converted to NaN."
-            )
-        else:
-            # High-fidelity mock test representing biz_107 exact raw structure
-            raw_biz_107_sample = pl.DataFrame({
-                "Trạng thái xử lý": ["Hoàn thành", "Hoàn thành", "Hoàn thành", "Hoàn thành"],
-                "Tổng tiền": ["45000", "130000", "55000", "25000"],
-                "ngay_ban": ["45717.0", "45717.0", "45718.0", "45718.0"],
-                "Số lượng": ["3 quả", "2 lốc", "1 hộp", "5 chai"],
-                "Nội dung": ["Dưa hấu Long An", "Bia 333", "Bánh Cosy", "Nước suối Aquafina"],
-                "don_gia": ["15000", "65000", "55000", "5000"]
-            })
-            cleaned = DataCleaner.clean_table(
-                raw_df=raw_biz_107_sample,
-                table_name="biz_107_mock",
-                original_file="SoBanHang.xlsx",
-                sheet_name="sheet1",
-                is_excel=True,
-                ffill=True
-            )
-            self.assertEqual(cleaned.df["Số lượng"].null_count(), 0)
-            self.assertEqual(cleaned.df["Số lượng"].to_list(), [3.0, 2.0, 1.0, 5.0])
 
     def test_scenario_biz_103_invoice_line_item_preservation(self):
         """Tier 4 / biz_103: Verify zero false-positive drops on multi-item merged invoices.
@@ -629,7 +302,6 @@ class TestTier4RealWorldSMEWorkloads(unittest.TestCase):
                 original_file="DonHang_ChiTiet.xlsx",
                 sheet_name="sheet1",
                 is_excel=True,
-                ffill=True
             )
             self.assertEqual(cleaned.df.height, 5, "All 5 item lines must be preserved")
             self.assertEqual(cleaned.df["Mã đơn hàng"].null_count(), 0)
@@ -674,39 +346,27 @@ class TestTier4RealWorldSMEWorkloads(unittest.TestCase):
             "100% of orders must link to a valid employee in sqlite__nhan_vien"
         )
 
-    def test_scenario_biz_110_mass_conservation_and_summary_pruning(self):
-        """Tier 4 / biz_110: Verify exact pruning of 429 summary rows and mass conservation on 2025-05-01.
-        
-        - Summary pruning must prune exactly 429 'Cộng ngày' rows.
-        - Sum of individual bills on 2025-05-01 must equal exactly 5,786,000 VND across 84 bills.
-        """
+    def test_scenario_biz_107_units_kept_verbatim(self):
+        """Tier 4 / biz_107: silver keeps '3 quả', '2 lốc'... as written; gold reads them by concept."""
+        biz_dir = self.train_dir / "biz_107"
+        if not biz_dir.exists():
+            self.skipTest("biz_107 not found")
+        df = list(WorkbookCensus.ingest_sme(biz_dir).values())[0].df
+        qty = df["Số lượng"]
+        self.assertEqual(qty.dtype, pl.String)
+        self.assertTrue(qty.drop_nulls().str.contains("quả|lốc|hộp|chai").any())
+        parsed = [VNNormalizer.extract_quantity(v) for v in qty.drop_nulls().to_list()]
+        self.assertEqual(sum(p is None for p in parsed), 0, "every non-empty quantity must still be readable")
+
+    def test_scenario_biz_110_totals_survive_silver(self):
+        """Tier 4 / biz_110: silver keeps all 429 'Cộng ngày' rows (gold drops them; the gate checks the money)."""
         biz_dir = self.train_dir / "biz_110"
         if not biz_dir.exists():
             self.skipTest("biz_110 not found")
-
-        tables = WorkbookCensus.ingest_sme(biz_dir)
-        self.assertIn("danh_sach_hoa_don", tables)
-        t = tables["danh_sach_hoa_don"]
-        df = t.df
-
-        # 1. Verify summary rows pruned
-        self.assertEqual(
-            t.stats.summary_rows_pruned,
-            429,
-            f"Expected exactly 429 summary rows pruned, got {t.stats.summary_rows_pruned}"
-        )
-
-        # 2. Check Day 1 (2025-05-01) orders
-        day1 = df.filter(pl.col("Ngày giao dịch") == "2025-05-01")
-        self.assertEqual(day1.height, 84, f"Expected 84 bills on 2025-05-01, got {day1.height}")
-
-        # 3. Sum of revenue on Day 1 must match 5,786,000.0 VND
-        day1_rev = day1["TongTien"].cast(pl.Float64).sum()
-        self.assertEqual(
-            day1_rev,
-            5786000.0,
-            f"Expected Day 1 revenue of 5,786,000 VND, got {day1_rev}"
-        )
+        t = WorkbookCensus.ingest_sme(biz_dir)["danh_sach_hoa_don"]
+        self.assertEqual(t.stats.summary_rows_pruned, 0)
+        totals = t.df.filter(pl.col("Bên mua").str.contains(r"(?i)^cộng ngày"))
+        self.assertEqual(totals.height, 429)
 
 
 if __name__ == "__main__":

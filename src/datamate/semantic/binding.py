@@ -52,8 +52,12 @@ NUMERIC_TYPES = frozenset({ConceptType.MONEY, ConceptType.NUMBER})
 # Grains more specific than "order": a source satisfying one of them is not an order header.
 NOT_ORDER_HEADER = ("order_line", "payment", "delivery", "purchase_line", "customer", "product", "stock",
                     "sale_lot", "price_change", "expense", "unit_conversion")
-_IGNORED_COLUMNS = re.compile(r"^(col_\d+|_source_sheet|_inferred_month)$")
+_IGNORED_COLUMNS = re.compile(r"^(col_\d+|_source_sheet|_inferred_month|_file|_sheet|_row_no|_sheet_year)$")
 _PART_NO = re.compile(r"_(\d{1,2}|(19|20)\d\d)(?=_|$)")   # export_1, export_2, sales_2026
+
+
+# Silver provenance column holding the year of the sheet, for dates written without one.
+SHEET_YEAR = "_sheet_year"
 
 
 def q(name: str) -> str:
@@ -301,7 +305,7 @@ def _value_check(con: duckdb.DuckDBPyConnection, source: SilverSource, cands: li
             exprs += [f"COUNT({num})", f"COUNT(*) FILTER (WHERE {num} = 0)"]
             checks += [(c, "numeric"), (c, "zero")]
         elif ctype is ConceptType.DATE:
-            exprs.append(f"COUNT({date_sql(col)})")
+            exprs.append(f"COUNT({date_sql(col, SHEET_YEAR)})")
             checks.append((c, "date"))
     if not exprs:
         return {}, {}

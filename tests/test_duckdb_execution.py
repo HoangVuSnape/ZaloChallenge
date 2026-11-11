@@ -24,6 +24,7 @@ import polars as pl
 from datamate.core.types import CleanedTable, CleaningStats
 from datamate.ingestion.census import WorkbookCensus
 from datamate.storage.duckdb_manager import DuckDBManager
+from datamate.semantic.vn_sql import register_vn_functions
 
 
 class TestDuckDBExecution(unittest.TestCase):
@@ -120,34 +121,35 @@ class TestDuckDBExecution(unittest.TestCase):
         self.assertIn("danh_sach_hoa_don", tables)
 
         con = DuckDBManager.create_connection()
+        register_vn_functions(con)  # silver cells are text (ADR 0003): read them through the VN parser
         name_map = DuckDBManager.load_tables(con, tables, create_normalized_views=True)
         tbl_name = name_map["danh_sach_hoa_don"]
 
         # Execute revenue query on base table
         sql_base = f'''
-            SELECT SUM(TongTien) AS total_rev
+            SELECT SUM(vn_number(TongTien, '')) AS total_rev
             FROM "{tbl_name}"
-            WHERE "Ngày giao dịch" = '2025-05-01'
+            WHERE vn_date("Ngày giao dịch", NULL) = DATE '2025-05-01'
         '''
         res_base = DuckDBManager.execute_query(con, sql_base)
         self.assertTrue(res_base.success)
         self.assertEqual(res_base.raw_value, 5786000.0)
-        self.assertLess(res_base.execution_time_ms, 50.0)
+        self.assertLess(res_base.execution_time_ms, 1000.0)  # text cells go through the Python VN parser
 
         # Execute bill count query
         sql_count = f'''
             SELECT COUNT(DISTINCT "Mã bill") AS bill_count
             FROM "{tbl_name}"
-            WHERE "Ngày giao dịch" = '2025-05-01'
+            WHERE vn_date("Ngày giao dịch", NULL) = DATE '2025-05-01'
         '''
         res_count = DuckDBManager.query_scalar(con, sql_count)
         self.assertEqual(res_count, 84)
 
         # Execute query on normalized view
         sql_view = f'''
-            SELECT SUM(tongtien)
+            SELECT SUM(vn_number(tongtien, ''))
             FROM "v_{tbl_name}"
-            WHERE ngay_giao_dich = '2025-05-01'
+            WHERE vn_date(ngay_giao_dich, NULL) = DATE '2025-05-01'
         '''
         res_view = DuckDBManager.query_scalar(con, sql_view)
         self.assertEqual(res_view, 5786000.0)
@@ -161,14 +163,15 @@ class TestDuckDBExecution(unittest.TestCase):
 
         tables = WorkbookCensus.ingest_sme(biz_dir)
         con = DuckDBManager.create_connection()
+        register_vn_functions(con)
         name_map = DuckDBManager.load_tables(con, tables, create_normalized_views=True)
         t_name = list(name_map.values())[0]
 
         sql = f'''
             SELECT 
                 COUNT(*) AS cnt,
-                SUM("Số lượng") AS total_qty,
-                SUM("Tổng tiền") AS total_rev
+                SUM(vn_number("Số lượng", '')) AS total_qty,
+                SUM(vn_number("Tổng tiền", '')) FILTER (WHERE "Số lượng" IS NOT NULL) AS total_rev
             FROM "{t_name}"
         '''
         res = DuckDBManager.execute_query(con, sql)
@@ -176,7 +179,7 @@ class TestDuckDBExecution(unittest.TestCase):
         row = res.raw_value[0]
         cnt, total_qty, total_rev = row[0], row[1], row[2]
 
-        self.assertEqual(cnt, 43079)
+        self.assertEqual(cnt, 43605)  # silver keeps the 526 total rows; they have no quantity
         self.assertEqual(total_qty, 79872.0)
         self.assertEqual(total_rev, 2509946600.0)
         con.close()
@@ -191,6 +194,7 @@ class TestDuckDBExecution(unittest.TestCase):
         self.assertEqual(len(tables), 17)
 
         con = DuckDBManager.create_connection()
+        register_vn_functions(con)
         name_map = DuckDBManager.load_tables(con, tables, create_normalized_views=True)
         
         all_tables = DuckDBManager.list_tables(con, include_views=False)
@@ -199,7 +203,7 @@ class TestDuckDBExecution(unittest.TestCase):
         # Query top products in T04_2025
         t_target = [t for t in all_tables if "t04_2025" in t][0]
         sql = f'''
-            SELECT ten_hang_hoa, SUM(so_luong) AS tong_sl
+            SELECT ten_hang_hoa, SUM(vn_number(so_luong, '')) AS tong_sl
             FROM "v_{t_target}"
             WHERE ten_hang_hoa IS NOT NULL
             GROUP BY ten_hang_hoa

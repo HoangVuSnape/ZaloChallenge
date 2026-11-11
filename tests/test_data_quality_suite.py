@@ -241,10 +241,11 @@ class TestDataQualityAuditorRealSME(unittest.TestCase):
         self.assertEqual(report.total_unexpected_nans, 0)
         self.assertEqual(report.total_false_positive_drops, 0)
         self.assertEqual(report.total_tables, 1)
-        self.assertEqual(report.total_clean_rows, 43079)
+        # Silver keeps every non-empty row, totals included (ADR 0003).
+        self.assertEqual(report.total_clean_rows, 43605)
 
     def test_audit_sme_biz_110_mass_conservation(self):
-        """Auditing biz_110 confirms 429 summary rows pruned and daily revenue mass conservation."""
+        """Auditing biz_110 confirms silver kept all rows, the 429 daily totals included."""
         sme_dir = self.train_dir / "biz_110"
         if not sme_dir.exists():
             self.skipTest("biz_110 not found")
@@ -253,7 +254,7 @@ class TestDataQualityAuditorRealSME(unittest.TestCase):
 
         self.assertIsInstance(report, SMEReport)
         self.assertTrue(report.passed, f"biz_110 audit failed: {report.to_dict()}")
-        self.assertEqual(report.total_pruned_rows, 429)
+        self.assertEqual(report.total_pruned_rows, 0)
         self.assertEqual(report.total_unexpected_nans, 0)
 
     def test_audit_all_and_generate_reports(self):

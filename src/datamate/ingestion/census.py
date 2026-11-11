@@ -110,7 +110,7 @@ class WorkbookCensus:
             original_file=file_path.name,
             sheet_name=table_name,
             is_excel=False,
-            ffill=False,
+            first_row_no=header_offset + 2,
         )
         cleaned_table.stats.header_offset = header_offset
         return cleaned_table
@@ -139,7 +139,8 @@ class WorkbookCensus:
 
                 header_offset = HeaderDetector.detect_header_offset(sample_rows, max_scan_rows=5)
 
-                sheet_data = excel_reader.load_sheet(sheet, header_row=header_offset)
+                # Every cell as the text it shows (ADR 0003): no float/date guessing, "6" stays "6".
+                sheet_data = excel_reader.load_sheet(sheet, header_row=header_offset, dtypes="string")
                 df = sheet_data.to_polars()
 
                 # Clean column headers
@@ -155,9 +156,7 @@ class WorkbookCensus:
                     original_file=file_path.name,
                     sheet_name=sheet,
                     is_excel=True,
-                    # Row groups are filled in gold, by concept (ADR 0003): a header-name guess here
-                    # filled the date but not an unaccented order-code column and split the groups.
-                    ffill=False,
+                    first_row_no=header_offset + 2,
                 )
                 cleaned.stats.header_offset = header_offset
                 tables.append(cleaned)
@@ -188,7 +187,6 @@ class WorkbookCensus:
                     original_file=file_path.name,
                     sheet_name=t_name,
                     is_excel=False,
-                    ffill=False,
                 )
                 tables.append(cleaned)
             except Exception:

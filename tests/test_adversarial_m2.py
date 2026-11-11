@@ -1,12 +1,11 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """Empirical Adversarial Verification Suite for Milestone 2.
 
 Authored by Challenger M2 (teamwork_challenger, critic/specialist).
 Covers:
 1. Unit Normalization: Fractional, wholesale thousand separators, compound packaging, zero quantities, unaccented units, dirty/irregular whitespace.
-2. Summary Pruning: Tricky names ('Cà phê Cộng', 'Rau cộng', 'Bánh kẹo tổng hợp', 'Cửa hàng Tổng kho'), schema variations, zero false positives.
-3. Merged Cells: Multiple merged headers, variable child items, interleaved summary rows, forward-fill ordering.
-4. Ground Truth Integrity: biz_107 (0 NaNs, sum 79872.0), biz_103 (zero false positive item drops), biz_123 (33,630 orders preserved, 0 orphaned FKs).
+2. Silver keeps everything: tricky names and total rows stay as verbatim text (gold decides), provenance columns.
+4. Ground Truth Integrity: biz_107 (all rows kept, sum 79872.0), biz_103 (zero false positive item drops), biz_123 (33,630 orders preserved, 0 orphaned FKs).
 """
 
 import sys
@@ -138,111 +137,70 @@ class TestAdversarialUnitNormalization(unittest.TestCase):
                 self.assertAlmostEqual(val, expected, places=3)
 
 
-class TestAdversarialSummaryPruning(unittest.TestCase):
-    """Adversarially challenge summary pruning with tricky names and diverse schemas."""
+class TestSilverKeepsEverything(unittest.TestCase):
+    """ADR 0003: silver restores structure only. Totals, tricky names and group cells stay as text;
+    gold decides what they mean (tests/test_gold_file_conventions.py)."""
 
-    def setUp(self):
-        self.tricky_names = [
-            "Cà phê Cộng",
-            "Rau cộng",
-            "Bánh kẹo tổng hợp",
-            "Cửa hàng Tổng kho",
-            "Công ty TNHH Cộng Lực",
-            "Tổng đại lý Miền Bắc",
-            "Cộng cà phê",
-            "Trà sữa Cộng 1975",
-        ]
-        self.genuine_summaries = [
-            "Tổng cộng",
-            "Cộng ngày",
-            "Tổng ngày",
-            "Cộng",
-            "Tổng",
-            "Cộng ngày 25/04/2025",
-            "Tổng ngày 12/03/2024",
-            "Grand Total",
-            "Total",
-            "cộng tiền",
-            "tổng hàng",
-        ]
+    LABELS = [
+        "Cà phê Cộng", "Rau cộng", "Bánh kẹo tổng hợp", "Cửa hàng Tổng kho", "Công ty TNHH Cộng Lực",
+        "Tổng cộng", "Cộng ngày", "Tổng ngày 12/03/2024", "Cộng", "Grand Total",
+    ]
 
-    def test_tricky_names_in_descriptive_columns_no_numeric(self):
-        """Verify tricky names are NOT pruned even when table has NO numeric columns."""
+    def test_total_rows_and_tricky_names_are_kept_verbatim(self):
         df = pl.DataFrame({
-            "Mã sản phẩm": [f"SP{i}" for i in range(len(self.tricky_names))],
-            "Tên hàng hóa": self.tricky_names,
-            "Ghi chú": ["Giao buổi sáng" for _ in self.tricky_names],
+            "Mã": [f"ROW_{i}" for i in range(len(self.LABELS))],
+            "Diễn giải": self.LABELS,
+            "Số lượng": ["1" if i < 5 else None for i in range(len(self.LABELS))],
+            "Thành tiền": ["50.000" if i < 5 else "999.999" for i in range(len(self.LABELS))],
         })
-        cleaned, pruned = DataCleaner.prune_summary_rows(df)
-        self.assertEqual(pruned, 0)
-        self.assertEqual(cleaned.height, len(self.tricky_names))
-        self.assertEqual(cleaned["Tên hàng hóa"].to_list(), self.tricky_names)
+        cleaned = DataCleaner.clean_table(df, "t", "test.xlsx", "Sheet1")
+        self.assertEqual(cleaned.stats.summary_rows_pruned, 0)
+        self.assertEqual(cleaned.df.height, len(self.LABELS))
+        self.assertEqual(cleaned.df["Diễn giải"].to_list(), self.LABELS)
+        self.assertEqual(cleaned.df["Thành tiền"].to_list()[-1], "999.999")
 
-    def test_tricky_names_with_null_numeric_values(self):
-        """Verify tricky names are NOT pruned when numeric columns exist but contain NULL."""
+    def test_every_cell_is_text_even_when_the_reader_typed_it(self):
         df = pl.DataFrame({
-            "Mã": [f"M{i}" for i in range(len(self.tricky_names))],
-            "Tên": self.tricky_names,
-            "Số lượng": [None] * len(self.tricky_names),
-            "Đơn giá": [None] * len(self.tricky_names),
+            "Mã đơn": [1.0, 10.0, 100.0],
+            "Tiền": [35000.0, 12.5, None],
+            "D1": ["3,035tr", "1.500", "x"],
         })
-        cleaned, pruned = DataCleaner.prune_summary_rows(df)
-        self.assertEqual(pruned, 0)
-        self.assertEqual(cleaned.height, len(self.tricky_names))
+        cleaned = DataCleaner.clean_table(df, "t", "test.xlsx", "Sheet1")
+        self.assertTrue(all(dt == pl.String for dt in cleaned.df.schema.values()))
+        self.assertEqual(cleaned.df["Mã đơn"].to_list(), ["1", "10", "100"])
+        self.assertEqual(cleaned.df["Tiền"].to_list(), ["35000", "12.5", None])
+        self.assertEqual(cleaned.df["D1"].to_list(), ["3,035tr", "1.500", "x"])
 
-    def test_mixed_tricky_items_and_genuine_summaries(self):
-        """Verify perfect separation: all genuine summaries pruned, zero tricky items pruned."""
-        all_labels = self.tricky_names + self.genuine_summaries
+
+class TestSilverProvenance(unittest.TestCase):
+    def test_rows_know_where_they_came_from_and_merged_cells_stay_empty(self):
         df = pl.DataFrame({
-            "Mã": [f"ROW_{i}" for i in range(len(all_labels))],
-            "Diễn giải": all_labels,
-            "Số lượng": [1.0 if i < len(self.tricky_names) else None for i in range(len(all_labels))],
-            "Thành tiền": [50000.0 if i < len(self.tricky_names) else 999999.0 for i in range(len(all_labels))],
+            "Mã hóa đơn": ["HD001", None, None, "HD002"],
+            "Ngày lập": ["1/2", None, None, "2/2"],
+            "Tên hàng": ["A", "B", "B2", "C"],
         })
-        cleaned, pruned = DataCleaner.prune_summary_rows(df)
-        self.assertEqual(pruned, len(self.genuine_summaries))
-        self.assertEqual(cleaned.height, len(self.tricky_names))
-        remaining = set(cleaned["Diễn giải"].to_list())
-        for tricky in self.tricky_names:
-            self.assertIn(tricky, remaining, f"False positive pruning on '{tricky}'")
+        # A fully empty row is dropped; the numbers of the other rows still name their rows in the sheet.
+        cleaned = DataCleaner.clean_table(
+            df.vstack(pl.DataFrame({"Mã hóa đơn": [None], "Ngày lập": [None], "Tên hàng": [None]},
+                                   schema=df.schema)),
+            "t", "SoBanHang.xlsx", "Tháng 02-2025", first_row_no=5)
+        out = cleaned.df
+        self.assertEqual(out["Mã hóa đơn"].to_list(), ["HD001", None, None, "HD002"])  # no ffill
+        self.assertEqual(out["_file"].unique().to_list(), ["SoBanHang.xlsx"])
+        self.assertEqual(out["_sheet"].unique().to_list(), ["Tháng 02-2025"])
+        self.assertEqual(out["_row_no"].to_list(), ["5", "6", "7", "8"])
+        self.assertEqual(out["_sheet_year"].unique().to_list(), ["2025"])
+        self.assertEqual(cleaned.stats.empty_rows_dropped, 1)
 
+    def test_sheet_year_is_only_recorded_never_applied(self):
+        df = pl.DataFrame({"Ngày": ["1/2", "28/2"]})
+        cleaned = DataCleaner.clean_table(df, "t", "f.xlsx", "T02-2025")
+        self.assertEqual(cleaned.df["Ngày"].to_list(), ["1/2", "28/2"])
+        self.assertEqual(cleaned.df["_sheet_year"].to_list(), ["2025", "2025"])
 
-class TestAdversarialMergedCells(unittest.TestCase):
-    """Stress-test forward-fill and summary pruning sequence on multi-item merged Excel structures."""
-
-    def test_multi_header_merged_excel_cleaning(self):
-        """Verify child items inherit headers and are not pruned when forward-fill runs first."""
-        rows = [
-            # Invoice 1 (3 items)
-            {"Mã hóa đơn": "HD001", "Ngày lập": "2025-04-01", "Khách hàng": "KH_A", "Tên hàng": "Mặt hàng 1", "Số lượng": "2 hộp", "Đơn giá": "15.000"},
-            {"Mã hóa đơn": None,    "Ngày lập": None,         "Khách hàng": None,   "Tên hàng": "Mặt hàng 2", "Số lượng": "1 bao 25kg", "Đơn giá": "250.000"},
-            {"Mã hóa đơn": None,    "Ngày lập": None,         "Khách hàng": None,   "Tên hàng": "Cà phê Cộng", "Số lượng": "5 ly", "Đơn giá": "30.000"},
-            # Invoice 2 (1 item)
-            {"Mã hóa đơn": "HD002", "Ngày lập": "2025-04-01", "Khách hàng": "KH_B", "Tên hàng": "Rau cộng", "Số lượng": "0.5 kg", "Đơn giá": "40.000"},
-            # Daily summary row
-            {"Mã hóa đơn": None,    "Ngày lập": None,         "Khách hàng": None,   "Tên hàng": "Cộng ngày", "Số lượng": None, "Đơn giá": "335.000"},
-            # Invoice 3 (5 items)
-            {"Mã hóa đơn": "HD003", "Ngày lập": "2025-04-02", "Khách hàng": "KH_C", "Tên hàng": "Item 3A", "Số lượng": "10 lốc 6 lon", "Đơn giá": "60.000"},
-            {"Mã hóa đơn": None,    "Ngày lập": None,         "Khách hàng": None,   "Tên hàng": "Item 3B", "Số lượng": "2,5 lốc", "Đơn giá": "50.000"},
-            {"Mã hóa đơn": None,    "Ngày lập": None,         "Khách hàng": None,   "Tên hàng": "Item 3C", "Số lượng": "1.000 cái", "Đơn giá": "5.000"},
-            {"Mã hóa đơn": None,    "Ngày lập": None,         "Khách hàng": None,   "Tên hàng": "Item 3D", "Số lượng": "0 chai", "Đơn giá": "0"},
-            {"Mã hóa đơn": None,    "Ngày lập": None,         "Khách hàng": None,   "Tên hàng": "Item 3E", "Số lượng": "5 qua", "Đơn giá": "20.000"},
-            # Total summary row
-            {"Mã hóa đơn": None,    "Ngày lập": None,         "Khách hàng": None,   "Tên hàng": "Tổng cộng", "Số lượng": None, "Đơn giá": None},
-        ]
-        df_raw = pl.DataFrame(rows)
-        cleaned = DataCleaner.clean_table(df_raw, "test_merged", "test.xlsx", "Sheet1", is_excel=True, ffill=True)
-
-        self.assertEqual(cleaned.stats.summary_rows_pruned, 2)
-        self.assertEqual(cleaned.df.height, 9)
-        self.assertEqual(cleaned.df["Mã hóa đơn"].null_count(), 0)
-        self.assertEqual(cleaned.df["Ngày lập"].null_count(), 0)
-        self.assertEqual(cleaned.df["Khách hàng"].null_count(), 0)
-        self.assertEqual(cleaned.df["Số lượng"].null_count(), 0)
-
-        # Check values
-        quantities = cleaned.df["Số lượng"].to_list()
-        self.assertEqual(quantities, [2.0, 1.0, 5.0, 0.5, 10.0, 2.5, 1000.0, 0.0, 5.0])
+    def test_no_year_in_the_names_gives_null(self):
+        cleaned = DataCleaner.clean_table(pl.DataFrame({"a": ["x"]}), "t", "f.xlsx", "Sheet1")
+        self.assertEqual(cleaned.df["_sheet_year"].to_list(), [None])
 
 
 class TestAdversarialGroundTruthIntegrity(unittest.TestCase):
@@ -255,9 +213,11 @@ class TestAdversarialGroundTruthIntegrity(unittest.TestCase):
             self.skipTest(f"Directory {p107} not found")
         t107 = list(WorkbookCensus.ingest_sme(p107).values())[0]
         df107 = t107.df
-        self.assertEqual(df107.height, 43079)
-        self.assertEqual(df107["Số lượng"].null_count(), 0)
-        self.assertAlmostEqual(df107["Số lượng"].sum(), 79872.0, places=2)
+        # Silver keeps every non-empty row, totals included; gold drops them (ADR 0003).
+        self.assertEqual(df107.height, 43605)
+        self.assertEqual(df107["Số lượng"].dtype, pl.String)
+        quantities = [VNNormalizer.extract_quantity(v) for v in df107["Số lượng"].to_list()]
+        self.assertAlmostEqual(sum(q for q in quantities if q is not None), 79872.0, places=2)
 
     def test_biz_103_zero_false_positive_drops(self):
         """biz_103: Multi-item merged invoice preservation (month 04_2025 >= 2500 rows)."""

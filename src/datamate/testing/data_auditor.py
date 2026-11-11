@@ -145,19 +145,13 @@ class DataQualityAuditor(InvariantAuditor):
         raw_df: Optional[pl.DataFrame] = None,
     ) -> TableReport:
         """Run all invariant checks on a single table and return TableReport."""
+        # Silver loses nothing (ADR 0003): rows are only dropped when completely empty, and no cell is
+        # typed, filled or removed as a total. So the only silver contract is "every raw cell is still
+        # there"; typing, totals and money conservation are judged on gold by the invariant gate.
         res_rows = cls.check_row_count_integrity(table)
-        res_schema = cls.check_schema_contract(table)
-        res_leakage = cls.check_zero_summary_leakage(table)
-        res_retention = cls.check_row_retention_anomaly(table, raw_df=raw_df)
-        res_mass = cls.check_mass_conservation(table, raw_df=raw_df)
+        res_retention: Dict[str, Any] = {}
 
-        checks: Dict[str, Any] = {
-            "row_integrity": res_rows,
-            "schema_contract": res_schema,
-            "zero_leakage": res_leakage,
-            "row_retention": res_retention,
-            "mass_conservation": res_mass,
-        }
+        checks: Dict[str, Any] = {"row_integrity": res_rows}
 
         unexpected_nan_count = 0
         if raw_df is not None:

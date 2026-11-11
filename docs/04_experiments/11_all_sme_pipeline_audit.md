@@ -155,6 +155,7 @@ Mỗi SME ghi binding JSON vào `data/derived/pipeline_audit/<run>/bindings/`. B
 | gold v5, đọc qua `cube_sales` dựng trên gold (ADR 0003 bước 1) | 340/340, cùng câu với gold | 13/14 có `cube_sales` |
 | gold-t03: ép kiểu theo khái niệm qua parser VN, gold materialize (ticket gold-cleaning 03) | 340/340 qua gold và `cube_sales` | 13/14 có `gold_order`; binding giống hệt bản trước |
 | gold-t04: quy ước file trong gold (header lặp, dòng tổng ở cả cột mã đơn, nhóm dòng theo mã + ngày đơn), tắt ffill của silver (ticket 04) | 340/340; giữ nguyên khi tắt cả lọc dòng tổng của silver | dev_004: 32 774 → 14 681 đơn (đúng số mã ORD000001…ORD014681; ffill silver bỏ sót cột `Ma don` không dấu); dev_002, dev_010: bớt 1 đơn ảo (header lặp, dòng `tổng dd/mm`) |
+| gold-t06: silver không mất thông tin (mọi ô VARCHAR nguyên văn, không ép kiểu/ffill/lọc dòng tổng; provenance `_file/_sheet/_row_no/_sheet_year`; gold áp `_sheet_year` cho ngày không ghi năm; ticket gold-cleaning 06) | 340/340 qua gold và `cube_sales`, mọi số đếm từng SME giống hệt gold-t04 | 13/14 có `gold_order`; không thêm cờ; dev_014 10 415 → 10 432 đơn vì mã đơn (thực chất cột tiền, gán sai) giờ giữ nguyên văn thay vì `120000.0` nên `19370k` và `19370000.0` không còn gộp thành một |
 
 Từ ADR 0003 bước 2, engine cũ (`cube_builder` + `TableClassifier`) đã bị xoá; script chỉ còn engine gold và luôn chấm cả hai đường (gold và `cube_sales`). Cờ `--engine` không còn.
 
