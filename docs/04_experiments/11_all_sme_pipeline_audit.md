@@ -156,6 +156,7 @@ Mỗi SME ghi binding JSON vào `data/derived/pipeline_audit/<run>/bindings/`. B
 | gold-t03: ép kiểu theo khái niệm qua parser VN, gold materialize (ticket gold-cleaning 03) | 340/340 qua gold và `cube_sales` | 13/14 có `gold_order`; binding giống hệt bản trước |
 | gold-t04: quy ước file trong gold (header lặp, dòng tổng ở cả cột mã đơn, nhóm dòng theo mã + ngày đơn), tắt ffill của silver (ticket 04) | 340/340; giữ nguyên khi tắt cả lọc dòng tổng của silver | dev_004: 32 774 → 14 681 đơn (đúng số mã ORD000001…ORD014681; ffill silver bỏ sót cột `Ma don` không dấu); dev_002, dev_010: bớt 1 đơn ảo (header lặp, dòng `tổng dd/mm`) |
 | gold-t06: silver không mất thông tin (mọi ô VARCHAR nguyên văn, không ép kiểu/ffill/lọc dòng tổng; provenance `_file/_sheet/_row_no/_sheet_year`; gold áp `_sheet_year` cho ngày không ghi năm; ticket gold-cleaning 06) | 340/340 qua gold và `cube_sales`, mọi số đếm từng SME giống hệt gold-t04 | 13/14 có `gold_order`; không thêm cờ; dev_014 10 415 → 10 432 đơn vì mã đơn (thực chất cột tiền, gán sai) giờ giữ nguyên văn thay vì `120000.0` nên `19370k` và `19370000.0` không còn gộp thành một |
+| gold-t07: `row_as_order` (nguồn có ngày và tiền nhưng không có mã đơn: mỗi dòng là một đơn, mã tổng hợp từ provenance, cột `order_id_synthetic`; ticket gold-cleaning 07) | 340/340 qua gold và `cube_sales`, số đếm từng SME giống hệt gold-t06 | 14/14 có `gold_order`: dev_012 có 6 078 đơn (6 078 dòng sổ sửa xe, không dòng nào bị gộp), nhưng chưa có dòng hàng nên vẫn cờ `NO_GOLD_LINES`, `AMOUNT_NULL>5%` (tiền nằm ở `order_total_payable`, chưa ở `line_amount`) và `STATUS_ALL_COMPLETED`; cờ `NO_GOLD_ORDER` biến mất |
 
 Từ ADR 0003 bước 2, engine cũ (`cube_builder` + `TableClassifier`) đã bị xoá; script chỉ còn engine gold và luôn chấm cả hai đường (gold và `cube_sales`). Cờ `--engine` không còn.
 
@@ -190,7 +191,7 @@ v4 còn 8 câu sai, tất cả đã được giải thích:
 ### Còn lại
 
 - **Public:**
-  - `dev_012` (garage) có một sổ sửa xe, mỗi dòng là một phiếu nhưng không có mã phiếu. Grain `order` cần `order_id`.
+  - `dev_012` (garage) đã có `gold_order` nhờ `row_as_order` (ticket 07); chỉ có tiền cả phiếu, không có dòng hàng nên `cube_sales` chưa tính được doanh thu từ đó.
   - `dev_009` chỉ có danh sách hoá đơn, không có chi tiết.
   - `dev_014` lấy sổ nợ làm header đơn (phủ 100% mã đơn). Cần xem lại thứ tự ưu tiên của grain.
 

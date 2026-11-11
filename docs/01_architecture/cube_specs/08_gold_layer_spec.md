@@ -85,7 +85,7 @@ tables:
 | `enum` | Tập giá trị hợp lệ (chỉ cho VARCHAR) |
 | `references` | Khoá ngoại tới cột gold khác, cùng kiểu |
 
-Các phép suy ra hiện có: `row_number`, `order_status` (§8), `sum_lines`, `price_times_quantity`, `to_base_unit`, `non_item_line`, `data_end_date`. Đây là **chỗ duy nhất** viết code nghiệp vụ cho gold, và chúng chung cho mọi SME.
+Các phép suy ra hiện có: `row_number`, `order_status` (§8), `row_as_order`, `sum_lines`, `price_times_quantity`, `to_base_unit`, `non_item_line`, `data_end_date`. Đây là **chỗ duy nhất** viết code nghiệp vụ cho gold, và chúng chung cho mọi SME.
 
 ## 4. Mười hai bảng
 
@@ -151,7 +151,7 @@ Chỉ số cần bảng hoặc cột không có thì abstain thay vì đoán.
    - ~~Chuyển `cube_sales` thành view trên gold~~ (xong: `semantic/gold_cubes.py`, cùng 21 cột `metrics.yaml` khai báo; 340/340 câu mẫu train qua `cube_sales`).
    - ~~Bỏ `TableClassifier` và các nhánh A/B/C~~ (xong: đã xoá `table_classifier.py`, `cube_builder.py`, `cube_catalog.py`, `cube_config.py`). `cube_sales` lấy luật doanh thu §1 từ predicate `counts_as_revenue` của `metrics.yaml`.
    - Hệ quả: `cube_products` và `cube_customers` không còn được dựng, nên các chỉ số `so_san_pham`, `so_khach_hang` và chiều `nhom_hang` abstain cho đến khi có `gold_product` và `gold_customer` (mục 3).
-2. Đơn không có mã (sổ ghi theo phiếu, ví dụ sổ sửa xe): mỗi dòng có ngày là một đơn, tương tự sổ bán không mã.
+2. ~~Đơn không có mã~~ (xong, ticket 07): phép suy ra `row_as_order` — nguồn có ngày và tiền nhưng không có `order_id` thì mỗi dòng là một đơn, mã `line-<bảng>-<dòng>` tạo từ provenance, cột `order_id_synthetic` = TRUE đánh dấu mã tổng hợp (`gold_order`, `gold_order_line`). Khai báo ở `gold.yaml`, cài ở `gold_builder`; `binding.choose_sources` chọn nguồn không mã làm `header_source` khi không có nguồn dòng hàng nào.
 3. Các bảng còn lại theo thứ tự số câu: tồn kho → công nợ → nhập hàng → lô/hạn dùng → giá vốn/lãi → giao hàng, chi phí.
 4. Đưa `metrics.yaml` sang đọc gold thay cho `cube_*`; `requires` của chỉ số trỏ tới cột gold.
 5. Bất biến ở mức gold: mỗi đơn đúng một trạng thái; tổng dòng = tiền hàng của đơn khi có cả hai; số lượng cơ bản = số lượng × hệ số.

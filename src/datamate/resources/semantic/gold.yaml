@@ -32,7 +32,16 @@ tables:
     description: one row per order (invoice, bill, phiếu) with the order's header attributes
     key: [order_id]
     columns:
-      order_id:            {type: VARCHAR, required: true}
+      order_id:
+        type: VARCHAR
+        required: true
+        derive: {name: row_as_order, inputs: [order_date]}
+        description: "no order code in the file: each dated row is one order, id synthesised from provenance"
+      order_id_synthetic:
+        type: BOOLEAN
+        from: []
+        derive: {name: row_as_order}
+        description: "TRUE when order_id was synthesised (row_as_order); questions that need a real order code abstain"
       order_date:          {type: DATE, required: true, from: [order_date, order_datetime]}
       order_datetime:      {type: TIMESTAMP, description: "creation time; shifts (ca sáng, ca chiều) need it"}
       customer_key:        {type: VARCHAR, references: gold_customer.customer_key}
@@ -74,7 +83,16 @@ tables:
     description: one row per item line of an order; identical lines of one order kept once (§8)
     key: [order_id, line_no]
     columns:
-      order_id:            {type: VARCHAR, required: true, references: gold_order.order_id}
+      order_id:
+        type: VARCHAR
+        required: true
+        references: gold_order.order_id
+        derive: {name: row_as_order, inputs: [order_date]}
+      order_id_synthetic:
+        type: BOOLEAN
+        from: []
+        derive: {name: row_as_order}
+        description: "TRUE when order_id was synthesised (row_as_order)"
       line_no:             {type: BIGINT, required: true, derive: {name: row_number}}
       product_key:         {type: VARCHAR, references: gold_product.product_key}
       product_name:        {type: VARCHAR, from: [product_name, entity_name]}

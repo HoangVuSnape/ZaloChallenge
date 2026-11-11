@@ -158,13 +158,12 @@ class GoldBinding:
         header = self.sources[self.header_source] if self.header_source else None
         result: dict[str, frozenset[str]] = {}
         if line is not None:
-            # order_id always exists: lines without one become one-line orders (gold_builder._oid).
-            result["gold_order_line"] = frozenset(line.concepts) | {"order_id"}
+            # Lines without an order id become one-line orders through ``row_as_order`` (gold.yaml).
+            result["gold_order_line"] = frozenset(line.concepts)
         order_concepts = {s for col in gold.tables["gold_order"].columns.values() for s in col.sources}
         order_bound = set(header.concepts) if header else set()
         if line is not None:
             order_bound |= set(line.concepts) & order_concepts
-            order_bound.add("order_id")          # lines without ids become one-line orders
         if order_bound:
             result["gold_order"] = frozenset(order_bound)
         return result
@@ -399,6 +398,7 @@ def choose_sources(con: duckdb.DuckDBPyConnection, binding: GoldBinding, vocab: 
     lines.sort(key=lambda s: (s.readme_described, len(line_concepts & set(s.concepts)), s.rows), reverse=True)
     line = lines[0] if lines else None
     binding.line_source = line.name if line else None
+    row_orders: list[SilverSource] = []
     if len(lines) > 1:
         binding.notes.append(f"other line candidates: {[s.name for s in lines[1:]]}")
 
@@ -421,6 +421,21 @@ def choose_sources(con: duckdb.DuckDBPyConnection, binding: GoldBinding, vocab: 
             best = rank
     if best is not None:
         binding.header_source, binding.header_coverage = best[3].name, round(best[0], 4)
+
+    if line is None and binding.header_source is None:
+        # row_as_order: dated rows carrying money but no order code are orders by themselves
+        # (a repair log, a handwritten ledger). The id is synthesised in gold and flagged.
+        row_orders = [s for s in sources.values()
+                      if "order_id" not in s.concepts and not is_returns(s)
+                      and ("order_date" in s.concepts or "order_datetime" in s.concepts)
+                      and ("order_total_payable" in s.concepts or "line_amount" in s.concepts)
+                      and not any(s.satisfies(g) for g in specific)]
+        row_orders.sort(key=lambda s: (s.readme_described, len(order_concepts & set(s.concepts)), s.rows),
+                        reverse=True)
+        if row_orders:
+            binding.header_source = row_orders[0].name
+            binding.header_coverage = 1.0
+            binding.notes.append("row_as_order: no order code, each row of the source is one order")
 
     binding.returns_sources = [
         s.name for s in sources.values()

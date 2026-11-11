@@ -68,6 +68,9 @@ DERIVATIONS: Mapping[str, Derivation] = {d.name: d for d in (
     Derivation("order_status", "§8 four states from the status column, else README status evidence "
                "(note text, negative or returned quantities, a returns table); default hoan_thanh",
                frozenset({GoldType.VARCHAR})),
+    Derivation("row_as_order", "a source with a date and money but no order id: each data row is one order, "
+               "its id synthesised from the row's provenance and flagged as synthetic",
+               frozenset({GoldType.VARCHAR, GoldType.BOOLEAN})),
     Derivation("sum_lines", "sum of the input line column per order", frozenset({GoldType.BIGINT, GoldType.DOUBLE})),
     Derivation("price_times_quantity", "quantity x unit price, minus the optional discount",
                frozenset({GoldType.BIGINT, GoldType.DOUBLE})),

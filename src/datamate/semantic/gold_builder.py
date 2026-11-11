@@ -75,6 +75,18 @@ def _total_row(vocab: Vocabulary) -> str | None:
     return pattern.pattern if pattern is not None else None
 
 
+# row_as_order: the id of an order that has no code in the file, from the row's provenance.
+SYNTHETIC_ID = "'line-' || _src || '-' || _ord"
+
+
+def _header_rows(header: SilverSource, vocab: Vocabulary) -> str:
+    """Header rows with ``_hk`` (order key; synthesised per row when the file has no code) and ``_hsyn``."""
+    oid = header.col("order_id")
+    key = _key(q(oid)) if oid is not None else SYNTHETIC_ID
+    return (f"SELECT *, {key} AS _hk, {'FALSE' if oid is not None else 'TRUE'} AS _hsyn "
+            f"FROM ({data_rows_sql(header, _total_row(vocab))})")
+
+
 # Silver provenance columns: where a row came from. Two lines that differ only here are one line (§8).
 PROVENANCE = ("_file", "_sheet", "_row_no", "_sheet_year")
 
@@ -142,10 +154,11 @@ def lines_sql(line: SilverSource, total_row: str | None = None, group_concepts: 
         src = (f"SELECT * EXCLUDE (_nokey) FROM (SELECT * EXCLUDE (_src, _ord, {', '.join(PROVENANCE)}), "
                f"MIN(_src) AS _src, MIN(_ord) AS _ord, {prov} "
                f"FROM (SELECT *, {nokey} AS _nokey FROM ({src})) GROUP BY ALL)")
-        oid_expr = f"COALESCE({_key(q(oid))}, 'line-' || _src || '-' || _ord)"
+        oid_expr = f"COALESCE({_key(q(oid))}, {SYNTHETIC_ID})"
+        syn = f"{_key(q(oid))} IS NULL"
     else:
-        oid_expr = "'line-' || _src || '-' || _ord"
-    return f"SELECT *, {oid_expr} AS _oid FROM ({src})"
+        oid_expr, syn = SYNTHETIC_ID, "TRUE"
+    return f"SELECT *, {oid_expr} AS _oid, ({syn}) AS _syn FROM ({src})"
 
 
 def _lines(line: SilverSource, vocab: Vocabulary, spec: GoldSpec) -> str:
@@ -182,6 +195,8 @@ def _order_line_view(binding: GoldBinding, line: SilverSource, spec: GoldSpec, a
     def expr(column: GoldColumn, source: ColumnSource) -> str | None:
         if column.name == "order_id":
             return "_oid"
+        if column.name == "order_id_synthetic":
+            return "_syn"
         if source.kind == "from":
             c = concept(source.name)
             return cast_sql(c, column.type, line.mark(source.name), q(SHEET_YEAR)) if c else None
@@ -226,7 +241,7 @@ def _status_events(binding: GoldBinding, line: SilverSource | None, header: Silv
     events: list[str] = []
     evidence = set(binding.status_evidence)
     for src, sql, key in ((line, _lines(line, vocab, spec) if line else "", "_oid"),
-                          (header, data_rows_sql(header, _total_row(vocab)) if header else "", header_key)):
+                          (header, _header_rows(header, vocab) if header else "", header_key)):
         if src is None or key is None:
             continue
         for concept, kind in (("order_status", None), ("order_note", "note_text")):
@@ -251,15 +266,13 @@ def _status_events(binding: GoldBinding, line: SilverSource | None, header: Silv
 def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverSource | None, spec: GoldSpec,
                 avail: GoldAvailability, vocab: Vocabulary, lines_built: bool) -> str:
     cols = _Columns(spec, "gold_order", avail)
-    hk = _key(f"h.{q(header.col('order_id') or '')}") if header else None
     ctes: list[str] = []
     if header is not None:
-        raw_key = _key(q(header.col("order_id") or ""))
-        ctes.append(f"hdr AS (SELECT * FROM ({data_rows_sql(header, _total_row(vocab))}) WHERE {raw_key} IS NOT NULL "
-                    f"QUALIFY ROW_NUMBER() OVER (PARTITION BY {raw_key} ORDER BY _src, _ord) = 1)")
+        ctes.append(f"hdr AS (SELECT * FROM ({_header_rows(header, vocab)}) WHERE _hk IS NOT NULL "
+                    f"QUALIFY ROW_NUMBER() OVER (PARTITION BY _hk ORDER BY _src, _ord) = 1)")
     line_cols = {c.name: c for c in cols.columns.values()}
     if line is not None:
-        aggs = ["_oid AS k"]
+        aggs = ["_oid AS k", "BOOL_OR(_syn) AS syn"]
         for column in line_cols.values():
             for concept in column.sources:
                 c = line.col(concept)
@@ -270,13 +283,12 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
         ctes.append(f"ln AS (SELECT {', '.join(aggs)} FROM ({_lines(line, vocab, spec)}) GROUP BY _oid)")
     id_parts = []
     if header is not None:
-        id_parts.append(f"SELECT {_key(q(header.col('order_id') or ''))} AS k FROM hdr")
+        id_parts.append("SELECT _hk AS k, _hsyn AS syn FROM hdr")
     if line is not None:
-        id_parts.append("SELECT k FROM ln")
+        id_parts.append("SELECT k, syn FROM ln")
     ctes.append(f"ids AS ({' UNION '.join(id_parts)})")
 
-    events = _status_events(binding, line, header, _key(q(header.col("order_id") or "")) if header else None,
-                            vocab, spec)
+    events = _status_events(binding, line, header, "_hk" if header else None, vocab, spec)
     rank, unrank = _rank_cases(vocab)
     if events:
         ctes.append(f"ev AS ({' UNION ALL '.join(events)})")
@@ -297,6 +309,8 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
     def expr(column: GoldColumn, source: ColumnSource) -> str | None:
         if column.name == "order_id":
             return "ids.k"
+        if column.name == "order_id_synthetic":
+            return "ids.syn"
         if source.kind == "from":
             value = bound(source.name, column.type)
             if column.type is GoldType.TIMESTAMP and value is not None:
@@ -315,7 +329,7 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
 
     joins = []
     if header is not None:
-        joins.append(f"LEFT JOIN hdr h ON {hk} = ids.k")
+        joins.append("LEFT JOIN hdr h ON h._hk = ids.k")
     if line is not None:
         joins.append("LEFT JOIN ln ON ln.k = ids.k")
     if events:
