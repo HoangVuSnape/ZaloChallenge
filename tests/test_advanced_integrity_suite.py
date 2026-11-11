@@ -1,9 +1,9 @@
-﻿"""Test suite for the 6 Advanced Data Integrity and Edge Case Domains (DataMate / Zalo AI Challenge).
+"""Test suite for the 6 Advanced Data Integrity and Edge Case Domains (DataMate / Zalo AI Challenge).
 
 Covers:
 1. Date Format Disambiguation (DD/MM vs MM/DD column-level inference).
 2. Hierarchy of Truth and Financial Reconciliation (thanh_tien vs so_luong * don_gia).
-3. Table Role Classification and Sheet Deduplication (Fact vs Summary/Rollup views).
+3. (retired: table roles now come from concept binding, see tests/test_gold_binding.py).
 4. Negative Numbers, Accounting Parentheses, Trailing Minus, and Return/Refund Transactions.
 5. Entity Resolution and Product Synonym/Fuzzy Matching.
 6. Abstain Framework Decision Engine under Penalized Accuracy PA = (Correct - Wrong) / N.
@@ -16,9 +16,7 @@ import polars as pl
 from datamate.core.abstain import AbstainDecisionEngine, ActionType
 from datamate.core.types import CleanedTable, CleaningStats
 from datamate.ingestion.vn_normalizer import VNNormalizer
-from datamate.semantic.cube_config import ColumnMapping, SemanticRole, TableClassification
 from datamate.semantic.entity_resolver import EntityResolver
-from datamate.semantic.table_classifier import TableClassifier
 
 
 class TestAdvancedIntegritySuite(unittest.TestCase):
@@ -100,51 +98,6 @@ class TestAdvancedIntegritySuite(unittest.TestCase):
 
         self.assertEqual(reconciled_revenue[3], 89999.0)
         self.assertFalse(is_discounted[3])  # 1 VND diff classified as rounding, not discount
-
-    # =========================================================================
-    # 3. Table Role Classification & Sheet Deduplication
-    # =========================================================================
-    def test_03_table_role_classification_and_sheet_deduplication(self):
-        """Test distinction between transactional tables and summary rollup sheets."""
-        sample_df = pl.DataFrame({
-            "ma_don_hang": ["DH01", "DH02"],
-            "ngay_ban": ["2024-03-01", "2024-03-02"],
-            "ten_san_pham": ["Bia Heineken", "Nuoc suoi"],
-            "so_luong": [2.0, 5.0],
-            "don_gia": [20000.0, 5000.0],
-            "thanh_tien": [40000.0, 25000.0],
-        })
-
-        # 1. Transactional month sheet
-        month_table = CleanedTable(
-            table_name="excel_t04_2025",
-            original_file="sales_2025.xlsx",
-            sheet_name="T04_2025",
-            df=sample_df,
-            stats=CleaningStats(original_rows=2, cleaned_rows=2),
-        )
-        cls_month = TableClassifier.classify_table(month_table)
-        self.assertIn(cls_month.role, [SemanticRole.SALES_FLAT, SemanticRole.SALES_DETAIL])
-
-        # 2. Annual summary / rollup sheet
-        summary_df = pl.DataFrame({
-            "thang": ["Tháng 1", "Tháng 2", "Tháng 3"],
-            "tong_so_don": [120, 150, 180],
-            "tong_doanh_thu": [50000000.0, 65000000.0, 72000000.0],
-        })
-        summary_table = CleanedTable(
-            table_name="excel_tong_hop_doanh_thu_2025",
-            original_file="sales_2025.xlsx",
-            sheet_name="Tong_Hop",
-            df=summary_df,
-            stats=CleaningStats(original_rows=3, cleaned_rows=3),
-        )
-        cls_summary = TableClassifier.classify_table(summary_table)
-        self.assertEqual(cls_summary.role, SemanticRole.AGGREGATE_REPORT)
-
-        # 3. Ensure AGGREGATE_REPORT role is never confused with transactional fact roles
-        self.assertNotEqual(cls_summary.role, SemanticRole.SALES_FLAT)
-        self.assertNotEqual(cls_summary.role, SemanticRole.SALES_DETAIL)
 
     # =========================================================================
     # 4. Negative Numbers, Accounting Parentheses, Trailing Negatives & Returns

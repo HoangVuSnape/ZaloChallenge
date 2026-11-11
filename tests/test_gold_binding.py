@@ -18,11 +18,13 @@ from datamate.ingestion.vn_normalizer import VNNormalizer
 from datamate.semantic.binding import GoldBinding, bind_sme, load_silver
 from datamate.semantic.gold import GoldAvailability, load_gold
 from datamate.semantic.gold_builder import build_gold
-from datamate.semantic.metadata import load_vocabulary
+from datamate.semantic.gold_cubes import build_cube_sales
+from datamate.semantic.metadata import load_metrics, load_vocabulary
 
 ROOT = Path(__file__).resolve().parents[1]
 VOCAB = load_vocabulary()
 GOLD = load_gold(VOCAB)
+METRICS = load_metrics(VOCAB)
 
 
 def build(files: dict[str, str]) -> tuple[duckdb.DuckDBPyConnection, GoldBinding, GoldAvailability]:
@@ -239,7 +241,7 @@ class TestCodesStayText(unittest.TestCase):
 
 
 class TestLocalSmes(unittest.TestCase):
-    """Every local SME binds and builds without error (skipped without data)."""
+    """Every local SME binds and builds gold and cube_sales without error (skipped without data)."""
 
     def test_all_local_smes_build(self):
         folders = sorted({p.parent for p in ROOT.glob("data/*/*/data/*/README.md")})
@@ -256,6 +258,8 @@ class TestLocalSmes(unittest.TestCase):
                 avail = build_gold(con, binding, GOLD, VOCAB)
                 for table in avail.tables:
                     _ = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
+                if build_cube_sales(con, avail, METRICS):
+                    _ = con.execute("SELECT SUM(doanh_thu_chuan), COUNT(DISTINCT ma_don_hang) FROM cube_sales").fetchone()
                 built += "gold_order" in avail.tables
                 con.close()
             except Exception as exc:  # noqa: BLE001 - collect every failure

@@ -12,8 +12,7 @@ from pathlib import Path
 
 import duckdb
 
-from datamate.semantic.cube_builder import CubeBuilder
-from datamate.semantic.cube_config import ORDER_STATUS_PATTERNS
+from datamate.semantic.gold_builder import status_sql
 from datamate.semantic.metadata import (
     RESOURCE_DIR,
     Aggregation,
@@ -46,16 +45,13 @@ class TestShippedMetadata(unittest.TestCase):
         for path in RESOURCE_DIR.glob("*.yaml"):
             self.assertIsNone(re.search(r"\b(biz|dev)_\d{3}\b", path.read_text(encoding="utf-8")), path.name)
 
-    def test_order_status_matches_cube_config(self):
-        self.assertEqual([(s.state, s.pattern.pattern) for s in self.vocab.order_status], ORDER_STATUS_PATTERNS)
-
     def test_python_and_duckdb_status_mapping_agree(self):
         values = ["Đã hủy", "HUỶ", unicodedata.normalize("NFD", "Đã huỷ"), "Không giao được", "trả lại",
                   "Đã hoàn hàng", "Đang giao hàng", "Chờ giao", "xong", "đã lấy", None]
         con = duckdb.connect()
         _ = con.execute("CREATE TABLE s (i INTEGER, v VARCHAR)")
         _ = con.executemany("INSERT INTO s VALUES (?, ?)", [[i, v] for i, v in enumerate(values)])
-        sql_states = [r[0] for r in con.execute(f"SELECT {CubeBuilder.canonical_status_sql('v')} FROM s ORDER BY i").fetchall()]
+        sql_states = [r[0] for r in con.execute(f"SELECT {status_sql(self.vocab, 'v')} FROM s ORDER BY i").fetchall()]
         con.close()
         self.assertEqual([self.vocab.canonical_status(v) for v in values], sql_states)
 

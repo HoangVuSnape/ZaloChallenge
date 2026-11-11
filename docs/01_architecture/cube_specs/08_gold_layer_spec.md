@@ -149,7 +149,8 @@ Chỉ số cần bảng hoặc cột không có thì abstain thay vì đoán.
 
 1. ~~Binding và gold builder cho `gold_order`, `gold_order_line`~~ (xong, 336/344 câu mẫu train).
    - ~~Chuyển `cube_sales` thành view trên gold~~ (xong: `semantic/gold_cubes.py`, cùng 21 cột `metrics.yaml` khai báo; 340/340 câu mẫu train qua `cube_sales`).
-   - Còn lại: bỏ `TableClassifier` và các nhánh A/B/C.
+   - ~~Bỏ `TableClassifier` và các nhánh A/B/C~~ (xong: đã xoá `table_classifier.py`, `cube_builder.py`, `cube_catalog.py`, `cube_config.py`). `cube_sales` lấy luật doanh thu §1 từ predicate `counts_as_revenue` của `metrics.yaml`.
+   - Hệ quả: `cube_products` và `cube_customers` không còn được dựng, nên các chỉ số `so_san_pham`, `so_khach_hang` và chiều `nhom_hang` abstain cho đến khi có `gold_product` và `gold_customer` (mục 3).
 2. Đơn không có mã (sổ ghi theo phiếu, ví dụ sổ sửa xe): mỗi dòng có ngày là một đơn, tương tự sổ bán không mã.
 3. Các bảng còn lại theo thứ tự số câu: tồn kho → công nợ → nhập hàng → lô/hạn dùng → giá vốn/lãi → giao hàng, chi phí.
 4. Đưa `metrics.yaml` sang đọc gold thay cho `cube_*`; `requires` của chỉ số trỏ tới cột gold.

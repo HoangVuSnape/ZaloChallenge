@@ -3,7 +3,8 @@
 The cube keeps the columns ``metrics.yaml`` declares for ``cube_sales`` so existing metrics read it
 unchanged, but every value now comes from ``gold_order`` / ``gold_order_line``: the binding, the
 rulebook §8 handling (status, duplicates, totals) and the typing all happen in gold. The cube adds
-only the §1 revenue split (``is_valid_revenue``, ``doanh_thu_chuan``) and calendar helpers.
+only calendar helpers and the §1 revenue split (``is_valid_revenue``, ``doanh_thu_chuan``), read from
+the ``counts_as_revenue`` predicate of ``metrics.yaml`` so the rule is written in one place.
 
 Grain is one row per gold order line. An order with no line (header-only sources, or lines lost to
 binding) still appears once, carrying the order's goods amount, so order counts and cancel rates see it.
@@ -13,8 +14,10 @@ from __future__ import annotations
 
 import duckdb
 
-from datamate.semantic.cube_config import ORDER_STATUS_COMPLETED, ORDER_STATUS_EXCLUDED_FROM_REVENUE
 from datamate.semantic.gold import GoldAvailability
+from datamate.semantic.metadata import MetricCatalog
+
+REVENUE_PREDICATE = "counts_as_revenue"
 
 CUBE_SALES_COLUMNS = (
     "ma_don_hang", "ngay_dat", "thang", "nam", "ca_ban_hang", "ma_san_pham", "ten_san_pham", "don_vi",
@@ -24,9 +27,11 @@ CUBE_SALES_COLUMNS = (
 )
 
 
-def cube_sales_sql(has_lines: bool) -> str:
-    """SELECT producing ``CUBE_SALES_COLUMNS`` from ``gold_order`` (and ``gold_order_line`` if built)."""
-    excluded = ", ".join(f"'{s}'" for s in sorted(ORDER_STATUS_EXCLUDED_FROM_REVENUE))
+def cube_sales_sql(has_lines: bool, counts_as_revenue: str) -> str:
+    """SELECT producing ``CUBE_SALES_COLUMNS`` from ``gold_order`` (and ``gold_order_line`` if built).
+
+    ``counts_as_revenue`` is a SQL predicate over the cube's own columns (``trang_thai_don``...).
+    """
     if has_lines:
         source = "gold_order o LEFT JOIN gold_order_line l ON l.order_id = o.order_id"
         line = {
@@ -46,9 +51,8 @@ def cube_sales_sql(has_lines: bool) -> str:
             "thanh_tien": "CAST(o.order_goods_amount AS DOUBLE)",
             "gia_von": "NULL",
         }
-    status = f"COALESCE(o.status, '{ORDER_STATUS_COMPLETED}')"
     time = "CAST(o.order_datetime AS TIME)"
-    return f"""
+    base = f"""
         SELECT
             o.order_id AS ma_don_hang,
             STRFTIME(o.order_date, '%Y-%m-%d') AS ngay_dat,
@@ -71,17 +75,20 @@ def cube_sales_sql(has_lines: bool) -> str:
             o.customer_name AS ten_khach_hang,
             o.payment_method AS phuong_thuc_thanh_toan,
             o.status_raw AS trang_thai,
-            {status} AS trang_thai_chuan,
-            {status} AS trang_thai_don,
-            {status} NOT IN ({excluded}) AS is_valid_revenue,
-            CASE WHEN {status} IN ({excluded}) THEN 0.0 ELSE {line["thanh_tien"]} END AS doanh_thu_chuan
+            o.status AS trang_thai_chuan,
+            o.status AS trang_thai_don
         FROM {source}"""
+    return f"""
+        SELECT *,
+            COALESCE({counts_as_revenue}, FALSE) AS is_valid_revenue,
+            CASE WHEN COALESCE({counts_as_revenue}, FALSE) THEN thanh_tien ELSE 0.0 END AS doanh_thu_chuan
+        FROM ({base})"""
 
 
-def build_cube_sales(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) -> bool:
+def build_cube_sales(con: duckdb.DuckDBPyConnection, avail: GoldAvailability, metrics: MetricCatalog) -> bool:
     """Create the ``cube_sales`` view when ``gold_order`` exists; returns whether it was created."""
     if "gold_order" not in avail.tables:
         return False
-    sql = cube_sales_sql(has_lines="gold_order_line" in avail.tables)
+    sql = cube_sales_sql("gold_order_line" in avail.tables, metrics.predicates[REVENUE_PREDICATE].sql)
     _ = con.execute(f"CREATE OR REPLACE VIEW cube_sales AS {sql}")
     return True

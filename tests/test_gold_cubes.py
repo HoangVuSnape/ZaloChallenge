@@ -8,6 +8,8 @@ from datamate.semantic.gold import GoldAvailability
 from datamate.semantic.gold_cubes import CUBE_SALES_COLUMNS, build_cube_sales
 from datamate.semantic.metadata import load_metrics, load_vocabulary
 
+METRICS = load_metrics(load_vocabulary())
+
 ORDERS = """
 CREATE TABLE gold_order AS SELECT * FROM (VALUES
   ('HD1', DATE '2025-03-01', TIMESTAMP '2025-03-01 09:30:00', 'An',  'tien mat', 'Hoàn thành', 'hoan_thanh', 300),
@@ -34,7 +36,7 @@ def connect(with_lines: bool) -> duckdb.DuckDBPyConnection:
     if with_lines:
         _ = con.execute(LINES)
         tables.add("gold_order_line")
-    assert build_cube_sales(con, GoldAvailability({}, frozenset(tables)))
+    assert build_cube_sales(con, GoldAvailability({}, frozenset(tables)), METRICS)
     return con
 
 
@@ -46,7 +48,7 @@ def one(con: duckdb.DuckDBPyConnection, sql: str):
 
 class TestCubeSalesOnGold(unittest.TestCase):
     def test_columns_match_metrics_catalogue(self):
-        declared = load_metrics(load_vocabulary()).cubes["cube_sales"].columns
+        declared = METRICS.cubes["cube_sales"].columns
         self.assertEqual(set(CUBE_SALES_COLUMNS), set(declared))
         con = connect(with_lines=True)
         cols = [d[0] for d in con.execute("SELECT * FROM cube_sales LIMIT 0").description]
@@ -54,7 +56,7 @@ class TestCubeSalesOnGold(unittest.TestCase):
 
     def test_no_gold_order_no_cube(self):
         con = duckdb.connect()
-        self.assertFalse(build_cube_sales(con, GoldAvailability({}, frozenset())))
+        self.assertFalse(build_cube_sales(con, GoldAvailability({}, frozenset()), METRICS))
 
     def test_revenue_counts_and_rates_follow_order_status(self):
         con = connect(with_lines=True)
