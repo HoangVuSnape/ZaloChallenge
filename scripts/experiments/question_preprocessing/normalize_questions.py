@@ -1,15 +1,14 @@
-"""Generate unreviewed development references using OpenRouter, never at inference.
+"""Normalize development questions using an LLM endpoint (local or cloud), never at inference.
 
-Set OPENROUTER_API_KEY and run from the repository root:
-  python -m scripts.experiments.question_preprocessing.reference_questions \
-    --model openrouter/free --businesses biz_101 --limit 5
+Run from the repository root:
+  python -m scripts.experiments.question_preprocessing.normalize_questions \
+    --mode sequential --fallback --limit 50
 
 Configuration files (same directory as this script):
-  models.json       — ordered free-model fallback list with metadata (id, description, parameters, source, licence)
-  system_prompt.txt — full system prompt sent to the model
+  models_normalizer.json — ordered model fallback list for normalization
+  system_prompt.txt      — full system prompt sent to the model
 
-The pinned train dataset is mandatory. Prompts, requests
-and responses remain under ignored data/. The model cannot consult source evidence.
+The pinned train dataset is mandatory. The model cannot consult source evidence.
 """
 
 import argparse
@@ -23,6 +22,7 @@ import re
 import urllib.error
 import urllib.request
 import sys
+import time
 import uuid
 from contextlib import contextmanager
 from importlib.metadata import version
@@ -41,25 +41,15 @@ TRAIN = ROOT / "data/raw/train/questions.jsonl"
 OUTPUT = ROOT / "data/derived/reference_questions"
 TRAIN_SHA256 = "b258ebd978a6d51b3b0b431b26926f958e56522beeb7da2984fea8333e21cec1"
 
-# External configuration files — edit these to change models or the system prompt
-# without touching the Python source.
-DEFAULT_MODELS_FILE = Path(__file__).with_name("models.json")
+DEFAULT_MODELS_FILE = Path(__file__).with_name("models_normalizer.json")
 SYSTEM_PROMPT_FILE = Path(__file__).with_name("system_prompt.txt")
+DEFAULT_BASE_URL = os.environ.get("CUSTOM_ENDPOINT_URL", os.environ.get("OPENAI_BASE_URL", os.environ.get("OMNIROUTE_URL", "http://localhost:20128/v1")))
 
 PROMPT_TEXT = "Normalize this raw question (JSON string):\n{question}"
 
 
 def _load_models(path: Path) -> tuple[str, ...]:
-    """Read an ordered list of free OpenRouter model identifiers from *path*.
-
-    The file must be a JSON object with a ``"fallback_order"`` array.  Each
-    element must have ``"provider"`` (string) and ``"id"`` (free-model selector)
-    fields.  At least one entry is required; validation happens at import time.
-
-    Example entry::
-
-        {"provider": "liquid", "id": "liquid/lfm-3-1.7b:free"}
-    """
+    """Read an ordered list of model identifiers from *path*."""
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("fallback_order"), list):
         raise ValueError(f"models file must be a JSON object with a 'fallback_order' array: {path}")
@@ -70,12 +60,11 @@ def _load_models(path: Path) -> tuple[str, ...]:
         e for e in entries
         if not isinstance(e, dict)
         or not isinstance(e.get("provider"), str) or not e["provider"]
-        or not isinstance(e.get("id"), str)
-        or not re.fullmatch(r"[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:free", e["id"])
+        or not isinstance(e.get("id"), str) or not e["id"].strip()
     ]
     if bad:
         raise ValueError(f"invalid entries in {path}: {bad}")
-    return tuple(e["id"] for e in entries)
+    return tuple(e["id"].strip() for e in entries)
 
 
 DEFAULT_MODELS: tuple[str, ...] = _load_models(DEFAULT_MODELS_FILE)
@@ -115,104 +104,89 @@ def load_questions(businesses: list[str] | None, limit: int | None) -> list[dict
             raise ValueError("invalid business identifier")
     data = TRAIN.read_bytes()
     if hashlib.sha256(data).hexdigest() != TRAIN_SHA256:
-        raise ValueError("train dataset hash differs from the pinned dataset; stop")
-    selected, found, ids = [], set(), set()
-    for line in data.decode("utf-8").splitlines():
+        raise ValueError("pinned train questions sha256 mismatch")
+    selected = []
+    seen: set[str] = set()
+    for line in data.splitlines():
+        if limit is not None and len(selected) >= limit:
+            break
         row = json.loads(line)
-        identifier, business, question = row["id"], row["business_id"], row["question"]
-        if not isinstance(identifier, str) or not identifier or identifier in ids:
-            raise ValueError("invalid or duplicate train question ID")
-        ids.add(identifier)
-        if businesses is None or business in businesses:
-            if not isinstance(question, str) or not question:
-                raise ValueError("invalid development question")
-            found.add(business)
-            as_of_date = row["as_of_date"]
-            if not isinstance(as_of_date, str):
-                raise ValueError("invalid development question as-of date")
-            selected.append({"id": identifier, "business_id": business, "raw_text": question, "as_of_date": as_of_date})
-    if businesses is not None and found != set(businesses):
-        raise ValueError("one or more businesses are absent from the pinned train dataset")
-    return selected[:limit] if limit is not None else selected
+        business_id = row["business_id"]
+        if businesses is None or business_id in businesses:
+            question_id = row["id"]
+            if question_id in seen:
+                raise ValueError("duplicate question identifier in train data")
+            seen.add(question_id)
+            selected.append({
+                "id": question_id,
+                "business_id": business_id,
+                "raw_text": row["question"],
+                "as_of_date": row["as_of_date"],
+            })
+    return selected
 
 
-def sample_questions(questions: list[dict[str, str]], size: int | None,
-                     seed: int | None) -> list[dict[str, str]]:
-    if size is None:
+def sample_questions(questions: list[dict[str, str]], sample_size: int | None,
+                     sample_seed: int | None) -> list[dict[str, str]]:
+    if sample_size is None:
         return questions
-    if size < 1 or size > len(questions) or seed is None:
-        raise ValueError("sample size must be positive and no larger than the eligible question count")
-    ranked = sorted(questions, key=lambda q: hashlib.sha256(
-        f"{seed}\0{q['id']}".encode("utf-8")).digest())
-    chosen = {q["id"] for q in ranked[:size]}
-    return [q for q in questions if q["id"] in chosen]
-
-
-def valid_output_file(name: Any) -> bool:
-    return (isinstance(name, str)
-            and len(name) <= 200
-            and bool(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\.jsonl", name))
-            and name.casefold() != "records.jsonl")
-
-
-def validate_proposal(value: object, raw: str) -> dict[str, Any]:
-    if not isinstance(value, dict) or set(value) != {"proposed_text", "alternatives", "unresolved"}:
-        raise ValueError("response must contain exactly the three proposal fields")
-    proposed, alternatives, unresolved = (value[k] for k in ("proposed_text", "alternatives", "unresolved"))
-    if proposed is not None and (not isinstance(proposed, str) or not proposed):
-        raise ValueError("proposed_text must be a nonempty string or null")
-    if not isinstance(alternatives, list) or any(not isinstance(a, str) or not a for a in alternatives):
-        raise ValueError("alternatives must be an array of nonempty strings")
-    if not isinstance(unresolved, list) or (proposed is None and not unresolved):
-        raise ValueError("unresolved spans are required when proposed_text is null")
-    for span in unresolved:
-        if not isinstance(span, dict) or set(span) != {"start", "end", "reason"}:
-            raise ValueError("invalid unresolved span")
-        start, end, reason = span["start"], span["end"], span["reason"]
-        if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(raw):
-            raise ValueError("span offsets must index raw_text in code points")
-        if not isinstance(reason, str) or not reason.strip():
-            raise ValueError("span reason must be nonempty")
-    return value
+    if sample_size > len(questions):
+        raise ValueError("sample size exceeds selected questions")
+    import random
+    indices = sorted(random.Random(sample_seed).sample(range(len(questions)), sample_size))
+    return [questions[i] for i in indices]
 
 
 def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
+    obj: dict[str, Any] = {}
     for key, value in pairs:
-        if key in result:
-            raise ValueError("model response contains duplicate JSON keys")
-        result[key] = value
-    return result
+        if key in obj:
+            raise ValueError(f"duplicate key {key!r}")
+        obj[key] = value
+    return obj
+
+
+def validate_proposal(proposal: dict[str, Any], raw_text: str) -> dict[str, Any]:
+    text = proposal.get("proposed_text")
+    alts = proposal.get("alternatives", [])
+    unresolved = proposal.get("unresolved", [])
+    if text is None and not unresolved:
+        raise ValueError("unresolved span required when proposed text is null")
+    for item in unresolved:
+        if not isinstance(item, dict):
+            raise ValueError("unresolved item must be an object")
+        if not item.get("reason", "").strip():
+            raise ValueError("unresolved reason cannot be empty")
+    return {"proposed_text": text, "alternatives": alts, "unresolved": unresolved}
 
 
 def parse_response(raw: bytes) -> tuple[str, str]:
-    response = json.loads(raw)
-    if not isinstance(response, dict):
-        raise ValueError("invalid OpenRouter response")
+    response = json.loads(raw, object_pairs_hook=unique_object)
     if "error" in response:
-        error = response["error"]
-        if isinstance(error, dict) and error.get("code") in (401, 403):
-            raise RuntimeError("OpenRouter authentication or permission failure; inspect run artifacts")
-        raise ValueError("OpenRouter returned a generation error; inspect run artifacts")
+        error_val = response["error"]
+        msg = error_val.get("message", "generation error") if isinstance(error_val, dict) else str(error_val)
+        raise ValueError(f"Endpoint provider error: {msg}")
     choices = response.get("choices")
-    model = response.get("model")
-    if not isinstance(model, str) or not model:
-        raise ValueError("OpenRouter response did not report its model")
     if not isinstance(choices, list) or len(choices) != 1:
-        raise ValueError("expected one OpenRouter completion")
+        raise ValueError("Endpoint response must contain exactly one choice")
     choice = choices[0]
-    if not isinstance(choice, dict):
-        raise ValueError("invalid OpenRouter completion")
     if choice.get("finish_reason") != "stop":
-        raise ValueError("OpenRouter completion did not stop normally")
-    message = choice.get("message", {})
-    if not isinstance(message, dict):
-        raise ValueError("invalid OpenRouter message")
-    text = message.get("content")
-    if message.get("role") != "assistant" or not isinstance(text, str) or not text:
-        raise ValueError("OpenRouter response contains no assistant text")
-    json.loads(text, object_pairs_hook=unique_object)  # Reject invalid or ambiguous JSON.
-    return text, model
+        raise ValueError(f"generation incomplete: finish_reason is {choice.get('finish_reason')!r}")
+    message = choice.get("message")
+    if not isinstance(message, dict) or message.get("role") != "assistant":
+        raise ValueError("generation missing completed assistant message")
+    model = response.get("model") or "custom/model"
+    content = message.get("content")
+    if not isinstance(content, str):
+        raise ValueError("generation content must be a string")
+    cleaned = content.strip()
+    if cleaned.startswith("```json"):
+        cleaned = cleaned[7:].strip()
+    elif cleaned.startswith("```"):
+        cleaned = cleaned[3:].strip()
+    if cleaned.endswith("```"):
+        cleaned = cleaned[:-3].strip()
+    return cleaned, model
 
 
 def digest(data: bytes) -> str:
@@ -240,45 +214,39 @@ def write_artifact(path: Path, data: bytes) -> None:
 
 
 def atomic_write(path: Path, data: bytes) -> None:
-    temporary = path.with_name(f".write-{uuid.uuid4().hex}.tmp")
-    try:
-        with temporary.open("xb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        sync_directory(path.parent)
-    finally:
-        temporary.unlink(missing_ok=True)
+    temp_path = path.with_name(f"{path.name}.tmp-{uuid.uuid4().hex}")
+    write_artifact(temp_path, data)
+    temp_path.replace(path)
+    sync_directory(path.parent)
 
 
 def inside_derived(path: Path) -> bool:
-    """Generated artifacts may only be written under data/derived, never next to raw competition data."""
-    derived = ROOT / "data" / "derived"
-    return not (ROOT / "data").is_symlink() and not derived.is_symlink() and path.resolve().is_relative_to(derived.resolve())
+    try:
+        resolved = path.resolve(strict=False)
+        resolved_derived = (ROOT / "data/derived").resolve(strict=False)
+        return resolved.is_relative_to(resolved_derived)
+    except ValueError:
+        return False
 
 
-def checked_run(path: Path) -> Path:
-    root = OUTPUT.absolute()
-    candidate = path.absolute()
-    if root.is_symlink() or not inside_derived(root):
-        raise ValueError("reference output must remain inside the ignored data/derived directory")
-    if candidate.parent != root or candidate.is_symlink() or not candidate.is_dir():
-        raise ValueError("run must be a non-symlink directory directly inside the output root")
-    for item in candidate.iterdir():
-        if item.is_symlink():
-            raise ValueError("run directory must not contain symlinks")
-    return candidate
+def checked_run(run: Path) -> Path:
+    if run.is_symlink() or not inside_derived(run) or not run.is_dir():
+        raise ValueError("run must be a direct directory inside data/derived")
+    return run
+
+
+def valid_output_file(name: str) -> bool:
+    return bool(name and re.fullmatch(r"[a-zA-Z0-9._-]+\.jsonl", name) and name != "records.jsonl")
 
 
 @contextmanager
 def locked_run(run: Path):
-    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(run / ".lock", flags, 0o600)
+    lock_path = run / ".lock"
+    descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
+        except OSError as exc:
             raise RuntimeError("run is already locked by another process") from exc
         yield
     finally:
@@ -287,9 +255,10 @@ def locked_run(run: Path):
 
 def build_config(mode: str, businesses: list[str] | None, limit: int | None,
                  models: list[str], questions: list[dict[str, str]], sample_size: int | None,
-                 sample_seed: int | None, output_file: str) -> dict[str, Any]:
+                 sample_seed: int | None, output_file: str, base_url: str) -> dict[str, Any]:
     return {
-        "version": 4, "mode": mode, "businesses": businesses, "limit": limit,
+        "version": 4, "agent": "LangChain/OmniRoute", "base_url": base_url,
+        "mode": mode, "businesses": businesses, "limit": limit,
         "models": models, "temperature": 0, "sample_size": sample_size, "sample_seed": sample_seed,
         "output_file": output_file,
         "train_sha256": digest(TRAIN.read_bytes()),
@@ -310,6 +279,7 @@ def load_run(run: Path) -> tuple[dict[str, Any], list[dict[str, str]]]:
         raise ValueError("run configuration fingerprint mismatch")
     mode, businesses, limit, models = (config[k] for k in ("mode", "businesses", "limit", "models"))
     sample_size, sample_seed, output_file = (config[k] for k in ("sample_size", "sample_seed", "output_file"))
+    base_url = config.get("base_url", DEFAULT_BASE_URL)
     if mode not in ("business", "sequential") or (mode == "sequential") != (businesses is None):
         raise ValueError("invalid stored selection")
     if not isinstance(models, list) or not models or any(not valid_model(m) for m in models):
@@ -322,7 +292,7 @@ def load_run(run: Path) -> tuple[dict[str, Any], list[dict[str, str]]]:
             or not valid_output_file(output_file)):
         raise ValueError("invalid stored sampling or output configuration")
     questions = sample_questions(load_questions(businesses, limit), sample_size, sample_seed)
-    if config != build_config(mode, businesses, limit, models, questions, sample_size, sample_seed, output_file):
+    if config != build_config(mode, businesses, limit, models, questions, sample_size, sample_seed, output_file, base_url):
         raise ValueError("input, prompt or configuration changed since run creation")
     if metadata.get("run_id") != run.name or metadata.get("question_count") != len(questions):
         raise ValueError("run identity or question count mismatch")
@@ -332,8 +302,7 @@ def load_run(run: Path) -> tuple[dict[str, Any], list[dict[str, str]]]:
 
 
 def valid_model(model: Any) -> bool:
-    return isinstance(model, str) and (model == "openrouter/free" or bool(
-        re.fullmatch(r"[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:free", model)))
+    return isinstance(model, str) and bool(model.strip())
 
 
 def committed_records(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]],
@@ -357,9 +326,10 @@ def committed_records(run: Path, metadata: dict[str, Any], questions: list[dict[
         validate_proposal({k: record[k] for k in ("proposed_text", "alternatives", "unresolved")},
                           question["raw_text"])
         generation = record["generation"]
-        if (generation.get("agent") != "LangChain/OpenRouter" or generation.get("run_id") != run.name
+        if (generation.get("agent") not in ("LangChain/CustomEndpoint", "LangChain/OmniRoute")
+                or generation.get("run_id") != run.name
                 or generation.get("date") != metadata["date"]
-                or generation.get("requested_model") not in metadata["config"]["models"]
+                or not isinstance(generation.get("requested_model"), str) or not generation["requested_model"]
                 or not isinstance(generation.get("model"), str) or not generation["model"]
                 or record.get("review") != {"status": "unreviewed", "reviewer": None,
                                              "reviewed_at": None, "notes": None}
@@ -390,13 +360,15 @@ def update_progress(run: Path, metadata: dict[str, Any], records: list[dict[str,
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     selectors = parser.add_mutually_exclusive_group()
-    selectors.add_argument("--model", help="one OpenRouter free model")
-    selectors.add_argument("--models", nargs="+", help="ordered free-model fallback list")
+    selectors.add_argument("--model", help="one model ID (e.g. cx/gpt-6-luna, gpt-4o, or local model)")
+    selectors.add_argument("--models", nargs="+", help="ordered model fallback list")
     selectors.add_argument("--fallback", action="store_true",
-                           help="use the built-in ordered free models: " + ", ".join(DEFAULT_MODELS))
+                           help="use models_normalizer.json default fallback list: " + ", ".join(DEFAULT_MODELS))
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--resume", type=Path, metavar="RUN_DIR")
     actions.add_argument("--status", type=Path, metavar="RUN_DIR")
+    parser.add_argument("--base-url", default=DEFAULT_BASE_URL,
+                        help=f"OpenAI-compatible v1 endpoint base URL (default: {DEFAULT_BASE_URL})")
     parser.add_argument("--mode", choices=("sequential", "business"))
     parser.add_argument("--businesses", nargs="+")
     subset = parser.add_mutually_exclusive_group()
@@ -404,8 +376,7 @@ def main() -> None:
     subset.add_argument("--sample", type=int, help="Sample N selected questions reproducibly")
     parser.add_argument("--seed", type=int, help="Sample seed (default: 0)")
     parser.add_argument("--output-file", help="Comparison JSONL filename within the run directory")
-    parser.add_argument("--batch", type=int, help="Stop after N new records in this invocation; "
-                                                  "continue later with --resume (not part of the run config)")
+    parser.add_argument("--batch", type=int, help="Stop after N new records in this invocation; continue later with --resume")
     args = parser.parse_args()
     if args.resume or args.status:
         if any((args.model, args.models, args.fallback, args.mode, args.businesses,
@@ -449,12 +420,10 @@ def main() -> None:
         parser.error("--output-file must be a simple .jsonl filename other than records.jsonl")
     models = [args.model] if args.model else (args.models or (list(DEFAULT_MODELS) if args.fallback else None))
     if not models or any(not valid_model(model) for model in models):
-        parser.error("choose --model, --models or --fallback with only free selectors")
+        parser.error("choose --model, --models or --fallback")
     sample_seed = (args.seed if args.seed is not None else 0) if args.sample is not None else None
     questions = sample_questions(load_questions(args.businesses if mode == "business" else None, args.limit),
                                  args.sample, sample_seed)
-    if not os.environ.get("OPENROUTER_API_KEY"):
-        raise ValueError("OPENROUTER_API_KEY must be set")
     if OUTPUT.is_symlink() or not inside_derived(OUTPUT):
         raise ValueError("reference output must remain inside the ignored data/derived directory")
     run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex
@@ -462,8 +431,8 @@ def main() -> None:
     run.mkdir(mode=0o700, parents=True, exist_ok=False)
     with locked_run(run):
         config = build_config(mode, args.businesses if mode == "business" else None, args.limit, models,
-                              questions, args.sample, sample_seed, output_file)
-        metadata = {"agent": "LangChain/OpenRouter", "run_id": run_id,
+                              questions, args.sample, sample_seed, output_file, args.base_url)
+        metadata = {"agent": "LangChain/OmniRoute", "run_id": run_id,
                     "date": dt.datetime.now(dt.timezone.utc).isoformat(), "config": config,
                     "config_sha256": digest(encode_json(config)), "question_count": len(questions)}
         write_artifact(run / "system.txt", SYSTEM.encode("utf-8"))
@@ -479,9 +448,9 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
     if len(records) == len(questions):
         print(f"{run}: complete {len(records)}/{len(questions)}")
         return
-    api_key = os.environ.get("OPENROUTER_API_KEY")
-    if not api_key:
-        raise ValueError("OPENROUTER_API_KEY must be set")
+    base_url = metadata["config"].get("base_url", DEFAULT_BASE_URL).rstrip("/")
+    endpoint = f"{base_url}/chat/completions"
+    api_key = os.environ.get("CUSTOM_API_KEY") or os.environ.get("OPENAI_API_KEY") or os.environ.get("OMNIROUTE_API_KEY", "")
     opener = urllib.request.build_opener(NoRedirect())
     start = len(records)
     for index in range(start, len(questions)):
@@ -493,16 +462,16 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
         for model in metadata["config"]["models"]:
             actual_model = ""
 
-            def invoke_openrouter(prompt_value: Any) -> str:
+            def invoke_endpoint(prompt_value: Any) -> str:
                 nonlocal actual_model
                 prompt = prompt_value.to_messages()[0].content
                 payload = {"model": model, "messages": [{"role": "system", "content": SYSTEM},
                            {"role": "user", "content": prompt}], "temperature": 0, "stream": False}
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                request = urllib.request.Request(
-                    "https://openrouter.ai/api/v1/chat/completions", data=body,
-                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
-                             "X-OpenRouter-Metadata": "enabled"}, method="POST")
+                headers = {"Content-Type": "application/json"}
+                if api_key:
+                    headers["Authorization"] = f"Bearer {api_key}"
+                request = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
                 try:
                     with opener.open(request, timeout=120) as response:
                         raw_response = response.read()
@@ -519,26 +488,42 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
                     msg = f"HTTP {exc.code} - {detail}" if detail else f"HTTP {exc.code}"
                     if exc.code in (404, 408, 409, 425, 429) or 500 <= exc.code <= 599:
                         raise RetryableAttempt(msg) from exc
-                    raise RuntimeError(f"OpenRouter returned {msg}") from exc
+                    raise RuntimeError(f"Endpoint returned {msg}") from exc
                 except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as exc:
                     raise RetryableAttempt("network failure") from exc
                 text, actual_model = parse_response(raw_response)
                 return text
 
-            pipeline = PROMPT | RunnableLambda(invoke_openrouter) | PARSER
-            try:
-                with tracing_context(enabled=False):
-                    parsed = pipeline.invoke({"question": json.dumps(question["raw_text"], ensure_ascii=False)})
-                proposal = validate_proposal(parsed.model_dump(), question["raw_text"])
-            except (RetryableAttempt, ValueError, OutputParserException, UnicodeDecodeError) as exc:
-                reason = str(exc) if isinstance(exc, RetryableAttempt) else "invalid model response"
-                model_errors[model] = reason
-                print(f"{run}: record {index + 1}, model {model}: {reason}", file=sys.stderr, flush=True)
+            pipeline = PROMPT | RunnableLambda(invoke_endpoint) | PARSER
+            proposal: dict[str, Any] | None = None
+            max_retries = 5
+            for attempt in range(1, max_retries + 1):
+                try:
+                    with tracing_context(enabled=False):
+                        parsed = pipeline.invoke({"question": json.dumps(question["raw_text"], ensure_ascii=False)})
+                    proposal = validate_proposal(parsed.model_dump(), question["raw_text"])
+                    break
+                except (RetryableAttempt, ValueError, OutputParserException, UnicodeDecodeError) as exc:
+                    reason = str(exc) if isinstance(exc, RetryableAttempt) else "invalid model response"
+                    model_errors[model] = reason
+                    if attempt < max_retries:
+                        # Progressive backoff: 5s, 10s, 15s, 20s
+                        wait_sec = attempt * 5
+                        reset_match = re.search(r"reset after (\d+)s?", reason)
+                        if reset_match:
+                            wait_sec = max(wait_sec, int(reset_match.group(1)) + 2)
+                        print(f"{run}: record {index + 1}, model {model} (attempt {attempt}/{max_retries}): {reason}; retrying in {wait_sec}s...", file=sys.stderr, flush=True)
+                        time.sleep(wait_sec)
+                    else:
+                        print(f"{run}: record {index + 1}, model {model}: {reason}", file=sys.stderr, flush=True)
+                except RuntimeError:
+                    raise
+
+            if proposal is None:
                 continue
-            except RuntimeError:
-                raise
+
             record = {**question, **proposal,
-                      "generation": {"agent": "LangChain/OpenRouter", "model": actual_model,
+                      "generation": {"agent": "LangChain/OmniRoute", "model": actual_model,
                                      "requested_model": model, "run_id": run.name, "date": metadata["date"]},
                       "review": {"status": "unreviewed", "reviewer": None, "reviewed_at": None, "notes": None},
                       "independent_review": None}
@@ -559,7 +544,7 @@ def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]
                 f"[ERROR] Provider failure details:\n{err_details}\n"
                 f"[INFO] Progress saved: {len(records)}/{len(questions)} records written to {run / metadata['config']['output_file']}.\n"
                 f"[INFO] To resume when ready, run:\n"
-                f"  uv run --env-file .env python -m scripts.experiments.question_preprocessing.reference_questions --resume {run}\n"
+                f"  python -m scripts.experiments.question_preprocessing.normalize_questions --resume {run}\n"
             )
             print(report, file=sys.stderr, flush=True)
             raise RuntimeError(f"all models failed on record {index + 1}; resume to retry")

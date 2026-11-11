@@ -20,6 +20,7 @@ wheels/
 .DS_Store
 /.obsidian
 /.playwright-mcp
+/.claude
 /test_code
 
 # Local secrets

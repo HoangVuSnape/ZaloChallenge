@@ -1,7 +1,0 @@
-{
-  "fallback_order": [
-    {"provider": "liquid", "id": "liquid/lfm-3-1.7b:free"},
-    {"provider": "liquid", "id": "liquid/lfm-2.5-2.6b:free"},
-    {"provider": "nvidia", "id": "nvidia/nemotron-3.5-super-vl:free"}
-  ]
-}

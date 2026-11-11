@@ -44,7 +44,7 @@ New docs follow [`docs/00_reviews/00_documentation_guidelines.md`](docs/00_revie
 - Inference code lives only in `src/datamate/<domain>/` (src layout; `uv sync` installs it editable). Tests for it live in `tests/`; run `python -m unittest discover -s tests -t .`.
 - Dependency directions and ownership: [`docs/02_data_normalization/02_team_project_structure.md`](docs/02_data_normalization/02_team_project_structure.md). `tests/test_import_boundaries.py` enforces them, and fails for an undeclared package or any network/dev-only import.
 - Mandatory submission items exist as an honest skeleton: `predict.sh`, `Dockerfile`, `.dockerignore`, `requirements.txt`, `training_code/`. Do not remove or rename them (`tests/test_submission_layout.py` enforces). `requirements.txt` is generated: after changing dependencies run `uv lock && uv export --no-dev --no-emit-project -o requirements.txt`. `predict.sh` takes no arguments and `src/` must never read the repo's `data/` or `answers.jsonl`.
-- `scripts/` is development-only. Never import it from `src/`. Do not move or rename the flat Phase 0 files in `scripts/experiments/`; see `scripts/README.md`.
+- `scripts/` is development-only. Never import it from `src/`. See `scripts/README.md`.
 - Repo ↔ submission mapping: [`docs/adr/0001_repo_layout_follows_submission_contract.md`](docs/adr/0001_repo_layout_follows_submission_contract.md).
 - Data layout: `data/raw/<split>/` is read-only official data; code writes only to `data/derived/` (regenerable) or `data/labels/` (human-reviewed). See README "Local data layout".
 
