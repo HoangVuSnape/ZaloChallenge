@@ -1,0 +1,19 @@
+# Training & Reproducibility dependencies (Linux / Cloud GPU)
+torch>=2.4.0
+transformers>=4.51.0
+datasets>=2.19.0
+accelerate>=0.34.0
+peft>=0.12.0
+trl>=0.11.0
+bitsandbytes>=0.44.0
+unsloth
+pandas==2.2.3
+duckdb>=1.1.0
+pyarrow>=17.0.0
+openpyxl==3.1.5
+Unidecode>=1.3.8
+python-dotenv>=1.0.0
+requests>=2.31.0
+tqdm>=4.66.0
+tenacity>=8.3.0
+tomli>=2.0.1

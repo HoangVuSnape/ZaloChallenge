@@ -28,8 +28,9 @@ class LakehouseStore:
     Sử dụng Apache Parquet làm định dạng lưu trữ và DuckDB in-memory engine để truy vấn.
     """
 
-    def __init__(self, lakehouse_dir: str = "data/lakehouse", db_file: Optional[str] = None):
-        self.lakehouse_dir = Path(lakehouse_dir)
+    def __init__(self, lakehouse_dir: Optional[str] = None, db_file: Optional[str] = None):
+        resolved_dir = lakehouse_dir or os.getenv("DATAMATE_CACHE_DIR") or "data/lakehouse"
+        self.lakehouse_dir = Path(resolved_dir)
         self.lakehouse_dir.mkdir(parents=True, exist_ok=True)
         # Sử dụng :memory: để tránh xung đột file lock giữa các tiến trình trên Windows
         self.con = duckdb.connect(":memory:")
@@ -714,6 +715,48 @@ class LakehouseStore:
             self.create_canonical_views(business_id)
 
         return dfs
+
+    def get_shop_bundle(
+        self,
+        business_id: str,
+        data_root: str,
+        include_canonical_views: bool = True,
+    ) -> Tuple[Dict[str, pd.DataFrame], str, Dict[str, str]]:
+        """Load or build clean Parquet tables + Canonical Views + README for a shop.
+
+        Reads raw files from `data_root` (:ro safe) and writes cache strictly to
+        `self.lakehouse_dir` (e.g. /tmp/datamate_lakehouse when DATAMATE_CACHE_DIR is set).
+        """
+        from src.data_prep.data_loader import BusinessDataLoader
+
+        loader = BusinessDataLoader(data_root)
+        biz_path = Path(data_root) / business_id
+        if not biz_path.exists():
+            raise FileNotFoundError(f"Shop directory not found: {biz_path}")
+        readme = loader._load_readme(biz_path)
+
+        shop_dir = self.lakehouse_dir / business_id
+        if shop_dir.exists() and list(shop_dir.glob("*.parquet")):
+            dfs = self.load_shop(business_id, register_views=True)
+        else:
+            raw_dfs, readme = loader.load_all(business_id, force_raw=True)
+            dfs = self.build_shop(business_id, raw_dfs, overwrite=True)
+
+        table_roles = {
+            name: DataCleaner.classify_table_role(name, df)
+            for name, df in dfs.items()
+            if name not in ("v_sales", "v_order_items", "v_products")
+        }
+
+        if include_canonical_views:
+            for view_name in ("v_sales", "v_order_items", "v_products"):
+                try:
+                    v_df = self.con.execute(f'SELECT * FROM "{business_id}__{view_name}"').df()
+                    dfs[view_name] = v_df
+                except Exception:
+                    pass
+
+        return dfs, readme, table_roles
 
     def query(self, sql: str) -> pd.DataFrame:
         """Thực thi câu truy vấn SQL DuckDB trên toàn bộ Lakehouse."""

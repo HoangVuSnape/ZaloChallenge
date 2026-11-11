@@ -1,0 +1,31 @@
+# Model registry & selection switch for Team_TVD (ADR-0002 compliant).
+# Total active inference params MUST stay <= 15.0B and released before 2026-10-26.
+
+[select]
+coder = "datamate-qwen3-8b"
+
+[[model]]
+name = "datamate-qwen3-8b"
+role = "coder"
+status = "candidate"
+source = "https://huggingface.co/Qwen/Qwen3-8B"
+revision = "main"
+release_date = "2025-04-29"
+licence = "Apache-2.0"
+params_b = 8.19
+path = "models/datamate-qwen3-8b"
+sha256 = "PENDING_EXPORT"
+notes = "Default merged checkpoint (Qwen3-8B + DataMate QLoRA). Supports native <think>...</think> logs and fits fast within 6h on 2x RTX 5090."
+
+[[model]]
+name = "datamate-qwen3-14b"
+role = "coder"
+status = "candidate"
+source = "https://huggingface.co/Qwen/Qwen3-14B"
+revision = "main"
+release_date = "2025-04-29"
+licence = "Apache-2.0"
+params_b = 14.8
+path = "models/datamate-qwen3-14b"
+sha256 = "PENDING_EXPORT"
+notes = "Higher-capacity alternative (14.8B <= 15B limit). Switch [select].coder to this entry if switching from 8B."

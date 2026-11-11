@@ -37,3 +37,9 @@ htmlcov/
 /public_test/
 /models/*
 !/models/.gitkeep
+!/models/manifest.toml
+/training_code/checkpoints/*
+!/training_code/checkpoints/.gitkeep
+*.safetensors
+*.gguf
+*.bin

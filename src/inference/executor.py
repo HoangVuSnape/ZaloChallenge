@@ -14,6 +14,8 @@ Luồng:
   3. Chạy subprocess với timeout
   4. Parse JSON output
 """
+from __future__ import annotations
+
 import json
 import os
 import subprocess
@@ -21,43 +23,50 @@ import sys
 import tempfile
 import textwrap
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional, Tuple
 
 import pandas as pd
 
 
 TIMEOUT_SECONDS = 60  # Timeout mỗi lần chạy
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 class PythonSandbox:
     """
     Chạy Python code với dữ liệu DataMate trong subprocess an toàn.
 
+    Inject sẵn trong subprocess:
+      - `dfs`: dict[str, pd.DataFrame] (bảng sạch + canonical views nếu truyền vào)
+      - `con`: duckdb.Connection đã đăng ký toàn bộ bảng qua `read_parquet` / `read_csv`
+      - `cal`: LunarCalendar(calendar_path) nếu có calendar.csv, else None
+      - `as_of_date`, `AS_OF`: ngày tham chiếu câu hỏi
+      - `output(type_, answer)`: in JSON chuẩn dòng cuối
+
     Usage:
         sandbox = PythonSandbox()
         result, error = sandbox.execute(code, dfs, "2026-05-24")
-        # result: {"type": "number", "answer": 1234567} hoặc None
-        # error:  None hoặc string mô tả lỗi
     """
 
     def __init__(self, timeout: int = TIMEOUT_SECONDS):
         self.timeout = timeout
-        self._cache = {}  # id(dfs) -> (tmpdir_obj, df_paths)
+        self._cache = {}  # id(dfs) -> (tmpdir_obj, df_paths, dfs_ref)
 
-    def _get_df_paths(self, dfs: dict[str, pd.DataFrame]) -> tuple[Path, dict[str, str]]:
+    def _get_df_paths(self, dfs: Dict[str, pd.DataFrame]) -> Tuple[Path, Dict[str, str]]:
         dfs_id = id(dfs)
         if dfs_id in self._cache:
-            tmpdir_obj, df_paths = self._cache[dfs_id]
-            return Path(tmpdir_obj.name), df_paths
+            tmpdir_obj, df_paths, cached_ref = self._cache[dfs_id]
+            if cached_ref is dfs and set(df_paths.keys()) == set(dfs.keys()):
+                return Path(tmpdir_obj.name), df_paths
 
         tmpdir_obj = tempfile.TemporaryDirectory()
         tmpdir = Path(tmpdir_obj.name)
         df_paths = self._save_dfs(dfs, tmpdir)
-        self._cache[dfs_id] = (tmpdir_obj, df_paths)
+        self._cache[dfs_id] = (tmpdir_obj, df_paths, dfs)
         return tmpdir, df_paths
 
     def clear_cache(self):
-        for tmpdir_obj, _ in self._cache.values():
+        for tmpdir_obj, _, _ in self._cache.values():
             try:
                 tmpdir_obj.cleanup()
             except Exception:
@@ -71,9 +80,10 @@ class PythonSandbox:
     def execute(
         self,
         code: str,
-        dfs: dict[str, pd.DataFrame],
+        dfs: Dict[str, pd.DataFrame],
         as_of_date: str,
-    ) -> tuple[Optional[dict], Optional[str]]:
+        calendar_path: Optional[str] = None,
+    ) -> Tuple[Optional[dict], Optional[str]]:
         """
         Chạy code và trả về (result_dict, error_string).
         Nếu thành công: result_dict != None, error == None.
@@ -81,23 +91,30 @@ class PythonSandbox:
         """
         tmpdir, df_paths = self._get_df_paths(dfs)
 
-        # 2. Tạo preamble để load lại data trong subprocess
-        preamble = self._build_preamble(df_paths, as_of_date)
+        # 2. Tạo preamble để load lại data, DuckDB `con` và LunarCalendar `cal`
+        preamble = self._build_preamble(df_paths, as_of_date, calendar_path=calendar_path)
 
         # 3. Viết script hoàn chỉnh
-        script_path = tmpdir / f"run_{os.getpid()}_{id(code)}.py"
+        script_path = tmpdir / f"run_{os.getpid()}_{abs(hash(code)) % 100000}.py"
         full_code = preamble + "\n# ===== LLM-generated code =====\n" + code
         script_path.write_text(full_code, encoding="utf-8")
 
         try:
             # 4. Chạy subprocess
+            env = os.environ.copy()
+            env["PYTHONIOENCODING"] = "utf-8"
+            existing_pp = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = f"{PROJECT_ROOT}{os.pathsep}{existing_pp}" if existing_pp else str(PROJECT_ROOT)
             try:
                 proc = subprocess.run(
                     [sys.executable, str(script_path)],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     timeout=self.timeout,
                     cwd=str(tmpdir),
+                    env=env,
                 )
             except subprocess.TimeoutExpired:
                 return None, f"Timeout sau {self.timeout}s"
@@ -150,42 +167,73 @@ class PythonSandbox:
                 df_paths[name] = str(path_csv)
         return df_paths
 
-    def _build_preamble(self, df_paths: dict[str, str], as_of_date: str) -> str:
+    def _build_preamble(
+        self,
+        df_paths: Dict[str, str],
+        as_of_date: str,
+        calendar_path: Optional[str] = None,
+    ) -> str:
         """
-        Tạo đoạn code Python để load lại data trong subprocess.
-        Inject `dfs` (dict of DataFrames) và `as_of_date`.
+        Tạo đoạn code Python để load lại data, DuckDB `con` và LunarCalendar `cal` trong subprocess.
         """
+        root_str = str(PROJECT_ROOT).replace("\\", "\\\\")
         lines = [
             "import pandas as pd",
-            "import json, re, math, datetime",
+            "import json, re, math, datetime, sys, unicodedata",
             "from datetime import date, timedelta",
             "import warnings",
             "warnings.filterwarnings('ignore')",
+            f"if {root_str!r} not in sys.path: sys.path.insert(0, {root_str!r})",
+            "try:",
+            "    import duckdb",
+            "    con = duckdb.connect(':memory:')",
+            "except Exception:",
+            "    con = None",
             "",
-            f"as_of_date = '{as_of_date}'",
-            f"AS_OF = datetime.date.fromisoformat('{as_of_date}')",
+            f"as_of_date = {as_of_date!r}",
+            f"AS_OF = datetime.date.fromisoformat({as_of_date!r})",
             "",
-            "# Load DataFrames",
+            "# Load DataFrames & register DuckDB views",
             "dfs = {}",
         ]
 
-        # Dùng repr() cho paths để escape backslash trên Windows
         for name, path in df_paths.items():
             safe_path = path.replace("\\", "\\\\")
+            posix_path = Path(path).as_posix()
+            safe_sql_name = str(name).replace('"', '""')
+            safe_sql_path = posix_path.replace("'", "''")
             if path.endswith(".parquet"):
-                lines.append(
-                    f"dfs[{name!r}] = pd.read_parquet({safe_path!r})"
-                )
+                sql_stmt = f'CREATE OR REPLACE VIEW "{safe_sql_name}" AS SELECT * FROM read_parquet(\'{safe_sql_path}\')'
+                lines.append(f"dfs[{name!r}] = pd.read_parquet({safe_path!r})")
+                lines.append(f"if con is not None: con.execute({sql_stmt!r})")
             else:
-                lines.append(
-                    f"dfs[{name!r}] = pd.read_csv({safe_path!r}, dtype=str)"
-                )
+                lines.append(f"dfs[{name!r}] = pd.read_csv({safe_path!r}, dtype=str)")
+                lines.append(f"if con is not None: con.register({name!r}, dfs[{name!r}])")
+
+        if calendar_path and os.path.exists(calendar_path):
+            cal_posix = Path(calendar_path).resolve().as_posix()
+            lines += [
+                "from src.utils.calendar import LunarCalendar",
+                f"cal = LunarCalendar({cal_posix!r})",
+            ]
+        else:
+            lines.append("cal = None")
 
         lines += [
             "",
+            "def norm_str(s):",
+            "    s = unicodedata.normalize('NFC', str(s or '')).lower()",
+            "    s = ''.join(ch if (ch.isalnum() or ch.isspace()) else ' ' for ch in s)",
+            "    return re.sub(r'\\s+', ' ', s).strip()",
+            "",
             "# Helper: in kết quả",
-            "def output(type_, answer):",
-            "    print(json.dumps({'type': type_, 'answer': answer}, ensure_ascii=False))",
+            "def output(type_, answer=None):",
+            "    if type_ in ('abstain', 'unanswerable') and (answer is None or answer == ''):",
+            "        print(json.dumps({'type': type_}, ensure_ascii=False))",
+            "    elif type_ == 'unanswerable':",
+            "        print(json.dumps({'type': 'unanswerable', 'reason': str(answer)}, ensure_ascii=False))",
+            "    else:",
+            "        print(json.dumps({'type': type_, 'answer': answer}, ensure_ascii=False))",
             "",
         ]
         return "\n".join(lines)

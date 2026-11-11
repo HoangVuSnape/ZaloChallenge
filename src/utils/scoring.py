@@ -77,9 +77,11 @@ def calculate_score(predictions: list[dict], ground_truth: list[dict]) -> dict:
 
     score = correct - wrong
     answered = correct + wrong
+    pa = score / total if total > 0 else 0.0
 
     return {
         "score": score,
+        "pa": pa,
         "total": total,
         "correct": correct,
         "wrong": wrong,
@@ -100,7 +102,7 @@ def print_score_report(metrics: dict):
     print(f"  Đúng (+1) : {metrics['correct']}")
     print(f"  Sai  (-1) : {metrics['wrong']}")
     print(f"  Abstain(0): {metrics['abstained']}")
-    print(f"  ĐIỂM      : {metrics['score']:+d}")
+    print(f"  ĐIỂM      : {metrics['score']:+d}  (PA = {metrics.get('pa', 0.0):+.4f})")
     print(f"  Accuracy  : {metrics['accuracy_answered']:.1%} (trong số đã trả lời)")
     print(f"  Coverage  : {metrics['coverage']:.1%}")
     print()

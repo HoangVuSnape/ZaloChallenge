@@ -221,7 +221,44 @@ class VNNormalizer:
     }
 
     @classmethod
-    def parse_vn_date(cls, val: Any) -> Optional[str]:
+    def infer_column_date_order(cls, series: pd.Series) -> Tuple[str, bool]:
+        """Infer column-level DMY vs MDY date order and whether dates are ambiguous.
+
+        Scans valid slash/dash date strings across the entire column:
+          - If any row has pos_1 > 12 (and none have pos_2 > 12) -> ("DMY", False)
+          - If any row has pos_2 > 12 (and none have pos_1 > 12) -> ("MDY", False)
+          - If slash/dash dates exist with all pos_1 <= 12 and pos_2 <= 12 -> ("DMY", True)
+          - If only ISO dates or Excel serials exist -> ("DMY", False)
+        """
+        has_pos1_gt12 = False
+        has_pos2_gt12 = False
+        slash_matches = 0
+
+        for val in series.dropna():
+            if isinstance(val, (datetime.datetime, datetime.date, pd.Timestamp, int, float, np.integer, np.floating)):
+                continue
+            val_str = str(val).strip()
+            if not val_str:
+                continue
+            m_slash = cls._DATE_SLASH_PATTERN.match(val_str)
+            if m_slash:
+                slash_matches += 1
+                p1, p2 = int(m_slash.group(1)), int(m_slash.group(2))
+                if p1 > 12:
+                    has_pos1_gt12 = True
+                if p2 > 12:
+                    has_pos2_gt12 = True
+
+        if slash_matches == 0:
+            return "DMY", False
+        if has_pos2_gt12 and not has_pos1_gt12:
+            return "MDY", False
+        if has_pos1_gt12 and not has_pos2_gt12:
+            return "DMY", False
+        return "DMY", True
+
+    @classmethod
+    def parse_vn_date(cls, val: Any, date_order: str = "DMY") -> Optional[str]:
         """Convert date representation to standard ISO 'YYYY-MM-DD'."""
         if val is None or pd.isna(val):
             return None
@@ -258,11 +295,20 @@ class VNNormalizer:
 
         m_slash = cls._DATE_SLASH_PATTERN.match(val_str)
         if m_slash:
-            d, m, y = int(m_slash.group(1)), int(m_slash.group(2)), int(m_slash.group(3))
+            p1, p2, y = int(m_slash.group(1)), int(m_slash.group(2)), int(m_slash.group(3))
+            if date_order == "MDY":
+                m, d = p1, p2
+            else:
+                d, m = p1, p2
             try:
                 return datetime.date(y, m, d).strftime("%Y-%m-%d")
             except ValueError:
-                pass
+                # Fallback swap only if inferred order fails on a dirty mixed row
+                alt_d, alt_m = (p1, p2) if date_order == "MDY" else (p2, p1)
+                try:
+                    return datetime.date(y, alt_m, alt_d).strftime("%Y-%m-%d")
+                except ValueError:
+                    pass
 
         m_iso = cls._DATE_ISO_PATTERN.match(val_str)
         if m_iso:
@@ -293,6 +339,9 @@ class VNNormalizer:
         if val_str.startswith("(") and val_str.endswith(")"):
             is_negative = True
             val_str = val_str[1:-1].strip()
+        elif val_str.endswith("-") and len(val_str) > 1 and val_str[:-1].strip():
+            is_negative = True
+            val_str = val_str[:-1].strip()
         elif val_str.startswith("-"):
             is_negative = True
             val_str = val_str[1:].strip()
@@ -424,6 +473,7 @@ class DataCleaner:
         self.raw_dfs = dfs or {}
         self.cleaned_dfs: Dict[str, pd.DataFrame] = {}
         self.stats: Dict[str, Dict[str, int]] = {}
+        self.table_roles: Dict[str, str] = {}
 
     @classmethod
     def strip_empty_rows_and_columns(cls, df: pd.DataFrame) -> Tuple[pd.DataFrame, int, int]:
@@ -600,10 +650,18 @@ class DataCleaner:
 
             # 1. Date check first: if column has date intent and sample values parse as dates
             if is_date_named:
-                date_matches = sum(1 for v in non_null_vals if VNNormalizer.parse_vn_date(v) is not None)
+                date_order, is_amb = VNNormalizer.infer_column_date_order(series)
+                date_matches = sum(
+                    1 for v in non_null_vals
+                    if VNNormalizer.parse_vn_date(v, date_order=date_order) is not None
+                )
                 if date_matches / len(non_null_vals) >= 0.50:
-                    df[col] = series.map(VNNormalizer.parse_vn_date)
+                    df[col] = series.map(lambda v: VNNormalizer.parse_vn_date(v, date_order=date_order))
                     col_type_map[col] = "date"
+                    if "_is_date_ambiguous" not in df.columns:
+                        df["_is_date_ambiguous"] = bool(is_amb)
+                    else:
+                        df["_is_date_ambiguous"] = df["_is_date_ambiguous"] | bool(is_amb)
                     continue
 
             is_id_name = any(
@@ -638,10 +696,18 @@ class DataCleaner:
                     col_type_map[col] = "numeric"
                     continue
 
-            date_matches = sum(1 for v in non_null_vals if VNNormalizer.parse_vn_date(v) is not None)
+            date_order, is_amb = VNNormalizer.infer_column_date_order(series)
+            date_matches = sum(
+                1 for v in non_null_vals
+                if VNNormalizer.parse_vn_date(v, date_order=date_order) is not None
+            )
             if date_matches / len(non_null_vals) >= 0.70:
-                df[col] = series.map(VNNormalizer.parse_vn_date)
+                df[col] = series.map(lambda v: VNNormalizer.parse_vn_date(v, date_order=date_order))
                 col_type_map[col] = "date"
+                if "_is_date_ambiguous" not in df.columns:
+                    df["_is_date_ambiguous"] = bool(is_amb)
+                else:
+                    df["_is_date_ambiguous"] = df["_is_date_ambiguous"] | bool(is_amb)
                 continue
 
             if (num_matches / len(non_null_vals)) >= 0.70:
@@ -786,11 +852,17 @@ class DataCleaner:
 
         if date_col is not None:
             raw_dates = df[date_col]
-            dt_series = pd.to_datetime(raw_dates, format="mixed", dayfirst=True, errors="coerce")
+            date_order, is_amb = VNNormalizer.infer_column_date_order(raw_dates)
+            df["_is_date_ambiguous"] = bool(is_amb)
+            dt_series = pd.to_datetime(
+                raw_dates, format="mixed", dayfirst=(date_order == "DMY"), errors="coerce"
+            )
             if dt_series.isna().any():
                 mask = dt_series.isna() & raw_dates.notna()
                 if mask.any():
-                    parsed_dates = raw_dates.loc[mask].map(VNNormalizer.parse_vn_date)
+                    parsed_dates = raw_dates.loc[mask].map(
+                        lambda v: VNNormalizer.parse_vn_date(v, date_order=date_order)
+                    )
                     fallback_dt = pd.to_datetime(parsed_dates, errors="coerce")
                     dt_series = dt_series.fillna(fallback_dt)
 
@@ -807,6 +879,21 @@ class DataCleaner:
 
         return df
 
+    AGGREGATE_REPORT_PATTERN = re.compile(
+        r"(?:^|__|_)(?:tong_?hop|bao_?cao|luy_?ke|dashboard|thong_?ke)(?:_|__|$|\d)",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def classify_table_role(cls, table_name: str, df: Optional[pd.DataFrame] = None) -> str:
+        """Classify a table into AGGREGATE_REPORT or TRANSACTION_DATA to prevent double counting."""
+        norm = unicodedata.normalize("NFKD", str(table_name))
+        norm = "".join(c for c in norm if not unicodedata.combining(c)).lower()
+        norm = norm.replace("đ", "d").replace(" ", "_")
+        if cls.AGGREGATE_REPORT_PATTERN.search(norm):
+            return "AGGREGATE_REPORT"
+        return "TRANSACTION_DATA"
+
     def clean_all(self) -> Dict[str, pd.DataFrame]:
         """Clean all loaded DataFrames for an entire business."""
         for name, df in self.raw_dfs.items():
@@ -814,6 +901,7 @@ class DataCleaner:
             is_excel = any(ext in name.lower() for ext in [".xls", ".xlsx"]) or ("__" in name and not name.lower().endswith(".csv"))
             cleaned = self.clean_single_table(table_name=name, df=df, is_excel=is_excel)
             self.cleaned_dfs[name] = cleaned
+            self.table_roles[name] = self.classify_table_role(name, cleaned)
             self.stats[name] = {
                 "original_rows": orig_rows,
                 "cleaned_rows": len(cleaned),
@@ -825,13 +913,17 @@ class DataCleaner:
         return self.cleaned_dfs
 
     def _consolidate_monthly_tables(self) -> None:
-        """Consolidate monthly partitioned tables (e.g. BanHang_T01, BanHang_T02)."""
+        """Consolidate monthly partitioned tables (e.g. BanHang_T01, BanHang_T02),
+        while isolating AGGREGATE_REPORT tables to prevent double-counting.
+        """
         month_regex = re.compile(
             r'(?:(?<![a-zA-Z])(?:th[aá]ng|t)[_ -]*0?([1-9]|1[0-2])[-_ ]*(?:202[4-6])?(?=[^0-9]|$)|(?<![0-9])0?([1-9]|1[0-2])\.(?:202[4-6])(?=[^0-9]|$))',
             re.IGNORECASE,
         )
         matches: Dict[str, int] = {}
         for name in list(self.cleaned_dfs.keys()):
+            if self.table_roles.get(name) == "AGGREGATE_REPORT":
+                continue
             m = month_regex.search(name)
             if m:
                 val = m.group(1) if m.group(1) is not None else m.group(2)

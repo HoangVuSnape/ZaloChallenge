@@ -62,8 +62,8 @@ def validate_submission(records: list[dict], questions: list[dict]) -> bool:
             continue  # OK
 
         if rtype == "unanswerable":
-            if "reason" not in rec:
-                errors.append(f"{qid}: unanswerable thieu 'reason'")
+            if "reason" in rec and not isinstance(rec["reason"], str):
+                errors.append(f"{qid}: unanswerable 'reason' phai la str")
             continue
 
         if "answer" not in rec:

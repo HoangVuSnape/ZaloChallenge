@@ -14,9 +14,34 @@ Rulebook §9: Mỗi dòng submission.jsonl: {"id": "...", "type": "...", "answer
   - unanswerable: {"type": "unanswerable", "reason": "..."}
   - abstain : {"type": "abstain"}  → 0 điểm (không nộp answer)
 """
+from __future__ import annotations
+
 import json
 import math
-from typing import Any, Optional
+import re
+import unicodedata
+from collections import Counter
+from typing import Any, Optional, Union
+
+
+def normalize_eval_string(text: Any) -> str:
+    """Normalize string according to official Evaluation.md rules:
+    1. Unicode NFC
+    2. Lowercase
+    3. Replace every non-(letter, digit, whitespace) character with a space (preserving diacritics)
+    4. Strip leading/trailing whitespace and collapse runs of whitespace to one space.
+    """
+    if text is None:
+        return ""
+    s = unicodedata.normalize("NFC", str(text)).lower()
+    cleaned = []
+    for ch in s:
+        cat = unicodedata.category(ch)
+        if ch.isalnum() or ch.isspace() or cat.startswith(("L", "N", "M")):
+            cleaned.append(ch)
+        else:
+            cleaned.append(" ")
+    return re.sub(r"\s+", " ", "".join(cleaned)).strip()
 
 
 class AnswerFormatter:
@@ -86,28 +111,54 @@ class AnswerFormatter:
     # ---------------------------------------------------------------- #
 
     @staticmethod
-    def _fmt_number(v: Any) -> int:
-        """Tiền VND: JSON number nguyên, không dấu phân cách."""
-        if v is None:
-            raise ValueError("answer là None")
-        f = float(str(v).replace(",", "").replace(".", ""))
+    def _fmt_number(v: Any) -> Union[int, float]:
+        """Numeric answer: exact int for integers/VND, or rounded to 2 decimal places."""
+        if v is None or isinstance(v, bool):
+            raise ValueError(f"Số không hợp lệ: {v!r}")
+
+        if isinstance(v, (int, float)):
+            f = float(v)
+        else:
+            s = str(v).strip()
+            s = re.sub(r"(?i)\s*(?:vnđ|vnd|đ|\$)\s*$", "", s).strip()
+            if not s:
+                raise ValueError("Chuỗi số rỗng")
+            # Vietnamese thousand separators with dots: e.g. 1.500.000 or -500.000
+            if re.match(r"^[+-]?\d{1,3}(?:\.\d{3})+$", s):
+                s = s.replace(".", "")
+            # Comma thousand separators: e.g. 48,250,000
+            elif re.match(r"^[+-]?\d{1,3}(?:,\d{3})+$", s):
+                s = s.replace(",", "")
+            elif "." in s and "," in s:
+                if s.rfind(",") > s.rfind("."):
+                    s = s.replace(".", "").replace(",", ".")
+                else:
+                    s = s.replace(",", "")
+            elif "," in s:
+                s = s.replace(",", ".")
+            f = float(s)
+
         if math.isnan(f) or math.isinf(f):
             raise ValueError(f"Giá trị không hợp lệ: {v}")
-        return int(round(f))
+        rounded = round(f, 2)
+        if abs(rounded - round(rounded)) < 1e-9:
+            return int(round(rounded))
+        return rounded
 
     @staticmethod
     def _fmt_percent(v: Any) -> float:
-        """Phần trăm: JSON number, 2 chữ số thập phân.
-        Input có thể là 12.4 (đúng) hoặc 0.124 (sai → cần *100).
-        Heuristic: nếu |v| < 1 và không phải 0 → nhân 100.
-        """
-        f = float(v)
+        """Phần trăm: JSON number, 2 chữ số thập phân (giữ đúng dấu và thang 0..100)."""
+        if v is None or isinstance(v, bool):
+            raise ValueError(f"Giá trị percent không hợp lệ: {v!r}")
+        if isinstance(v, str):
+            s = v.strip().rstrip("%").strip().replace(",", ".")
+            f = float(s)
+        else:
+            f = float(v)
         if math.isnan(f) or math.isinf(f):
             raise ValueError(f"Giá trị percent không hợp lệ: {v}")
-        # Nếu LLM trả về dạng 0.124 thay vì 12.4
-        if abs(f) < 1.0 and f != 0.0:
-            f = f * 100
-        return round(f, 2)
+        rounded = round(f, 2)
+        return 0.0 if rounded == 0 else rounded
 
     @staticmethod
     def _fmt_date(v: Any) -> str:
@@ -222,7 +273,10 @@ def compare_answers(pred: dict, true: dict) -> bool:
 
     if t_type == "number":
         try:
-            return int(round(float(p_ans))) == int(round(float(t_ans)))
+            pf, tf = float(p_ans), float(t_ans)
+            if math.isnan(pf) or math.isnan(tf):
+                return False
+            return abs(round(pf, 2) - round(tf, 2)) < 0.005
         except (TypeError, ValueError):
             return False
 
@@ -230,25 +284,20 @@ def compare_answers(pred: dict, true: dict) -> bool:
         try:
             pf = float(p_ans)
             tf = float(t_ans)
-            # Cho phép sai số float nhỏ
             return abs(round(pf, 2) - round(tf, 2)) < 0.005
         except (TypeError, ValueError):
             return False
 
     elif t_type == "boolean":
-        try:
-            return bool(p_ans) == bool(t_ans)
-        except (TypeError, ValueError):
-            return False
+        if isinstance(p_ans, bool) and isinstance(t_ans, bool):
+            return p_ans == t_ans
+        return False
 
     elif t_type == "date":
         return str(p_ans).strip() == str(t_ans).strip()
 
     elif t_type == "string":
-        # Không phân biệt hoa thường, khoảng trắng
-        def norm(s):
-            return str(s).lower().strip().replace("  ", " ")
-        return norm(p_ans) == norm(t_ans)
+        return normalize_eval_string(p_ans) == normalize_eval_string(t_ans)
 
     elif t_type == "list":
         if not isinstance(p_ans, list) or not isinstance(t_ans, list):
@@ -261,18 +310,60 @@ def compare_answers(pred: dict, true: dict) -> bool:
         return True
 
     elif t_type == "table":
-        # So sánh đơn giản: columns và rows
         if not isinstance(p_ans, dict) or not isinstance(t_ans, dict):
             return False
-        p_rows = {str(r[0]).lower().strip(): r[1:] for r in p_ans.get("rows", [])}
-        t_rows = {str(r[0]).lower().strip(): r[1:] for r in t_ans.get("rows", [])}
-        return p_rows == t_rows
+        p_cols = [normalize_eval_string(c) for c in p_ans.get("columns", [])]
+        t_cols = [normalize_eval_string(c) for c in t_ans.get("columns", [])]
+        p_raw_rows = p_ans.get("rows", [])
+        t_raw_rows = t_ans.get("rows", [])
+        if len(p_raw_rows) != len(t_raw_rows):
+            return False
+        if p_cols and t_cols and len(p_cols) != len(t_cols):
+            return False
+
+        # Reorder predicted columns to match truth column names if same column set
+        col_order = list(range(len(t_cols)))
+        if p_cols and t_cols and p_cols != t_cols and Counter(p_cols) == Counter(t_cols):
+            used = set()
+            reordered = []
+            for tc in t_cols:
+                for idx, pc in enumerate(p_cols):
+                    if pc == tc and idx not in used:
+                        reordered.append(idx)
+                        used.add(idx)
+                        break
+            if len(reordered) == len(t_cols):
+                col_order = reordered
+
+        def _norm_cell(val: Any) -> Any:
+            if isinstance(val, bool):
+                return ("b", val)
+            if isinstance(val, (int, float)) and not (isinstance(val, float) and math.isnan(val)):
+                return ("n", round(float(val), 2))
+            s = str(val).strip()
+            try:
+                num = float(s)
+                if not math.isnan(num) and not math.isinf(num):
+                    return ("n", round(num, 2))
+            except ValueError:
+                pass
+            return ("s", normalize_eval_string(s))
+
+        p_counter = Counter(
+            tuple(_norm_cell(row[idx]) for idx in col_order) if len(row) >= len(col_order) else tuple(_norm_cell(c) for c in row)
+            for row in p_raw_rows
+        )
+        t_counter = Counter(
+            tuple(_norm_cell(c) for c in row)
+            for row in t_raw_rows
+        )
+        return p_counter == t_counter
 
     return str(p_ans) == str(t_ans)
 
 
-def _items_equal(a, b) -> bool:
+def _items_equal(a: Any, b: Any) -> bool:
     """So sánh một phần tử trong list."""
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return abs(float(a) - float(b)) < 0.005
-    return str(a).lower().strip() == str(b).lower().strip()
+    if isinstance(a, (int, float)) and not isinstance(a, bool) and isinstance(b, (int, float)) and not isinstance(b, bool):
+        return abs(round(float(a), 2) - round(float(b), 2)) < 0.005
+    return normalize_eval_string(a) == normalize_eval_string(b)

@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "team": "Team_TVD",
+  "generated_at": "2026-11-11T10:11:01.913985+00:00",
+  "datasets": [],
+  "base_models": [
+    {
+      "name": "Qwen/Qwen3-8B",
+      "url": "https://huggingface.co/Qwen/Qwen3-8B",
+      "release_date": "2025-04-29",
+      "licence": "Apache-2.0",
+      "params_b": 8.19
+    },
+    {
+      "name": "Qwen/Qwen3-14B",
+      "url": "https://huggingface.co/Qwen/Qwen3-14B",
+      "release_date": "2025-04-29",
+      "licence": "Apache-2.0",
+      "params_b": 14.8
+    }
+  ],
+  "exported_checkpoints": []
+}

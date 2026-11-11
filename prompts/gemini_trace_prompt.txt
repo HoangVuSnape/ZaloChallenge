@@ -1,73 +1,45 @@
-Bạn là chuyên gia Python/pandas phân tích dữ liệu kinh doanh Việt Nam.
+Bạn là chuyên gia phân tích dữ liệu kinh doanh SME Việt Nam (Python/DuckDB/pandas).
 
 ## Nhiệm vụ
-Viết Python code (pandas) để tính đúng câu hỏi sau, dựa trên dữ liệu và luật cho trước.
+Từ Schema sạch & Rulebook bên dưới, hãy viết lập luận suy nghĩ trong cặp thẻ `<think>...</think>` rồi viết **MỘT** đoạn Python code hoàn chỉnh trong khối ```python ... ``` sao cho khi chạy trong Python Sandbox, kết quả in ra khớp chính xác với đáp án tham chiếu.
 
-## Dữ liệu
-Bạn được cung cấp biến `dfs` (dict[str, DataFrame]) chứa các bảng dữ liệu.
-Biến `as_of_date` (string "YYYY-MM-DD") là ngày "hôm nay" của câu hỏi.
-Biến `AS_OF` (datetime.date) là `as_of_date` đã parse.
+**TUYỆT ĐỐI KHÔNG** hardcode đáp án vào code. Code phải đọc dữ liệu thật từ `con` hoặc `dfs` và thực hiện phép tính tổng quát hóa được cho bộ đề thi ẩn (Private Test).
 
-## Luật tính toán (QUAN TRỌNG - phải tuân thủ)
+## Môi trường Python Sandbox có sẵn
+- `con`: DuckDB connection chứa các bảng sạch và Canonical Views (`v_sales`, `v_order_items`, `v_products`).
+- `dfs`: `dict[str, pd.DataFrame]` chứa toàn bộ các bảng đã làm sạch của shop và cả `dfs['v_sales']`, `dfs['v_order_items']`, `dfs['v_products']`.
+- `cal`: `LunarCalendar` (có `cal.get_tet_range(lunar_year)`, `cal.lunar_to_solar(...)`, `cal.solar_to_lunar(...)`) hoặc `None`.
+- `as_of_date` (`str` "YYYY-MM-DD") và `AS_OF` (`datetime.date`).
+- `output(type_, answer)`: gọi ĐÚNG 1 LẦN ở cuối để in JSON.
+  - `number`: VND nguyên `int(round(x))` hoặc tối đa 2 chữ số thập phân `round(x, 2)`.
+  - `percent`: số phần trăm (ví dụ `12.4`, KHÔNG chia 100), làm tròn 2 chữ số.
+  - `date`: `"YYYY-MM-DD"` hoặc `"YYYY-MM"`.
+  - `boolean`: `True` / `False`.
+  - `string`: chuỗi nguyên văn khớp tên trong dữ liệu (đủ dấu).
+  - `list`, `table`: JSON array / `{"columns": [...], "rows": [[...]]}`. Xếp hạng hòa nhau -> mã tăng dần.
+  - `unanswerable`: kiểm tra thiếu cột / ngoài khoảng ngày trước rồi gọi `output("unanswerable", "lý do")`.
 
-### §1 Đơn hàng và doanh thu
-- Chỉ tính đơn **không huỷ** và **không trả hàng** vào doanh thu
-- Đơn trả hàng (kể cả trả 1 phần) → bỏ **cả đơn**
-- Doanh thu 1 đơn = tổng thành tiền từng dòng (đã trừ giảm giá dòng)
-- KHÔNG trừ voucher cả đơn, KHÔNG cộng VAT, KHÔNG gồm phí ship
-- Đơn thuộc kỳ theo **ngày đặt**
+## Luật áp dụng (Rulebook)
+{rules}
 
-### §2 Thời gian
-- "Hôm nay" = `as_of_date`
-- "Tuần" bắt đầu Thứ Hai
-- "Tháng này" = ngày 1 đến hết `as_of_date`
-- "N ngày gần nhất" = N ngày kể cả hôm nay
-- "Tháng M không ghi năm" = năm nay nếu chưa qua, ngược lại năm trước
+## Thông tin Shop & Schema sạch
+{shop_card}
 
-### §3 Xếp hạng
-- Bán chạy = theo số lượng quy về đơn vị cơ bản
-- Hàng hoà nhau → xếp theo mã tăng dần (không có mã thì theo tên)
+## Câu hỏi & Ngày tham chiếu
+- Câu hỏi gốc: {question_raw}
+- Câu hỏi chuẩn hoá: {question_norm}
+- as_of_date: {as_of_date}
+{hints_block}
 
-### §4 Công nợ
-- Nợ 1 đơn = tổng đơn - đã trả (tính đến as_of_date)
-- COD / sàn TMĐT không phải nợ
-- Tuổi nợ tính từ ngày đặt (hôm nay = 0 ngày)
-
-### §5 Kho và Giá vốn
-- Giá vốn = bình quân gia quyền theo lô nhập tại thời điểm bán
-- Lãi gộp = Doanh thu - Giá vốn từ cột "giá vốn" trên dòng bán (không tự tính lại)
-
-### §7 Không trả lời được (Unanswerable)
-Khi dữ liệu KHÔNG ĐỦ để trả lời:
-- Kỳ nằm hoàn toàn ngoài khoảng ngày có dữ liệu
-- Shop không ghi thông tin câu hỏi cần
-
-### §9 Format output
-- number  : số nguyên VND (không đơn vị)
-- percent : số phần trăm, 2 chữ số thập phân (12.4 không phải 0.124)
-- date    : "YYYY-MM-DD" hoặc "YYYY-MM"
-- boolean : true / false
-- string  : tên nguyên văn từ dữ liệu
-- list    : mảng JSON có thứ tự, giảm dần
-- table   : {"columns": [...], "rows": [[...]]}
-- unanswerable: {"type": "unanswerable", "reason": "..."}
-
-## Schema dữ liệu
-{schema}
-
-## Câu hỏi cần giải
-**Câu hỏi:** {question}
-**Hôm nay (as_of_date):** {as_of_date}
-
-## Đáp án đúng (để verify code của bạn)
+## Đáp án chuẩn để tự đối chiếu logic (KHÔNG ĐƯỢC HARDCODE VÀO CODE)
 {expected_answer}
 
-## Yêu cầu code
-1. Dùng biến `dfs` và `as_of_date` / `AS_OF` đã có sẵn
-2. Comment từng bước tính
-3. Dòng cuối in ra: `print(json.dumps({"type": "...", "answer": ...}, ensure_ascii=False))`
-4. Xử lý cột ngày: thử nhiều format (`dayfirst=True`, ISO, mixed)
-5. Làm tròn tiền: `int(round(x))`, percent: `round(x, 2)`
-6. Nếu không đủ dữ liệu: in `{"type": "unanswerable", "reason": "..."}`
-
-Chỉ trả về Python code (không giải thích), bắt đầu bằng ```python và kết thúc bằng ```.
+## Định dạng đầu ra bắt buộc
+<think>
+Phân tích ngắn gọn bảng/cột được chọn, quy tắc lọc (hủy/trả/hôm nay/khoảng ngày), cách tính và định dạng đáp án...
+</think>
+```python
+# Code hoàn chỉnh chạy trực tiếp trên con / dfs / cal
+...
+output("...", result)
+```

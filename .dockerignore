@@ -1,0 +1,26 @@
+# Exclude dev/local datasets, secrets, git history, and host-only repos from Docker context
+.git
+.gitignore
+Github/
+train/
+public_test/
+data/
+result/
+tests/
+scripts/
+docs/
+.env
+.env.*
+!.env.example
+*.xlsx
+*.xls
+*.sqlite
+*.db
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.vscode/
+.idea/
+.gemini/
+*.log
