@@ -190,8 +190,12 @@ class VNNormalizer:
         return None
 
     @classmethod
-    def parse_vn_number(cls, val: Any) -> Optional[float]:
+    def parse_vn_number(cls, val: Any, decimal_mark: Optional[str] = None) -> Optional[float]:
         """Convert Vietnamese numeric / currency strings to standard float.
+
+        ``decimal_mark`` (``","`` or ``"."``) settles the one ambiguous shape, a single separator
+        followed by exactly three digits ("27,333", "27.333"): it is decided for a whole column from
+        its other values, not per cell. Without it such a value reads as thousands (27333).
 
         Handles:
         - Already numeric types (int, float)
@@ -294,7 +298,8 @@ class VNNormalizer:
             if len(parts) > 2:
                 # Multiple dots: definitely thousand separators -> 1.500.000 -> 1500000
                 cleaned = cleaned.replace(".", "")
-            elif len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3 and parts[0] != "0":
+            elif (len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3 and parts[0] != "0"
+                  and decimal_mark != "."):
                 # Ambiguous: e.g. "27.333" or "1.500" - in VN SME currency/revenue this is usually 27333 or 1500
                 # If parts[0] == "0" (e.g. "0.001"), it is strictly decimal!
                 cleaned = cleaned.replace(".", "")
@@ -304,7 +309,8 @@ class VNNormalizer:
             if len(parts) > 2:
                 # Multiple commas: US style thousand separators -> 1,500,000 -> 1500000
                 cleaned = cleaned.replace(",", "")
-            elif len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3 and parts[0] != "0":
+            elif (len(parts) == 2 and len(parts[1]) == 3 and len(parts[0]) <= 3 and parts[0] != "0"
+                  and decimal_mark != ","):
                 # Ambiguous: e.g. "27,333" - in a debt column such as 'Chưa trả' this is 27333
                 cleaned = cleaned.replace(",", "")
             else:

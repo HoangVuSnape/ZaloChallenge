@@ -29,6 +29,13 @@ from datamate.ingestion.readme_parser import ReadmeDoc
 from datamate.semantic.gold import GoldSpec
 from datamate.semantic.metadata import ConceptType, Grain, Vocabulary, readme_facts
 from datamate.semantic.temporal_unifier import TemporalUnifier
+from datamate.semantic.vn_sql import (
+    date_sql,
+    decide_decimal_mark,
+    decimal_mark_sql,
+    number_sql,
+    register_vn_functions,
+)
 from datamate.storage.duckdb_manager import DuckDBManager
 
 # Value checks: a bound column must look like its concept.
@@ -53,17 +60,15 @@ def q(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def date_sql(expr: str) -> str:
-    return (f"COALESCE(TRY_CAST({expr} AS DATE), TRY_CAST(TRY_STRPTIME(CAST({expr} AS VARCHAR), "
-            "['%d/%m/%Y', '%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%d-%m-%Y', '%Y/%m/%d']) AS DATE))")
-
-
 @dataclass(frozen=True, slots=True)
 class ColumnBinding:
     column: str
     concept: str
     via: str                 # "readme" | "header"
     detail: str              # README description or header text
+    decimal_mark: str = ""   # numeric concepts: "," / "." when the column shows it is the decimal mark
+    nonnull: int = 0         # numeric / date concepts: non-empty cells...
+    parse_failures: int = 0  # ...and how many of them the VN parser could not read
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +97,11 @@ class SilverSource:
         b = self.concepts.get(concept)
         return b.column if b else None
 
+    def mark(self, concept: str) -> str:
+        """Column-level decimal mark of the column bound to ``concept`` (``''`` when unknown)."""
+        b = self.concepts.get(concept)
+        return b.decimal_mark if b else ""
+
     def satisfies(self, grain: Grain) -> bool:
         if any(f in self.concepts for f in grain.forbids):
             return False
@@ -101,7 +111,10 @@ class SilverSource:
         return {
             "tables": list(self.tables), "files": list(self.files), "rows": self.rows,
             "readme_described": self.readme_described,
-            "concepts": {k: {"column": b.column, "via": b.via, "detail": b.detail} for k, b in self.concepts.items()},
+            "concepts": {k: {"column": b.column, "via": b.via, "detail": b.detail,
+                             **({"decimal_mark": b.decimal_mark} if b.decimal_mark else {}),
+                             **({"nonnull": b.nonnull, "parse_failures": b.parse_failures} if b.nonnull else {})}
+                         for k, b in self.concepts.items()},
             "rejected": [{"column": r.column, "concept": r.concept, "reason": r.reason} for r in self.rejected],
         }
 
@@ -243,24 +256,37 @@ def _candidates(source: SilverSource, members: Sequence[CleanedTable], doc: Read
     return [c for c in found if c.concept != "empty_column"]
 
 
+def _decimal_marks(con: duckdb.DuckDBPyConnection, source: SilverSource, cands: list[_Candidate],
+                   vocab: Vocabulary) -> dict[str, str]:
+    """Column -> decimal mark, decided once per numeric column from all its values."""
+    columns = sorted({c.column for c in cands if vocab.concepts[c.concept].type in NUMERIC_TYPES})
+    if not columns:
+        return {}
+    exprs = [e for c in columns for e in decimal_mark_sql(q(c))]
+    row = con.execute(f"SELECT {', '.join(exprs)} FROM ({source.sql()})").fetchone() or ()
+    return {c: decide_decimal_mark(int(row[2 * i] or 0), int(row[2 * i + 1] or 0)) for i, c in enumerate(columns)}
+
+
 def _value_check(con: duckdb.DuckDBPyConnection, source: SilverSource, cands: list[_Candidate],
-                 vocab: Vocabulary) -> dict[tuple[str, str], str]:
-    """Reason a candidate is rejected, keyed (column, concept); absent = accepted."""
+                 vocab: Vocabulary, marks: Mapping[str, str]) -> tuple[dict[tuple[str, str], str],
+                                                                       dict[tuple[str, str], dict[str, int]]]:
+    """Reasons a candidate is rejected, keyed (column, concept) (absent = accepted), and the counts."""
     checks: list[tuple[_Candidate, str]] = []
     exprs: list[str] = []
     for c in cands:
         ctype = vocab.concepts[c.concept].type
         col = q(c.column)
-        exprs.append(f"COUNT({col})")
+        exprs.append(f"COUNT(NULLIF(TRIM(CAST({col} AS VARCHAR)), ''))")
         checks.append((c, "nonnull"))
         if ctype in NUMERIC_TYPES:
-            exprs += [f"COUNT(TRY_CAST({col} AS DOUBLE))", f"COUNT(*) FILTER (WHERE TRY_CAST({col} AS DOUBLE) = 0)"]
+            num = number_sql(col, marks.get(c.column, ""))
+            exprs += [f"COUNT({num})", f"COUNT(*) FILTER (WHERE {num} = 0)"]
             checks += [(c, "numeric"), (c, "zero")]
         elif ctype is ConceptType.DATE:
             exprs.append(f"COUNT({date_sql(col)})")
             checks.append((c, "date"))
     if not exprs:
-        return {}
+        return {}, {}
     row = con.execute(f"SELECT {', '.join(exprs)} FROM ({source.sql()})").fetchone() or ()
     stats: dict[tuple[str, str], dict[str, int]] = {}
     for (c, kind), value in zip(checks, row):
@@ -286,14 +312,15 @@ def _value_check(con: duckdb.DuckDBPyConnection, source: SilverSource, cands: li
             if len(values) > MAX_STATUS_DISTINCT and all(
                     vocab.canonical_status(v) == vocab.default_order_status for v in values):
                 reasons[(c.column, c.concept)] = "free text, no status values"
-    return reasons
+    return reasons, stats
 
 
 def bind_columns(con: duckdb.DuckDBPyConnection, source: SilverSource, members: Sequence[CleanedTable],
                  doc: ReadmeDoc | None, vocab: Vocabulary) -> None:
     """Fill ``source.concepts`` / ``source.rejected``: one checked column per concept."""
     cands = _candidates(source, members, doc, vocab)
-    reasons = _value_check(con, source, cands, vocab)
+    marks = _decimal_marks(con, source, cands, vocab)
+    reasons, stats = _value_check(con, source, cands, vocab, marks)
     by_concept: dict[str, list[_Candidate]] = {}
     for c in cands:
         if (c.column, c.concept) in reasons:
@@ -307,7 +334,12 @@ def bind_columns(con: duckdb.DuckDBPyConnection, source: SilverSource, members: 
         if winner is None:
             continue
         taken.add(winner.column)
-        source.concepts[concept] = ColumnBinding(winner.column, concept, winner.via, winner.detail)
+        s = stats.get((winner.column, concept), {})
+        parsed = s.get("numeric", s.get("date"))
+        nonnull = s.get("nonnull", 0) if parsed is not None else 0
+        source.concepts[concept] = ColumnBinding(
+            winner.column, concept, winner.via, winner.detail, decimal_mark=marks.get(winner.column, ""),
+            nonnull=nonnull, parse_failures=nonnull - parsed if parsed is not None else 0)
         for loser in options:
             if loser is not winner:
                 source.rejected.append(Rejected(loser.column, concept, f"lost to {winner.column}"))
@@ -377,6 +409,7 @@ def choose_sources(con: duckdb.DuckDBPyConnection, binding: GoldBinding, vocab: 
 def bind_sme(con: duckdb.DuckDBPyConnection, tables: Mapping[str, CleanedTable], loaded: Mapping[str, str],
              doc: ReadmeDoc | None, vocab: Vocabulary, gold: GoldSpec) -> GoldBinding:
     """Discover the gold binding of one SME whose silver tables are already loaded in ``con``."""
+    register_vn_functions(con)
     sources = silver_sources(tables, loaded, doc)
     by_db = {loaded[n]: t for n, t in tables.items() if n in loaded}
     for source in sources.values():

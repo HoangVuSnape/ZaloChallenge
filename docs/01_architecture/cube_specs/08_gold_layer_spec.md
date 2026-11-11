@@ -110,7 +110,7 @@ Danh sách cột đầy đủ, kèm mô tả: `src/datamate/resources/semantic/g
 
 Đã cài cho `gold_order` và `gold_order_line`:
 - `semantic/binding.py` (`bind_sme`): gom bảng silver thành nguồn, gán cột → khái niệm, chọn nguồn theo grain;
-- `semantic/gold_builder.py` (`build_gold`): sinh view và cài các phép suy ra.
+- `semantic/gold_builder.py` (`build_gold`): dựng bảng gold (materialize, không phải view) và cài các phép suy ra. Số và ngày đọc qua một parser VN duy nhất (`semantic/vn_sql.py`: UDF `vn_number`, `vn_date`) theo kiểu của khái niệm; khái niệm định danh giữ VARCHAR nguyên văn. Dấu thập phân của cột số được quyết định một lần cho cả cột; binding ghi `decimal_mark`, `nonnull` và `parse_failures` làm bằng chứng.
 
 Kết quả trên train và public: `docs/04_experiments/11_all_sme_pipeline_audit.md` §10.
 

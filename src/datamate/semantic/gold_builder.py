@@ -1,8 +1,9 @@
-"""Build the gold sales views (``gold_order``, ``gold_order_line``) from a ``GoldBinding``.
+"""Build the gold sales tables (``gold_order``, ``gold_order_line``) from a ``GoldBinding``.
 
-Every view has exactly the columns of ``gold.yaml``, in order and with its types; a column the
+Every table has exactly the columns of ``gold.yaml``, in order and with its types; a column the
 binding cannot fill is a typed NULL. Each filled column comes from the source ``GoldSpec.availability``
-picked: a bound silver column (cast to the gold type) or a derivation implemented here.
+picked: a bound silver column (cast to the gold type by its concept: identifiers verbatim, numbers and
+dates through the one VN parser in ``vn_sql``) or a derivation implemented here.
 
 Rulebook §8 is applied while reading the line source: identical lines of one order count once, and
 an order's status is the strongest state found on any of its rows or evidence (huỷ > trả hàng >
@@ -15,9 +16,10 @@ from typing import Callable
 
 import duckdb
 
-from datamate.semantic.binding import GoldBinding, SilverSource, date_sql, q
+from datamate.semantic.binding import GoldBinding, SilverSource, q
 from datamate.semantic.gold import ColumnSource, GoldAvailability, GoldColumn, GoldSpec, GoldType
 from datamate.semantic.metadata import Vocabulary
+from datamate.semantic.vn_sql import date_sql, number_sql, register_vn_functions
 
 BUILT_TABLES = ("gold_order_line", "gold_order")
 _DATETIME_FORMATS = "['%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%d/%m/%Y']"
@@ -29,18 +31,20 @@ def fold_sql(expr: str) -> str:
             f"'đ', 'd'), 'Đ', 'd'))), '[^a-z0-9]+', ' ', 'g'))")
 
 
-def cast_sql(expr: str, gtype: GoldType) -> str:
+def cast_sql(expr: str, gtype: GoldType, decimal_mark: str = "") -> str:
+    """A silver cell as the gold type: identifiers verbatim, numbers and dates via the VN parser."""
     if gtype is GoldType.VARCHAR:
         return f"NULLIF(TRIM(CAST({expr} AS VARCHAR)), '')"
     if gtype is GoldType.BIGINT:
-        return f"CAST(ROUND(TRY_CAST({expr} AS DOUBLE)) AS BIGINT)"
+        return f"CAST(ROUND({number_sql(expr, decimal_mark)}) AS BIGINT)"
     if gtype is GoldType.DOUBLE:
-        return f"TRY_CAST({expr} AS DOUBLE)"
+        return number_sql(expr, decimal_mark)
     if gtype is GoldType.DATE:
         return date_sql(expr)
     if gtype is GoldType.TIMESTAMP:
         return (f"COALESCE(TRY_CAST({expr} AS TIMESTAMP), "
-                f"TRY_STRPTIME(CAST({expr} AS VARCHAR), {_DATETIME_FORMATS}))")
+                f"TRY_STRPTIME(CAST({expr} AS VARCHAR), {_DATETIME_FORMATS}), "
+                f"CAST(vn_date(CAST({expr} AS VARCHAR)) AS TIMESTAMP))")
     folded = fold_sql(expr)
     return (f"CASE WHEN {folded} IN ('true', '1', 'x', 'co', 'yes', 'dung') THEN TRUE "
             f"WHEN {folded} IN ('false', '0', 'khong', 'no', 'sai') THEN FALSE END")
@@ -91,7 +95,7 @@ def lines_sql(line: SilverSource, total_row: str | None = None) -> str:
         drops.append(" AND ".join(f"{_key(q(c))} IS NULL" for c in item_cols))
     if total_row is not None and names:
         label = " OR ".join(f"REGEXP_MATCHES({fold_sql(q(c))}, '{total_row}')" for c in names)
-        no_qty = f"TRY_CAST({q(qty)} AS DOUBLE) IS NULL" if qty is not None else "TRUE"
+        no_qty = f"{number_sql(q(qty), line.mark('quantity'))} IS NULL" if qty is not None else "TRUE"
         drops.append(f"(COALESCE({label}, FALSE) AND {no_qty})")
     if drops:
         src = f"SELECT * FROM ({src}) WHERE NOT ({' OR '.join(f'({d})' for d in drops)})"
@@ -137,7 +141,7 @@ def _order_line_view(binding: GoldBinding, line: SilverSource, spec: GoldSpec, a
             return "_oid"
         if source.kind == "from":
             c = concept(source.name)
-            return cast_sql(c, column.type) if c else None
+            return cast_sql(c, column.type, line.mark(source.name)) if c else None
         if source.name == "row_number":
             return "ROW_NUMBER() OVER (PARTITION BY _oid ORDER BY _src, _ord)"
         if source.name == "price_times_quantity":
@@ -145,9 +149,9 @@ def _order_line_view(binding: GoldBinding, line: SilverSource, spec: GoldSpec, a
             if qty is None or price is None:
                 return None
             disc = concept("line_discount")
-            value = f"TRY_CAST({qty} AS DOUBLE) * TRY_CAST({price} AS DOUBLE)"
+            value = f"{number_sql(qty, line.mark('quantity'))} * {number_sql(price, line.mark('unit_price'))}"
             if disc:
-                value += f" - COALESCE(TRY_CAST({disc} AS DOUBLE), 0)"
+                value += f" - COALESCE({number_sql(disc, line.mark('line_discount'))}, 0)"
             return cast_sql(f"({value})", column.type)
         if source.name == "to_base_unit":
             qty = concept("quantity")
@@ -161,7 +165,7 @@ def _order_line_view(binding: GoldBinding, line: SilverSource, spec: GoldSpec, a
                     f"WHEN {fold_sql(product)} = '{p}' AND {fold_sql(unit)} = '{u}' THEN {f!r}"
                     for (p, u), f in sorted(binding.unit_factors.items()) if "'" not in p + u)
                 factor = f"CASE {whens} ELSE 1.0 END"
-            return f"TRY_CAST({qty} AS DOUBLE) * {factor}"
+            return f"{number_sql(qty, line.mark('quantity'))} * {factor}"
         if source.name == "non_item_line":
             product = concept("product_name") or concept("entity_name")
             pattern = vocab.conventions.get("non_item_line")
@@ -188,11 +192,11 @@ def _status_events(binding: GoldBinding, line: SilverSource | None, header: Silv
                 events.append(f"SELECT {key} AS k, {status_sql(vocab, q(col))} AS state FROM ({sql})")
         qty = src.col("quantity")
         if qty is not None and "negative_quantity" in evidence:
-            events.append(f"SELECT {key} AS k, 'tra_hang' AS state FROM ({sql}) WHERE TRY_CAST({q(qty)} AS DOUBLE) < 0")
+            events.append(f"SELECT {key} AS k, 'tra_hang' AS state FROM ({sql}) WHERE {number_sql(q(qty), src.mark('quantity'))} < 0")
         returned = src.col("returned_quantity")
         if returned is not None:
             events.append(f"SELECT {key} AS k, 'tra_hang' AS state FROM ({sql}) "
-                          f"WHERE TRY_CAST({q(returned)} AS DOUBLE) > 0")
+                          f"WHERE {number_sql(q(returned), src.mark('returned_quantity'))} > 0")
     for name in binding.returns_sources:
         r = binding.sources[name]
         rk = r.col("order_id")
@@ -238,9 +242,9 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
     def bound(concept: str, gtype: GoldType) -> str | None:
         parts: list[str] = []
         if header is not None and header.col(concept) is not None:
-            parts.append(cast_sql(f"h.{q(header.col(concept) or '')}", gtype))
+            parts.append(cast_sql(f"h.{q(header.col(concept) or '')}", gtype, header.mark(concept)))
         if line is not None and line.col(concept) is not None:
-            parts.append(cast_sql(f"ln.{q('l__' + concept)}", gtype))
+            parts.append(cast_sql(f"ln.{q('l__' + concept)}", gtype, line.mark(concept)))
         if not parts:
             return None
         return parts[0] if len(parts) == 1 else f"COALESCE({', '.join(parts)})"
@@ -279,18 +283,22 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
 
 def build_gold(con: duckdb.DuckDBPyConnection, binding: GoldBinding, spec: GoldSpec,
                vocab: Vocabulary) -> GoldAvailability:
-    """Create the gold sales views the binding supports; returns what is available."""
+    """Create the gold sales tables the binding supports; returns what is available.
+
+    Tables, not views: values go through the Python VN parser once, not on every query.
+    """
+    register_vn_functions(con)
     avail = spec.availability(binding.bound(spec))
     line = binding.sources[binding.line_source] if binding.line_source else None
     header = binding.sources[binding.header_source] if binding.header_source else None
     lines_built = False
     if line is not None and "gold_order_line" in avail.tables:
-        _ = con.execute(f"CREATE OR REPLACE VIEW gold_order_line AS {_order_line_view(binding, line, spec, avail, vocab)}")
+        _ = con.execute(f"CREATE OR REPLACE TABLE gold_order_line AS {_order_line_view(binding, line, spec, avail, vocab)}")
         lines_built = True
     if "gold_order" in avail.tables and (line is not None or header is not None):
         sql = _order_view(binding, line if lines_built or line is not None else None, header, spec, avail, vocab,
                           lines_built)
-        _ = con.execute(f"CREATE OR REPLACE VIEW gold_order AS {sql}")
+        _ = con.execute(f"CREATE OR REPLACE TABLE gold_order AS {sql}")
     built = {t for t in BUILT_TABLES if t in avail.tables}
     if not lines_built:
         built.discard("gold_order_line")

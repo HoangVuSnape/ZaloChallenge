@@ -153,6 +153,7 @@ Mỗi SME ghi binding JSON vào `data/derived/pipeline_audit/<run>/bindings/`. B
 | gold v4 | 336/344 | 13/14 có `gold_order` |
 | **gold v5** | **340/340** (revenue 143/143, cancel_rate 101/101, cancel_count 81/81, order_count 15/15) | 13/14 có `gold_order` |
 | gold v5, đọc qua `cube_sales` dựng trên gold (ADR 0003 bước 1) | 340/340, cùng câu với gold | 13/14 có `cube_sales` |
+| gold-t03: ép kiểu theo khái niệm qua parser VN, gold materialize (ticket gold-cleaning 03) | 340/340 qua gold và `cube_sales` | 13/14 có `gold_order`; binding giống hệt bản trước |
 
 Từ ADR 0003 bước 2, engine cũ (`cube_builder` + `TableClassifier`) đã bị xoá; script chỉ còn engine gold và luôn chấm cả hai đường (gold và `cube_sales`). Cờ `--engine` không còn.
 
