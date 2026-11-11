@@ -10,3 +10,4 @@ Blocked by: 03, 04, 05
 - [ ] Thêm cột `_file`, `_sheet`, `_row_no`, `_sheet_year` cho mọi bảng silver; gold áp `_sheet_year` cho ngày không ghi năm.
 - [ ] Cập nhật các consumer còn đọc silver đã ép kiểu (hồ sơ giá trị trong `binding`, `testing/data_auditor.py`…).
 - [ ] Gate 05 không thêm cờ; train 340/340.
+- [ ] dev_011 `I2_codes` (7 638 trong baseline): silver đọc mã đơn `1`, `10`, `100` thành số nên gold ghi `1.0`, `10.0`. Silver giữ text thì mã đúng; hạ baseline về 0 bằng `invariant_gate --update-baseline` và ghi lý do.

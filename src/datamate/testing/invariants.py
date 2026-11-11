@@ -16,7 +16,6 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import polars as pl
 
 from datamate.core.types import CleanedTable
-from datamate.ingestion.cleaner import DataCleaner
 from datamate.ingestion.vn_normalizer import VNNormalizer
 
 
@@ -46,6 +45,16 @@ SUMMARY_LEAKAGE_REGEX = re.compile(
     r"(?:cộng\s*ngày\s*\d|tổng\s*ngày\s*\d|cộng\s*tháng\s*\d|tổng\s*tháng\s*\d|tổng\s*cộng|grand\s*total|"
     r"(?:tổng|cộng)\s*\d{1,2}/\d{1,2}))"
 )
+
+
+def _non_empty_rows(df: pl.DataFrame) -> pl.DataFrame:
+    """Rows with at least one non-blank cell."""
+    if df.is_empty() or df.width == 0:
+        return df
+    mask = ~pl.all_horizontal([
+        pl.col(c).is_null() | (pl.col(c).cast(pl.String, strict=False).str.strip_chars() == "") for c in df.columns
+    ])
+    return df.filter(mask)
 
 
 def _is_extractable_string(val_str: str, is_numeric_col: bool, is_date_col: bool) -> bool:
@@ -138,9 +147,8 @@ def check_zero_unexpected_nan(
                     for c in raw_cols
                 ]
             )
+            # Silver keeps every non-empty row (ADR 0003): no summary pruning to replay here.
             filtered_raw = indexed_raw.filter(non_empty_mask)
-            # Apply summary pruning
-            filtered_raw, _ = DataCleaner.prune_summary_rows(filtered_raw)
 
             if filtered_raw.height == cleaned_df.height:
                 aligned_raw = filtered_raw
@@ -268,10 +276,8 @@ def check_row_retention_anomaly(
 
     # If raw_df is provided and pruning occurred, inspect what was dropped
     if raw_df is not None and pruned_rows > 0:
-        # Reconstruct dropped summary mask
-        non_empty, _, _ = DataCleaner.strip_empty_rows_and_columns(raw_df)
-        if stats.ffill_applied:
-            non_empty, _ = DataCleaner.apply_forward_fill(non_empty)
+        # Reconstruct dropped summary mask on the raw non-empty rows (no pipeline code: ADR 0003).
+        non_empty = _non_empty_rows(raw_df)
 
         # Audit rows that were dropped by summary pruning
         # Any dropped row with valid positive quantity and price is a false positive!
