@@ -1,0 +1,394 @@
+"""Bind an SME's silver tables to gold concepts: which table and column carries what.
+
+Steps, all driven by the global vocabulary and the SME's own README (never by business id):
+
+1. **Silver sources.** Tables that are one logical source (monthly files, the same README section)
+   are grouped and read as one ``UNION ALL BY NAME`` with ``_src`` / ``_ord`` keeping file order.
+2. **Column concepts.** Each column gets a concept from its README description (longest phrase),
+   else from its header; a value check then rejects columns whose contents contradict the concept
+   (amounts that are mostly zero, dates that do not parse, ...). One column per concept per source.
+3. **Gold sources.** Vocabulary grains decide which source feeds ``gold_order_line``, which is the
+   order header for ``gold_order`` (covering the line source's order ids) and which lists returns.
+
+The result, ``GoldBinding``, is plain data with ``to_dict()`` for logs; ``gold_builder`` turns it
+into DuckDB views. Design: docs/01_architecture/cube_specs/08_gold_layer_spec.md.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+import duckdb
+
+from datamate.core.text import fold
+from datamate.core.types import CleanedTable
+from datamate.ingestion.readme_parser import ReadmeDoc
+from datamate.semantic.gold import GoldSpec
+from datamate.semantic.metadata import ConceptType, Grain, Vocabulary, readme_facts
+from datamate.semantic.temporal_unifier import TemporalUnifier
+from datamate.storage.duckdb_manager import DuckDBManager
+
+# Value checks: a bound column must look like its concept.
+MIN_CAST_SHARE = 0.8            # numeric / date concepts: share of non-null cells that cast
+MAX_ZERO_SHARE = 0.5            # amounts that are real values, not optional discounts
+MAX_STATUS_DISTINCT = 50        # a status column is a short code list...
+MIN_HEADER_KEY_COVERAGE = 0.5   # an order header must cover this share of the line source's orders
+ZERO_SENSITIVE = frozenset({
+    "line_amount", "order_goods_amount", "order_total_payable", "unit_price", "quantity",
+    "payment_amount", "purchase_line_amount",
+})
+NUMERIC_TYPES = frozenset({ConceptType.MONEY, ConceptType.NUMBER})
+# Grains more specific than "order": a source satisfying one of them is not an order header.
+NOT_ORDER_HEADER = ("order_line", "payment", "delivery", "purchase_line", "customer", "product", "stock",
+                    "sale_lot", "price_change", "expense", "unit_conversion")
+_IGNORED_COLUMNS = re.compile(r"^(col_\d+|_source_sheet|_inferred_month)$")
+_PART_NO = re.compile(r"_(\d{1,2}|(19|20)\d\d)(?=_|$)")   # export_1, export_2, sales_2026
+
+
+def q(name: str) -> str:
+    """Quote a SQL identifier."""
+    return '"' + name.replace('"', '""') + '"'
+
+
+def date_sql(expr: str) -> str:
+    return (f"COALESCE(TRY_CAST({expr} AS DATE), TRY_CAST(TRY_STRPTIME(CAST({expr} AS VARCHAR), "
+            "['%d/%m/%Y', '%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%d-%m-%Y', '%Y/%m/%d']) AS DATE))")
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnBinding:
+    column: str
+    concept: str
+    via: str                 # "readme" | "header"
+    detail: str              # README description or header text
+
+
+@dataclass(frozen=True, slots=True)
+class Rejected:
+    column: str
+    concept: str
+    reason: str
+
+
+@dataclass
+class SilverSource:
+    name: str
+    tables: tuple[str, ...]                      # DuckDB table names
+    files: tuple[str, ...]
+    rows: int
+    columns: tuple[str, ...]
+    readme_described: bool
+    concepts: dict[str, ColumnBinding] = field(default_factory=lambda: {})
+    rejected: list[Rejected] = field(default_factory=lambda: [])
+
+    def sql(self) -> str:
+        parts = [f"SELECT *, {i} AS _src, rowid AS _ord FROM {q(t)}" for i, t in enumerate(self.tables)]
+        return " UNION ALL BY NAME ".join(parts)
+
+    def col(self, concept: str) -> str | None:
+        b = self.concepts.get(concept)
+        return b.column if b else None
+
+    def satisfies(self, grain: Grain) -> bool:
+        if any(f in self.concepts for f in grain.forbids):
+            return False
+        return any(all(c in self.concepts for c in group) for group in grain.requires_any)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "tables": list(self.tables), "files": list(self.files), "rows": self.rows,
+            "readme_described": self.readme_described,
+            "concepts": {k: {"column": b.column, "via": b.via, "detail": b.detail} for k, b in self.concepts.items()},
+            "rejected": [{"column": r.column, "concept": r.concept, "reason": r.reason} for r in self.rejected],
+        }
+
+
+@dataclass
+class GoldBinding:
+    sources: dict[str, SilverSource]
+    line_source: str | None = None
+    header_source: str | None = None
+    header_coverage: float | None = None
+    returns_sources: list[str] = field(default_factory=lambda: [])
+    status_evidence: tuple[str, ...] = ()
+    unit_factors: dict[tuple[str, str], float] = field(default_factory=lambda: {})   # (folded product, folded unit)
+    notes: list[str] = field(default_factory=lambda: [])
+
+    def bound(self, gold: GoldSpec) -> dict[str, frozenset[str]]:
+        """Concepts available per gold table, for ``GoldSpec.availability``."""
+        line = self.sources[self.line_source] if self.line_source else None
+        header = self.sources[self.header_source] if self.header_source else None
+        result: dict[str, frozenset[str]] = {}
+        if line is not None:
+            # order_id always exists: lines without one become one-line orders (gold_builder._oid).
+            result["gold_order_line"] = frozenset(line.concepts) | {"order_id"}
+        order_concepts = {s for col in gold.tables["gold_order"].columns.values() for s in col.sources}
+        order_bound = set(header.concepts) if header else set()
+        if line is not None:
+            order_bound |= set(line.concepts) & order_concepts
+            order_bound.add("order_id")          # lines without ids become one-line orders
+        if order_bound:
+            result["gold_order"] = frozenset(order_bound)
+        return result
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "line_source": self.line_source, "header_source": self.header_source,
+            "header_coverage": self.header_coverage, "returns_sources": self.returns_sources,
+            "status_evidence": list(self.status_evidence),
+            "unit_factors": {f"{p} | {u}": f for (p, u), f in self.unit_factors.items()},
+            "notes": self.notes,
+            "sources": {k: s.to_dict() for k, s in self.sources.items()},
+        }
+
+
+# ---------------------------------------------------------------------------------------------
+# 1. Silver sources
+# ---------------------------------------------------------------------------------------------
+
+def _section_index(doc: ReadmeDoc | None, table: CleanedTable) -> int | None:
+    if doc is None:
+        return None
+    for i, section in enumerate(doc.sections):
+        if section.matches(table.original_file, table.sheet_name):
+            return i
+    return None
+
+
+def _readme_descriptions(doc: ReadmeDoc | None, table: CleanedTable) -> dict[str, str]:
+    """Folded column name -> README text. Section columns win over notes, table notes over global ones."""
+    if doc is None:
+        return {}
+    found: dict[str, str] = {}
+    for note in doc.column_notes:
+        if note.table is None:
+            found[fold(note.column)] = note.text
+    for key in (table.sheet_name, Path(table.original_file).stem):
+        found.update({fold(c): t for c, t in doc.notes_for_table(key).items()})
+    found.update({fold(c): d for c, d in doc.columns_for(table.original_file, table.sheet_name).items()})
+    return found
+
+
+def silver_sources(tables: Mapping[str, CleanedTable], loaded: Mapping[str, str],
+                   doc: ReadmeDoc | None) -> dict[str, SilverSource]:
+    """Group loaded silver tables into logical sources. ``loaded`` maps table name -> DuckDB name."""
+    groups: dict[tuple[int | None, str], list[CleanedTable]] = {}
+    for name, table in tables.items():
+        if name not in loaded or table.df.width == 0 or table.df.height == 0:
+            continue
+        key = (_section_index(doc, table), TemporalUnifier.strip_temporal_tag(table.table_name))
+        groups.setdefault(key, []).append(table)
+    # The same columns and either the same README section (sheets T1, T2...) or the same name once
+    # part numbers are dropped (export_1, export_2): one source.
+    merged: dict[tuple[int | None, str], list[CleanedTable]] = {}
+    for (section, tag), members in groups.items():
+        signature = frozenset(fold(c) for c in members[0].df.columns)
+        target = next((k for k, v in merged.items()
+                       if frozenset(fold(c) for c in v[0].df.columns) == signature
+                       and ((section is not None and k[0] == section) or _PART_NO.sub("", k[1]) == _PART_NO.sub("", tag))),
+                      None)
+        merged.setdefault(target or (section, tag), []).extend(members)
+
+    sources: dict[str, SilverSource] = {}
+    for (section, tag), members in merged.items():
+        members.sort(key=lambda t: t.table_name)
+        columns: list[str] = []
+        for t in members:
+            columns.extend(c for c in t.df.columns if c not in columns)
+        name = tag if tag not in sources else f"{tag}_{len(sources)}"
+        sources[name] = SilverSource(
+            name=name, tables=tuple(loaded[t.table_name] for t in members),
+            files=tuple(dict.fromkeys(t.original_file for t in members)),
+            rows=sum(t.df.height for t in members), columns=tuple(columns),
+            readme_described=section is not None or any(_readme_descriptions(doc, t) for t in members),
+        )
+    return sources
+
+
+# ---------------------------------------------------------------------------------------------
+# 2. Column concepts
+# ---------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class _Candidate:
+    column: str
+    concept: str
+    via: str
+    detail: str
+    span: int
+
+
+def _candidates(source: SilverSource, members: Sequence[CleanedTable], doc: ReadmeDoc | None,
+                vocab: Vocabulary) -> list[_Candidate]:
+    descriptions: dict[str, str] = {}
+    for t in members:
+        for k, v in _readme_descriptions(doc, t).items():
+            descriptions.setdefault(k, v)
+    found: list[_Candidate] = []
+    for column in source.columns:
+        if _IGNORED_COLUMNS.match(column):
+            continue
+        text = descriptions.get(fold(column))
+        if text is not None:
+            hit = vocab.match_readme(text)
+            if hit is not None:
+                found.append(_Candidate(column, hit.concept, "readme", text, hit.span))
+                continue
+        concept = vocab.match_header(column)
+        if concept is not None:
+            found.append(_Candidate(column, concept, "header", column, 0))
+    return [c for c in found if c.concept != "empty_column"]
+
+
+def _value_check(con: duckdb.DuckDBPyConnection, source: SilverSource, cands: list[_Candidate],
+                 vocab: Vocabulary) -> dict[tuple[str, str], str]:
+    """Reason a candidate is rejected, keyed (column, concept); absent = accepted."""
+    checks: list[tuple[_Candidate, str]] = []
+    exprs: list[str] = []
+    for c in cands:
+        ctype = vocab.concepts[c.concept].type
+        col = q(c.column)
+        exprs.append(f"COUNT({col})")
+        checks.append((c, "nonnull"))
+        if ctype in NUMERIC_TYPES:
+            exprs += [f"COUNT(TRY_CAST({col} AS DOUBLE))", f"COUNT(*) FILTER (WHERE TRY_CAST({col} AS DOUBLE) = 0)"]
+            checks += [(c, "numeric"), (c, "zero")]
+        elif ctype is ConceptType.DATE:
+            exprs.append(f"COUNT({date_sql(col)})")
+            checks.append((c, "date"))
+    if not exprs:
+        return {}
+    row = con.execute(f"SELECT {', '.join(exprs)} FROM ({source.sql()})").fetchone() or ()
+    stats: dict[tuple[str, str], dict[str, int]] = {}
+    for (c, kind), value in zip(checks, row):
+        stats.setdefault((c.column, c.concept), {})[kind] = int(value or 0)
+
+    reasons: dict[tuple[str, str], str] = {}
+    for c in cands:
+        s = stats.get((c.column, c.concept), {})
+        nonnull = s.get("nonnull", 0)
+        ctype = vocab.concepts[c.concept].type
+        if nonnull == 0:
+            reasons[(c.column, c.concept)] = "empty"
+        elif ctype in NUMERIC_TYPES and s.get("numeric", 0) < MIN_CAST_SHARE * nonnull:
+            reasons[(c.column, c.concept)] = f"not numeric ({s.get('numeric', 0)}/{nonnull})"
+        elif c.concept in ZERO_SENSITIVE and s.get("zero", 0) > MAX_ZERO_SHARE * nonnull:
+            reasons[(c.column, c.concept)] = f"mostly zero ({s.get('zero', 0)}/{nonnull})"
+        elif ctype is ConceptType.DATE and s.get("date", 0) < MIN_CAST_SHARE * nonnull:
+            reasons[(c.column, c.concept)] = f"not dates ({s.get('date', 0)}/{nonnull})"
+        elif c.concept == "order_status":
+            values = [r[0] for r in con.execute(
+                f"SELECT DISTINCT CAST({q(c.column)} AS VARCHAR) FROM ({source.sql()}) LIMIT {MAX_STATUS_DISTINCT + 1}"
+            ).fetchall()]
+            if len(values) > MAX_STATUS_DISTINCT and all(
+                    vocab.canonical_status(v) == vocab.default_order_status for v in values):
+                reasons[(c.column, c.concept)] = "free text, no status values"
+    return reasons
+
+
+def bind_columns(con: duckdb.DuckDBPyConnection, source: SilverSource, members: Sequence[CleanedTable],
+                 doc: ReadmeDoc | None, vocab: Vocabulary) -> None:
+    """Fill ``source.concepts`` / ``source.rejected``: one checked column per concept."""
+    cands = _candidates(source, members, doc, vocab)
+    reasons = _value_check(con, source, cands, vocab)
+    by_concept: dict[str, list[_Candidate]] = {}
+    for c in cands:
+        if (c.column, c.concept) in reasons:
+            source.rejected.append(Rejected(c.column, c.concept, reasons[(c.column, c.concept)]))
+        else:
+            by_concept.setdefault(c.concept, []).append(c)
+    taken: set[str] = set()
+    for concept, options in by_concept.items():
+        options.sort(key=lambda c: (c.via != "readme", -c.span, source.columns.index(c.column)))
+        winner = next((o for o in options if o.column not in taken), None)
+        if winner is None:
+            continue
+        taken.add(winner.column)
+        source.concepts[concept] = ColumnBinding(winner.column, concept, winner.via, winner.detail)
+        for loser in options:
+            if loser is not winner:
+                source.rejected.append(Rejected(loser.column, concept, f"lost to {winner.column}"))
+
+
+# ---------------------------------------------------------------------------------------------
+# 3. Gold sources
+# ---------------------------------------------------------------------------------------------
+
+def _coverage(con: duckdb.DuckDBPyConnection, line: SilverSource, header: SilverSource) -> float:
+    lk = f"NULLIF(TRIM(CAST({q(line.col('order_id') or '')} AS VARCHAR)), '')"
+    hk = f"NULLIF(TRIM(CAST({q(header.col('order_id') or '')} AS VARCHAR)), '')"
+    row = con.execute(f"""
+        WITH l AS (SELECT DISTINCT {lk} AS k FROM ({line.sql()}) WHERE {lk} IS NOT NULL),
+             h AS (SELECT DISTINCT {hk} AS k FROM ({header.sql()}) WHERE {hk} IS NOT NULL)
+        SELECT COUNT(*) FILTER (WHERE k IN (SELECT k FROM h)), COUNT(*) FROM l""").fetchone() or (0, 0)
+    return (row[0] / row[1]) if row[1] else 0.0
+
+
+def choose_sources(con: duckdb.DuckDBPyConnection, binding: GoldBinding, vocab: Vocabulary, gold: GoldSpec) -> None:
+    line_concepts = {s for c in gold.tables["gold_order_line"].columns.values() for s in c.sources}
+    order_concepts = {s for c in gold.tables["gold_order"].columns.values() for s in c.sources}
+    sources = binding.sources
+
+    lines = [s for s in sources.values() if s.satisfies(vocab.grains["order_line"])]
+    if not lines:
+        # A sales book with no order ids: each row is a sale (one-line order), if it is dated.
+        grain = vocab.grains["order_line"]
+        lines = [s for s in sources.values()
+                 if ("order_date" in s.concepts or "order_datetime" in s.concepts)
+                 and not any(f in s.concepts for f in grain.forbids)
+                 and any(all(c in s.concepts or c == "order_id" for c in g) for g in grain.requires_any)]
+        if lines:
+            binding.notes.append("line source has no order ids: each row is one order")
+    lines.sort(key=lambda s: (s.readme_described, len(line_concepts & set(s.concepts)), s.rows), reverse=True)
+    line = lines[0] if lines else None
+    binding.line_source = line.name if line else None
+    if len(lines) > 1:
+        binding.notes.append(f"other line candidates: {[s.name for s in lines[1:]]}")
+
+    pattern = vocab.conventions.get("returns_table")
+
+    def is_returns(s: SilverSource) -> bool:
+        return pattern is not None and any(pattern.search(fold(t)) for t in (s.name, *s.tables))
+
+    specific = [vocab.grains[g] for g in NOT_ORDER_HEADER if g in vocab.grains]
+    headers = [s for s in sources.values() if s is not line and s.satisfies(vocab.grains["order"])
+               and not any(s.satisfies(g) for g in specific) and not is_returns(s)]
+    best: tuple[float, int, int, SilverSource] | None = None
+    for h in headers:
+        cov = _coverage(con, line, h) if line is not None and line.col("order_id") else 1.0
+        if cov < MIN_HEADER_KEY_COVERAGE:
+            binding.notes.append(f"header {h.name} skipped: covers {cov:.0%} of line orders")
+            continue
+        rank = (cov, len(order_concepts & set(h.concepts)), h.rows, h)
+        if best is None or rank[:3] > best[:3]:
+            best = rank
+    if best is not None:
+        binding.header_source, binding.header_coverage = best[3].name, round(best[0], 4)
+
+    binding.returns_sources = [
+        s.name for s in sources.values()
+        if s.name not in (binding.line_source, binding.header_source) and "order_id" in s.concepts and is_returns(s)
+    ]
+
+
+def bind_sme(con: duckdb.DuckDBPyConnection, tables: Mapping[str, CleanedTable], loaded: Mapping[str, str],
+             doc: ReadmeDoc | None, vocab: Vocabulary, gold: GoldSpec) -> GoldBinding:
+    """Discover the gold binding of one SME whose silver tables are already loaded in ``con``."""
+    sources = silver_sources(tables, loaded, doc)
+    by_db = {loaded[n]: t for n, t in tables.items() if n in loaded}
+    for source in sources.values():
+        bind_columns(con, source, [by_db[t] for t in source.tables], doc, vocab)
+    binding = GoldBinding(sources)
+    if doc is not None:
+        binding.status_evidence = readme_facts(doc, vocab).status_evidence
+        binding.unit_factors = {(fold(u.product), fold(u.big_unit)): u.factor for u in doc.unit_conversions}
+    choose_sources(con, binding, vocab, gold)
+    return binding
+
+
+def load_silver(con: duckdb.DuckDBPyConnection, tables: Mapping[str, CleanedTable]) -> dict[str, str]:
+    """Load cleaned tables as physical DuckDB tables; returns table name -> DuckDB name."""
+    return DuckDBManager.load_tables(con, dict(tables), create_normalized_views=False)

@@ -98,7 +98,23 @@ Danh sách cột đầy đủ, kèm mô tả: `src/datamate/resources/semantic/g
 
 ## 5. Binding và availability
 
-Binding cho mỗi SME (bước tiếp theo, chưa làm) quyết định khái niệm nào được gán cho bảng gold nào, kèm bằng chứng. Ví dụ:
+Đã cài cho `gold_order` và `gold_order_line`:
+- `semantic/binding.py` (`bind_sme`): gom bảng silver thành nguồn, gán cột → khái niệm, chọn nguồn theo grain;
+- `semantic/gold_builder.py` (`build_gold`): sinh view và cài các phép suy ra.
+
+Kết quả trên train và public: `docs/04_experiments/11_all_sme_pipeline_audit.md` §10.
+
+Thứ tự gán khái niệm cho cột:
+1. Mô tả trong README, cụm khớp dài nhất thắng.
+2. Tên cột: có tách CamelCase và bỏ phần trong ngoặc.
+3. Kiểm tra giá trị: số phải ép được kiểu; cột tiền không được phần lớn bằng 0; ngày phải parse được; cột trạng thái phải là danh sách mã ngắn.
+
+Chọn nguồn:
+- **Nguồn dòng hàng** là nguồn thoả grain `order_line`, ưu tiên nguồn có mô tả README rồi tới nguồn có nhiều khái niệm hơn.
+- **Header đơn** phải thoả grain `order`, không thoả grain cụ thể hơn (thanh toán, giao hàng, nhập hàng, khách…) và phủ ít nhất 50% mã đơn của nguồn dòng hàng.
+- **Bảng trả hàng** được nhận diện theo tên bảng, khớp convention `returns_table` trong `vocabulary.yaml`.
+
+Binding cho mỗi SME quyết định khái niệm nào được gán cho bảng gold nào, kèm bằng chứng. Ví dụ:
 ```json
 {"gold_order": {"order_id": "silver.danh_sach_hoa_don.\"Mã HĐ\"", "order_goods_amount": "...\"Tiền hàng\""},
  "gold_order_line": {"...": "..."}}
@@ -121,8 +137,10 @@ Chỉ số cần bảng hoặc cột không có thì abstain thay vì đoán.
 
 ## 7. Việc tiếp theo
 
-1. **Binding** silver → gold cho `gold_order` và `gold_order_line`: đọc README → tên cột → giá trị. Thay `TableClassifier` và các nhánh A/B/C của `cube_builder`; `cube_sales` thành view nối `gold_order_line` với `gold_order`.
-2. **Gold builder**: sinh `CREATE VIEW gold_* AS SELECT ...` từ binding và cài các phép suy ra; ghi binding và availability vào log.
+1. ~~Binding và gold builder cho `gold_order`, `gold_order_line`~~ (xong, 336/344 câu mẫu train).
+   - Còn lại: chuyển `cube_sales` thành view trên gold.
+   - Còn lại: bỏ `TableClassifier` và các nhánh A/B/C.
+2. Đơn không có mã (sổ ghi theo phiếu, ví dụ sổ sửa xe): mỗi dòng có ngày là một đơn, tương tự sổ bán không mã.
 3. Các bảng còn lại theo thứ tự số câu: tồn kho → công nợ → nhập hàng → lô/hạn dùng → giá vốn/lãi → giao hàng, chi phí.
 4. Đưa `metrics.yaml` sang đọc gold thay cho `cube_*`; `requires` của chỉ số trỏ tới cột gold.
 5. Bất biến ở mức gold: mỗi đơn đúng một trạng thái; tổng dòng = tiền hàng của đơn khi có cả hai; số lượng cơ bản = số lượng × hệ số.

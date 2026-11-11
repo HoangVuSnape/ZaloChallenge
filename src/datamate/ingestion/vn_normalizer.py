@@ -242,10 +242,16 @@ class VNNormalizer:
                 val_str = val_str[: -len(word)].strip()
                 break
 
-        # Remove currency symbols and spaces
-        cleaned = re.sub(r"[đĐvndVND\$\s%]", "", val_str)
+        # Remove currency markers at either end only ("1.250.000 đ", "VNĐ 500", "500d", "$5", "15%"),
+        # then spaces. Letters inside a value mean it is a code ("D1", "ND5"), not a number.
+        cleaned = re.sub(r"(?i)^(vn[dđ]|đ|\$)\s*|(?<=\d)\s*(vn[dđ]|đ|d|\$|%)$", "", val_str.strip())
+        cleaned = re.sub(r"\s", "", cleaned)
         if not cleaned:
             return None
+        # With a multiplier word a single comma is the decimal mark: "3,035tr" = 3.035 triệu.
+        if multiplier != 1.0 and re.fullmatch(r"\d+,\d+", cleaned):
+            res = float(cleaned.replace(",", ".")) * multiplier
+            return -res if is_negative else res
 
         # Check infix multiplier words / abbreviations (e.g. "1tr440", "409tr663", "25k5", "-2tr150")
         m_infix = re.match(

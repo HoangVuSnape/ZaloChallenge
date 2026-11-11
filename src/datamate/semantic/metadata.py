@@ -31,6 +31,8 @@ from datamate.ingestion.readme_parser import ReadmeDoc
 __all__ = ["fold"]  # re-exported for callers that match against the vocabulary
 
 RESOURCE_DIR = Path(__file__).resolve().parent.parent / "resources" / "semantic"
+_CAMEL = re.compile(r"(?<=[a-zà-ỹđ0-9])(?=[A-ZÀ-ỸĐ])")
+_PAREN = re.compile(r"\([^)]*\)")
 
 
 class MetadataError(ValueError):
@@ -168,10 +170,16 @@ class Vocabulary:
 
     def match_header(self, column: str) -> str | None:
         """Concept listing ``column`` (folded, spaces as ``_``) among its headers; first in file order."""
-        key = fold(column).replace(" ", "_")
-        for concept in self.concepts.values():
-            if key in concept.header:
-                return concept.name
+        keys = [fold(column).replace(" ", "_")]
+        split = fold(_CAMEL.sub(" ", column)).replace(" ", "_")     # MaDonHang -> ma_don_hang
+        bare = fold(_PAREN.sub(" ", column)).replace(" ", "_")      # "Thành tiền (đ)" -> thanh_tien
+        for extra in (split, bare):
+            if extra and extra not in keys:
+                keys.append(extra)
+        for key in keys:
+            for concept in self.concepts.values():
+                if key in concept.header:
+                    return concept.name
         return None
 
     def canonical_status(self, raw: object) -> str:
@@ -228,9 +236,10 @@ def load_vocabulary(path: Path | None = None) -> Vocabulary:
         raise MetadataError("default_order_status must not also have a pattern")
 
     conv = _mapping(data["conventions"], "conventions")
-    _keys(conv, "conventions", {"data_end_date", "status_evidence"})
-    conventions = {"data_end_date": _regex(_str(conv["data_end_date"], "conventions.data_end_date"),
-                                           "conventions.data_end_date")}
+    optional = ("returns_table", "non_item_line", "total_row")
+    _keys(conv, "conventions", {"data_end_date", "status_evidence"}, set(optional))
+    conventions = {k: _regex(_str(conv[k], f"conventions.{k}"), f"conventions.{k}")
+                   for k in ("data_end_date", *optional) if k in conv}
     evidence = {k: _regex(_str(v, f"conventions.status_evidence.{k}"), f"conventions.status_evidence.{k}")
                 for k, v in _mapping(conv["status_evidence"], "conventions.status_evidence").items()}
     return Vocabulary(concepts, grains, tuple(states), default_state, conventions, evidence)

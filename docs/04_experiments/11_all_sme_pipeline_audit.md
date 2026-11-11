@@ -132,11 +132,61 @@ Chi tiết thiết kế ở [07_semantic_metadata_yaml_design.md](../01_architec
 - [x] Script audit cho mọi SME của hai split.
 - [x] Bỏ dòng trùng trong cùng đơn (rulebook §8).
 - [x] Parser README + vocabulary gán khái niệm cho cột (97,3%). Xem thiết kế 07 §10.1.
-- [ ] Discovery: dùng các khái niệm đó để sinh binding, thay `TableClassifier` dựa trên tên.
+- [x] Discovery: dùng các khái niệm đó để sinh binding (`semantic/binding.py`), xem §10.
 - [ ] Lọc dòng tiêu đề lặp lại trong dữ liệu.
-- [ ] Trạng thái đơn đa nguồn.
-- [ ] Gộp file/sheet tách theo hậu tố hoặc năm, theo schema chứ không theo tên.
-- [ ] Thêm unittest chạy bất biến chung trên mọi SME có sẵn (tự bỏ qua nếu không có `data/`).
+- [x] Trạng thái đơn đa nguồn: cột trạng thái, ghi chú, số lượng âm, số lượng trả, bảng trả hàng.
+- [x] Gộp file/sheet tách theo hậu tố hoặc năm, theo schema chứ không theo tên.
+- [x] Unittest dựng gold trên mọi SME có sẵn (`tests/test_gold_binding.py::TestLocalSmes`).
+
+## 10. Engine gold (silver → binding → `gold_order`, `gold_order_line`)
+
+Chạy:
+```
+uv run python -m scripts.experiments.business_data.audit_all_smes --split train --engine gold
+```
+Mỗi SME ghi binding JSON vào `data/derived/pipeline_audit/<run>/bindings/`. Binding gồm: nguồn nào, cột nào → khái niệm nào, bằng chứng (README hay header), các cột bị loại kèm lý do.
+
+| Engine | Câu mẫu train đúng | SME public có bảng đơn |
+|---|---|---|
+| `cube_builder` + `TableClassifier` (cũ) | 166/278 | 8/14 có `cube_sales` |
+| gold v1 | 232/249 | — |
+| gold v4 | 336/344 | 13/14 có `gold_order` |
+| **gold v5** | **340/340** (revenue 143/143, cancel_rate 101/101, cancel_count 81/81, order_count 15/15) | 13/14 có `gold_order` |
+
+Mẫu số khác nhau vì engine cũ không dựng được cube cho nhiều SME nên các câu đó không được chấm. Tính trên số câu đúng: 166 → 336.
+
+### Các bản sửa tổng quát từ v1 đến v4
+
+Mỗi bản sửa là một quy tắc chung, không gắn với SME nào:
+
+| Vấn đề | Quy tắc |
+|---|---|
+| `TIMESTAMP + TIME` lỗi trên DuckDB | Ghép ngày với giờ bằng `DATE + TIME` |
+| Header chỉ có "thời điểm tạo", không có cột ngày | Grain `order` nhận cả `order_datetime` |
+| File tách `_1`, `_2`, `_2026` | Gộp khi cùng bộ cột và cùng tên sau khi bỏ số phần hoặc năm |
+| Tên cột SQLite viết CamelCase (`MaHoaDon`) | Tách CamelCase trước khi so header |
+| Tên cột có chú thích (`Thành tiền (đ)`) | Bỏ phần trong ngoặc khi so header; thêm biến thể header phổ biến |
+| Silver đọc `"D1"` thành 1 | `parse_vn_number` chỉ bỏ ký hiệu tiền ở hai đầu chuỗi |
+| Silver đọc `"3,035tr"` thành 3.035.000.000 | Có đơn vị tr/k/tỷ thì dấu phẩy là dấu thập phân |
+| Dòng tổng của sheet mang mã đơn ffill của dòng trên | Dòng không có hàng và không có số lượng thì không phải dòng hàng |
+| Dòng `Cộng` cuối mỗi sheet tháng (tên hàng = "Cộng", không có số lượng): doanh thu gấp ~2 lần (v5) | Convention `total_row` trong `vocabulary.yaml`: dòng không có số lượng mà tên hàng là nhãn tổng thì bị bỏ |
+
+v4 còn 8 câu sai, tất cả đã được giải thích:
+- **4 câu doanh thu của biz_105**: lỗi dòng `Cộng` ở bảng trên. Sau khi sửa, cả 4 tháng khớp chính xác.
+- **4 câu do mẫu kiểm tra bắt nhầm** ("bình quaan mỗi đơn", "có mấy đơn có dthu từ 560.000 trowr leen", "dthu các đơn trả bằng tiền tươi"). Tính đúng câu hỏi thật trên gold thì ra đúng đáp án:
+  - biz_102: 178.911;
+  - biz_108: 166.209;
+  - biz_117: 342 đơn;
+  - biz_129: tổng đơn `cash` = 204.504.500.
+
+  Bộ lọc mẫu trong script đã được sửa để không chấm nhầm các câu này.
+
+### Còn lại
+
+- **Public:**
+  - `dev_012` (garage) có một sổ sửa xe, mỗi dòng là một phiếu nhưng không có mã phiếu. Grain `order` cần `order_id`.
+  - `dev_009` chỉ có danh sách hoá đơn, không có chi tiết.
+  - `dev_014` lấy sổ nợ làm header đơn (phủ 100% mã đơn). Cần xem lại thứ tự ưu tiên của grain.
 
 > [!INFO] **Agent Attribution**
 > Tài liệu này được khởi tạo bởi **Claude Code (Claude Opus 5.5)** vào ngày 2026-11-10.
