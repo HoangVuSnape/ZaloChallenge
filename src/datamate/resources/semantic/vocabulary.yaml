@@ -353,7 +353,6 @@ concepts:
     readme: ['cot trong khong co du lieu']                               # 12
 
 # Rulebook §8: exactly four order states. Ordered; the first match wins, hoan_thanh is the default.
-# Must stay identical to datamate.semantic.cube_config.ORDER_STATUS_PATTERNS (a test checks it).
 order_status:
   - {state: huy, pattern: '\bhuy\b|cancel|khong giao duoc'}
   - {state: tra_hang, pattern: '\btra\b|hoan hang|return'}
@@ -365,6 +364,9 @@ conventions:
   data_end_date: 'du lieu co den het (\d{1,2}) (\d{1,2}) (\d{4})'
   # A table (folded name) that lists returned orders: its order ids are tra_hang evidence (§8).
   returns_table: '(?<![0-9a-z])(tra hang|tra lai|hoan hang|khach tra|return)'
+  # A header row printed again inside the data: at least this share (and two) of its filled cells
+  # equal, folded, the name of their own column. Every silver source read drops it.
+  repeated_header_share: 0.5
   # A total / subtotal row (folded label in an item column, no quantity): not a line, gold drops it.
   total_row: '^(cong|tong|tong cong|cong ngay|tong ngay|cong thang|tong thang|tong so|total|grand total|sum)( .*)?$'
   # Lines that are not goods (folded product name); gold flags them, metrics decide what to drop.

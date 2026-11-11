@@ -592,12 +592,25 @@ class TestTier4RealWorldSMEWorkloads(unittest.TestCase):
                     f"Expected >2,500 valid item rows, got only {df.height}."
                 )
 
-                # Verify that child items have their order IDs populated (not null)
-                self.assertEqual(
-                    df["Mã đơn hàng"].null_count(),
-                    0,
-                    "Mã đơn hàng must be 100% populated across all item rows via forward-fill."
-                )
+                # Row groups are filled in gold, by concept (ADR 0003): silver keeps the blank cells,
+                # and every gold line of the SME belongs to a real order, none to a one-line stand-in.
+                import duckdb
+                from datamate.ingestion.readme_parser import load_readme
+                from datamate.semantic.binding import bind_sme, load_silver
+                from datamate.semantic.gold import load_gold
+                from datamate.semantic.gold_builder import build_gold
+                from datamate.semantic.metadata import load_vocabulary
+                vocab = load_vocabulary()
+                gold = load_gold(vocab)
+                con = duckdb.connect()
+                binding = bind_sme(con, tables, load_silver(con, tables), load_readme(biz_dir), vocab, gold)
+                _ = build_gold(con, binding, gold, vocab)
+                row = con.execute("SELECT COUNT(*), COUNT(*) FILTER (WHERE order_id LIKE 'line-%') "
+                                  "FROM gold_order_line").fetchone()
+                assert row is not None
+                self.assertGreater(row[0], 2500)
+                self.assertEqual(row[1], 0, "Every item line must belong to its order (gold row groups).")
+                con.close()
         else:
             # Synthetic representation of biz_103 multi-item merged orders
             raw_biz_103 = pl.DataFrame({

@@ -33,6 +33,7 @@ from datamate.semantic.vn_sql import (
     date_sql,
     decide_decimal_mark,
     decimal_mark_sql,
+    fold_sql,
     number_sql,
     register_vn_functions,
 )
@@ -58,6 +59,11 @@ _PART_NO = re.compile(r"_(\d{1,2}|(19|20)\d\d)(?=_|$)")   # export_1, export_2, 
 def q(name: str) -> str:
     """Quote a SQL identifier."""
     return '"' + name.replace('"', '""') + '"'
+
+
+def _literal(text: str) -> str:
+    """Quote a SQL string literal."""
+    return "'" + text.replace("'", "''") + "'"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,10 +94,22 @@ class SilverSource:
     readme_described: bool
     concepts: dict[str, ColumnBinding] = field(default_factory=lambda: {})
     rejected: list[Rejected] = field(default_factory=lambda: [])
+    repeated_header_share: float | None = None   # vocabulary convention; None keeps every row
 
     def sql(self) -> str:
+        """All rows of the source with ``_src`` (table) / ``_ord`` (row), minus repeated header rows."""
         parts = [f"SELECT *, {i} AS _src, rowid AS _ord FROM {q(t)}" for i, t in enumerate(self.tables)]
-        return " UNION ALL BY NAME ".join(parts)
+        union = " UNION ALL BY NAME ".join(parts)
+        if self.repeated_header_share is None or not self.columns:
+            return union
+        cols = [c for c in self.columns if not _IGNORED_COLUMNS.match(c)]
+        filled = " + ".join(f"(NULLIF(TRIM(CAST({q(c)} AS VARCHAR)), '') IS NOT NULL)::INT" for c in cols)
+        same = " + ".join(
+            f"COALESCE({fold_sql(q(c))} = {fold_sql(_literal(c))} AND {fold_sql(_literal(c))} <> '', FALSE)::INT"
+            for c in cols)
+        return (f"SELECT * EXCLUDE (_hdr_same, _hdr_filled) FROM (SELECT *, {same} AS _hdr_same, "
+                f"{filled} AS _hdr_filled FROM ({union})) "
+                f"WHERE NOT (_hdr_same >= 2 AND _hdr_same >= {self.repeated_header_share} * _hdr_filled)")
 
     def col(self, concept: str) -> str | None:
         b = self.concepts.get(concept)
@@ -411,6 +429,8 @@ def bind_sme(con: duckdb.DuckDBPyConnection, tables: Mapping[str, CleanedTable],
     """Discover the gold binding of one SME whose silver tables are already loaded in ``con``."""
     register_vn_functions(con)
     sources = silver_sources(tables, loaded, doc)
+    for source in sources.values():
+        source.repeated_header_share = vocab.repeated_header_share
     by_db = {loaded[n]: t for n, t in tables.items() if n in loaded}
     for source in sources.values():
         bind_columns(con, source, [by_db[t] for t in source.tables], doc, vocab)

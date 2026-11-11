@@ -155,7 +155,9 @@ class WorkbookCensus:
                     original_file=file_path.name,
                     sheet_name=sheet,
                     is_excel=True,
-                    ffill=True,
+                    # Row groups are filled in gold, by concept (ADR 0003): a header-name guess here
+                    # filled the date but not an unaccented order-code column and split the groups.
+                    ffill=False,
                 )
                 cleaned.stats.header_offset = header_offset
                 tables.append(cleaned)

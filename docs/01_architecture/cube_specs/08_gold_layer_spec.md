@@ -49,8 +49,8 @@ Mỗi SME ghi dữ liệu một kiểu. Muốn phần sau (dịch SQL, LLM, abst
 - ngày không ghi năm lấy năm của sheet.
 
 Thứ tự cố định khi gold đọc một bảng silver (ADR 0003):
-1. loại dòng không phải dữ liệu (header lặp, dòng tổng) theo `vocabulary.yaml` → `conventions`;
-2. ffill các khái niệm cấp order trong phạm vi một sheet;
+1. loại dòng không phải dữ liệu theo `vocabulary.yaml` → `conventions`: header lặp (`repeated_header_share`: ≥ 50% và ≥ 2 ô có giá trị bằng tên cột của chính nó, áp cho mọi nguồn silver) và dòng tổng (`total_row`: nhãn tổng ở cột mã đơn hoặc cột hàng, không có số lượng);
+2. nhóm dòng (§8): trong nguồn có mã đơn, dòng có hàng nhưng trống cả mã đơn và ngày đơn thuộc đơn của dòng đầu nhóm trong cùng sheet; các ô cấp order còn trống lấy giá trị dòng đó. Sau bước này mới bỏ dòng không có hàng;
 3. ngày không ghi năm lấy `_sheet_year`;
 4. ép kiểu theo khái niệm (định danh giữ VARCHAR; tiền/số lượng/ngày qua một parser VN duy nhất);
 5. khử trùng §8;

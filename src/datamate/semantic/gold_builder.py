@@ -19,16 +19,10 @@ import duckdb
 from datamate.semantic.binding import GoldBinding, SilverSource, q
 from datamate.semantic.gold import ColumnSource, GoldAvailability, GoldColumn, GoldSpec, GoldType
 from datamate.semantic.metadata import Vocabulary
-from datamate.semantic.vn_sql import date_sql, number_sql, register_vn_functions
+from datamate.semantic.vn_sql import date_sql, fold_sql, number_sql, register_vn_functions
 
 BUILT_TABLES = ("gold_order_line", "gold_order")
 _DATETIME_FORMATS = "['%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%d/%m/%Y']"
-
-
-def fold_sql(expr: str) -> str:
-    """SQL twin of ``datamate.core.text.fold``."""
-    return (f"TRIM(REGEXP_REPLACE(LOWER(STRIP_ACCENTS(REPLACE(REPLACE(NFC_NORMALIZE(CAST({expr} AS VARCHAR)), "
-            f"'đ', 'd'), 'Đ', 'd'))), '[^a-z0-9]+', ' ', 'g'))")
 
 
 def cast_sql(expr: str, gtype: GoldType, decimal_mark: str = "") -> str:
@@ -78,27 +72,64 @@ def _total_row(vocab: Vocabulary) -> str | None:
     return pattern.pattern if pattern is not None else None
 
 
-def lines_sql(line: SilverSource, total_row: str | None = None) -> str:
-    """The line source with §8 dedup and a stable order key ``_oid`` (one-line order when no id).
+# The cells that say which order a line belongs to; when both are empty the line continues a group.
+GROUP_IDENTITY = ("order_id", "order_date")
 
-    Total / subtotal rows are dropped first: a row with neither goods nor quantity, or a row with no
-    quantity whose item column holds a total label (``total_row`` convention, e.g. "Cộng"). Their
-    order id may be a forward-filled leftover, so they would otherwise inflate one order.
+
+def order_level_concepts(spec: GoldSpec) -> frozenset[str]:
+    """Concepts that describe a whole order (the sources of ``gold_order`` columns)."""
+    return frozenset(s for c in spec.tables["gold_order"].columns.values() for s in c.sources)
+
+
+# Cells that name what a row is: a total label in one of them (with no quantity) makes a total row.
+LABEL_CONCEPTS = ("order_id", "product_name", "entity_name", "product_key")
+
+
+def data_rows_sql(source: SilverSource, total_row: str | None) -> str:
+    """The source's rows minus total rows: no quantity and a total label in a label cell.
+
+    Repeated header rows are already gone (``SilverSource.sql``). Daily totals of an invoice list
+    ("tổng 01/05" in the order-code column) and "Cộng" lines of a sales book are both caught here.
+    """
+    src = source.sql()
+    labels = [c for k in LABEL_CONCEPTS if (c := source.col(k)) is not None]
+    if total_row is None or not labels:
+        return src
+    label = " OR ".join(f"REGEXP_MATCHES({fold_sql(q(c))}, '{total_row}')" for c in labels)
+    qty = source.col("quantity")
+    no_qty = f"{number_sql(q(qty), source.mark('quantity'))} IS NULL" if qty is not None else "TRUE"
+    return f"SELECT * FROM ({src}) WHERE NOT (COALESCE({label}, FALSE) AND {no_qty})"
+
+
+def lines_sql(line: SilverSource, total_row: str | None = None, group_concepts: frozenset[str] = frozenset()) -> str:
+    """The line source in gold-spec §2 order, with a stable order key ``_oid``.
+
+    1. Repeated header rows and total rows are dropped (``data_rows_sql``).
+    2. Row groups (§8): in a source keyed by order id, a row with goods but no order id and no order
+       date continues the order of the first row of its group in the same sheet; its empty
+       order-level cells take that row's values. (Other order cells, e.g. a time, may repeat on
+       every line, so only the order's identity decides.)
+    3. Rows with neither goods nor quantity are dropped (order-only lines, unlabelled totals).
+    4. Identical lines of one order count once (§8); a line without an order id is a one-line order.
     """
     oid = line.col("order_id")
-    src = line.sql()
+    src = data_rows_sql(line, total_row)
     names = [c for c in (line.col("product_name"), line.col("entity_name"), line.col("product_key")) if c is not None]
     qty = line.col("quantity")
     item_cols = names + ([qty] if qty is not None else [])
-    drops: list[str] = []
+    group_cols = sorted({c for k in group_concepts if (c := line.col(k)) is not None})
+    identity = [c for k in GROUP_IDENTITY if (c := line.col(k)) is not None]
+    if oid is not None and group_cols and item_cols:
+        empty = " AND ".join(f"{_key(q(c))} IS NULL" for c in identity)
+        has_item = " OR ".join(f"{_key(q(c))} IS NOT NULL" for c in item_cols)
+        head = "PARTITION BY _src, _grp ORDER BY _ord"
+        fills = ", ".join(f"CASE WHEN _cont AND {_key(q(c))} IS NULL THEN FIRST_VALUE({q(c)}) OVER ({head}) "
+                          f"ELSE {q(c)} END AS {q(c)}" for c in group_cols)
+        src = (f"SELECT * EXCLUDE (_cont, _grp) REPLACE ({fills}) FROM ("
+               f"SELECT *, SUM((NOT _cont)::INT) OVER (PARTITION BY _src ORDER BY _ord ROWS UNBOUNDED PRECEDING) AS _grp "
+               f"FROM (SELECT *, COALESCE(({empty}) AND ({has_item}), FALSE) AS _cont FROM ({src})))")
     if item_cols:
-        drops.append(" AND ".join(f"{_key(q(c))} IS NULL" for c in item_cols))
-    if total_row is not None and names:
-        label = " OR ".join(f"REGEXP_MATCHES({fold_sql(q(c))}, '{total_row}')" for c in names)
-        no_qty = f"{number_sql(q(qty), line.mark('quantity'))} IS NULL" if qty is not None else "TRUE"
-        drops.append(f"(COALESCE({label}, FALSE) AND {no_qty})")
-    if drops:
-        src = f"SELECT * FROM ({src}) WHERE NOT ({' OR '.join(f'({d})' for d in drops)})"
+        src = f"SELECT * FROM ({src}) WHERE NOT ({' AND '.join(f'{_key(q(c))} IS NULL' for c in item_cols)})"
     if oid is not None:
         nokey = f"CASE WHEN {_key(q(oid))} IS NULL THEN _src * 10000000000 + _ord END"
         src = (f"SELECT * EXCLUDE (_nokey) FROM (SELECT * EXCLUDE (_src, _ord), MIN(_src) AS _src, MIN(_ord) AS _ord "
@@ -107,6 +138,10 @@ def lines_sql(line: SilverSource, total_row: str | None = None) -> str:
     else:
         oid_expr = "'line-' || _src || '-' || _ord"
     return f"SELECT *, {oid_expr} AS _oid FROM ({src})"
+
+
+def _lines(line: SilverSource, vocab: Vocabulary, spec: GoldSpec) -> str:
+    return lines_sql(line, _total_row(vocab), order_level_concepts(spec))
 
 
 class _Columns:
@@ -174,16 +209,16 @@ def _order_line_view(binding: GoldBinding, line: SilverSource, spec: GoldSpec, a
             return f"COALESCE(REGEXP_MATCHES({fold_sql(product)}, '{pattern.pattern}'), FALSE)"
         return None
 
-    return f"SELECT\n    {cols.select(expr)}\nFROM ({lines_sql(line, _total_row(vocab))})"
+    return f"SELECT\n    {cols.select(expr)}\nFROM ({_lines(line, vocab, spec)})"
 
 
 def _status_events(binding: GoldBinding, line: SilverSource | None, header: SilverSource | None,
-                   header_key: str | None, vocab: Vocabulary) -> list[str]:
+                   header_key: str | None, vocab: Vocabulary, spec: GoldSpec) -> list[str]:
     """SELECT order key, state for every piece of status evidence the SME has."""
     events: list[str] = []
     evidence = set(binding.status_evidence)
-    for src, sql, key in ((line, lines_sql(line, _total_row(vocab)) if line else "", "_oid"),
-                          (header, header.sql() if header else "", header_key)):
+    for src, sql, key in ((line, _lines(line, vocab, spec) if line else "", "_oid"),
+                          (header, data_rows_sql(header, _total_row(vocab)) if header else "", header_key)):
         if src is None or key is None:
             continue
         for concept, kind in (("order_status", None), ("order_note", "note_text")):
@@ -201,7 +236,7 @@ def _status_events(binding: GoldBinding, line: SilverSource | None, header: Silv
         r = binding.sources[name]
         rk = r.col("order_id")
         if rk is not None:
-            events.append(f"SELECT {_key(q(rk))} AS k, 'tra_hang' AS state FROM ({r.sql()})")
+            events.append(f"SELECT {_key(q(rk))} AS k, 'tra_hang' AS state FROM ({data_rows_sql(r, _total_row(vocab))})")
     return events
 
 
@@ -212,7 +247,7 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
     ctes: list[str] = []
     if header is not None:
         raw_key = _key(q(header.col("order_id") or ""))
-        ctes.append(f"hdr AS (SELECT * FROM ({header.sql()}) WHERE {raw_key} IS NOT NULL "
+        ctes.append(f"hdr AS (SELECT * FROM ({data_rows_sql(header, _total_row(vocab))}) WHERE {raw_key} IS NOT NULL "
                     f"QUALIFY ROW_NUMBER() OVER (PARTITION BY {raw_key} ORDER BY _src, _ord) = 1)")
     line_cols = {c.name: c for c in cols.columns.values()}
     if line is not None:
@@ -223,7 +258,7 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
                 if c is not None and column.name != "order_id":
                     aggs.append(f"ANY_VALUE({q(c)} ORDER BY _src, _ord) FILTER (WHERE {_key(q(c))} IS NOT NULL) "
                                 f"AS {q('l__' + concept)}")
-        ctes.append(f"ln AS (SELECT {', '.join(aggs)} FROM ({lines_sql(line, _total_row(vocab))}) GROUP BY _oid)")
+        ctes.append(f"ln AS (SELECT {', '.join(aggs)} FROM ({_lines(line, vocab, spec)}) GROUP BY _oid)")
     id_parts = []
     if header is not None:
         id_parts.append(f"SELECT {_key(q(header.col('order_id') or ''))} AS k FROM hdr")
@@ -231,7 +266,8 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
         id_parts.append("SELECT k FROM ln")
     ctes.append(f"ids AS ({' UNION '.join(id_parts)})")
 
-    events = _status_events(binding, line, header, _key(q(header.col("order_id") or "")) if header else None, vocab)
+    events = _status_events(binding, line, header, _key(q(header.col("order_id") or "")) if header else None,
+                            vocab, spec)
     rank, unrank = _rank_cases(vocab)
     if events:
         ctes.append(f"ev AS ({' UNION ALL '.join(events)})")

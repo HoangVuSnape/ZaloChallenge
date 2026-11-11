@@ -155,6 +155,8 @@ class Vocabulary:
     default_order_status: str
     conventions: Mapping[str, re.Pattern[str]]
     status_evidence: Mapping[str, re.Pattern[str]]
+    # A row whose filled cells mostly repeat their own column names is a header printed again.
+    repeated_header_share: float | None = None
 
     def match_readme(self, description: str) -> ReadmeMatch | None:
         """Concept whose README phrase matches the longest span of ``description`` (ties: file order)."""
@@ -237,12 +239,16 @@ def load_vocabulary(path: Path | None = None) -> Vocabulary:
 
     conv = _mapping(data["conventions"], "conventions")
     optional = ("returns_table", "non_item_line", "total_row")
-    _keys(conv, "conventions", {"data_end_date", "status_evidence"}, set(optional))
+    _keys(conv, "conventions", {"data_end_date", "status_evidence"}, {*optional, "repeated_header_share"})
     conventions = {k: _regex(_str(conv[k], f"conventions.{k}"), f"conventions.{k}")
                    for k in ("data_end_date", *optional) if k in conv}
     evidence = {k: _regex(_str(v, f"conventions.status_evidence.{k}"), f"conventions.status_evidence.{k}")
                 for k, v in _mapping(conv["status_evidence"], "conventions.status_evidence").items()}
-    return Vocabulary(concepts, grains, tuple(states), default_state, conventions, evidence)
+    share = conv.get("repeated_header_share")
+    if share is not None and (isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1):
+        raise MetadataError(f"conventions.repeated_header_share: must be a number in (0, 1], got {share!r}")
+    return Vocabulary(concepts, grains, tuple(states), default_state, conventions, evidence,
+                      float(share) if share is not None else None)
 
 
 # ---------------------------------------------------------------------------------------------

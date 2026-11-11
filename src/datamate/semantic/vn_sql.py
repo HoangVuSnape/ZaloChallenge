@@ -57,6 +57,12 @@ def register_vn_functions(con: duckdb.DuckDBPyConnection) -> None:
                                 null_handling="special", side_effects=False)
 
 
+def fold_sql(expr: str) -> str:
+    """SQL twin of ``datamate.core.text.fold``."""
+    return (f"TRIM(REGEXP_REPLACE(LOWER(STRIP_ACCENTS(REPLACE(REPLACE(NFC_NORMALIZE(CAST({expr} AS VARCHAR)), "
+            f"'đ', 'd'), 'Đ', 'd'))), '[^a-z0-9]+', ' ', 'g'))")
+
+
 def number_sql(expr: str, decimal_mark: str = "") -> str:
     """SQL number of a silver cell: native numbers as they are, text through ``vn_number``."""
     if decimal_mark not in DECIMAL_MARKS:
