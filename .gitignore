@@ -21,3 +21,19 @@ wheels/
 /.obsidian
 /.playwright-mcp
 /test_code
+
+# Local env, test caches, archives, exports, and model weights
+.env
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.duckdb
+*.xlsx
+*.zip
+*.tar.gz
+*.rar
+/train/
+/public_test/
+/models/*
+!/models/.gitkeep

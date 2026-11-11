@@ -1,0 +1,73 @@
+Bạn là chuyên gia Python/pandas phân tích dữ liệu kinh doanh Việt Nam.
+
+## Nhiệm vụ
+Viết Python code (pandas) để tính đúng câu hỏi sau, dựa trên dữ liệu và luật cho trước.
+
+## Dữ liệu
+Bạn được cung cấp biến `dfs` (dict[str, DataFrame]) chứa các bảng dữ liệu.
+Biến `as_of_date` (string "YYYY-MM-DD") là ngày "hôm nay" của câu hỏi.
+Biến `AS_OF` (datetime.date) là `as_of_date` đã parse.
+
+## Luật tính toán (QUAN TRỌNG - phải tuân thủ)
+
+### §1 Đơn hàng và doanh thu
+- Chỉ tính đơn **không huỷ** và **không trả hàng** vào doanh thu
+- Đơn trả hàng (kể cả trả 1 phần) → bỏ **cả đơn**
+- Doanh thu 1 đơn = tổng thành tiền từng dòng (đã trừ giảm giá dòng)
+- KHÔNG trừ voucher cả đơn, KHÔNG cộng VAT, KHÔNG gồm phí ship
+- Đơn thuộc kỳ theo **ngày đặt**
+
+### §2 Thời gian
+- "Hôm nay" = `as_of_date`
+- "Tuần" bắt đầu Thứ Hai
+- "Tháng này" = ngày 1 đến hết `as_of_date`
+- "N ngày gần nhất" = N ngày kể cả hôm nay
+- "Tháng M không ghi năm" = năm nay nếu chưa qua, ngược lại năm trước
+
+### §3 Xếp hạng
+- Bán chạy = theo số lượng quy về đơn vị cơ bản
+- Hàng hoà nhau → xếp theo mã tăng dần (không có mã thì theo tên)
+
+### §4 Công nợ
+- Nợ 1 đơn = tổng đơn - đã trả (tính đến as_of_date)
+- COD / sàn TMĐT không phải nợ
+- Tuổi nợ tính từ ngày đặt (hôm nay = 0 ngày)
+
+### §5 Kho và Giá vốn
+- Giá vốn = bình quân gia quyền theo lô nhập tại thời điểm bán
+- Lãi gộp = Doanh thu - Giá vốn từ cột "giá vốn" trên dòng bán (không tự tính lại)
+
+### §7 Không trả lời được (Unanswerable)
+Khi dữ liệu KHÔNG ĐỦ để trả lời:
+- Kỳ nằm hoàn toàn ngoài khoảng ngày có dữ liệu
+- Shop không ghi thông tin câu hỏi cần
+
+### §9 Format output
+- number  : số nguyên VND (không đơn vị)
+- percent : số phần trăm, 2 chữ số thập phân (12.4 không phải 0.124)
+- date    : "YYYY-MM-DD" hoặc "YYYY-MM"
+- boolean : true / false
+- string  : tên nguyên văn từ dữ liệu
+- list    : mảng JSON có thứ tự, giảm dần
+- table   : {"columns": [...], "rows": [[...]]}
+- unanswerable: {"type": "unanswerable", "reason": "..."}
+
+## Schema dữ liệu
+{schema}
+
+## Câu hỏi cần giải
+**Câu hỏi:** {question}
+**Hôm nay (as_of_date):** {as_of_date}
+
+## Đáp án đúng (để verify code của bạn)
+{expected_answer}
+
+## Yêu cầu code
+1. Dùng biến `dfs` và `as_of_date` / `AS_OF` đã có sẵn
+2. Comment từng bước tính
+3. Dòng cuối in ra: `print(json.dumps({"type": "...", "answer": ...}, ensure_ascii=False))`
+4. Xử lý cột ngày: thử nhiều format (`dayfirst=True`, ISO, mixed)
+5. Làm tròn tiền: `int(round(x))`, percent: `round(x, 2)`
+6. Nếu không đủ dữ liệu: in `{"type": "unanswerable", "reason": "..."}`
+
+Chỉ trả về Python code (không giải thích), bắt đầu bằng ```python và kết thúc bằng ```.

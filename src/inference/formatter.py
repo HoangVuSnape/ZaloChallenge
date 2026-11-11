@@ -1,0 +1,278 @@
+"""
+formatter.py
+============
+Format kết quả từ code execution thành đúng format submission.jsonl.
+
+Rulebook §9: Mỗi dòng submission.jsonl: {"id": "...", "type": "...", "answer": ...}
+  - number  : JSON number nguyên VND
+  - percent : JSON number, 2 chữ số thập phân
+  - date    : "YYYY-MM-DD" hoặc "YYYY-MM"
+  - boolean : true / false (không phải string)
+  - string  : tên nguyên văn
+  - list    : mảng JSON có thứ tự
+  - table   : {"columns": [...], "rows": [[...]]}
+  - unanswerable: {"type": "unanswerable", "reason": "..."}
+  - abstain : {"type": "abstain"}  → 0 điểm (không nộp answer)
+"""
+import json
+import math
+from typing import Any, Optional
+
+
+class AnswerFormatter:
+    """
+    Nhận kết quả thô từ code executor và format đúng submission spec.
+    """
+
+    def format(self, raw_result: Optional[dict], question_id: str) -> dict:
+        """
+        raw_result: dict có keys "type" và "answer" (hoặc None nếu executor lỗi)
+        Trả về dict submission hoàn chỉnh.
+        """
+        if raw_result is None:
+            return self._abstain(question_id)
+
+        ans_type = raw_result.get("type", "").lower().strip()
+
+        # Trường hợp đặc biệt
+        if ans_type == "abstain":
+            return self._abstain(question_id)
+
+        if ans_type == "unanswerable":
+            reason = raw_result.get("reason", "")
+            if not isinstance(reason, str):
+                reason = str(reason) if reason else ""
+            return {
+                "id": question_id,
+                "type": "unanswerable",
+                "reason": reason,
+            }
+
+        answer = raw_result.get("answer")
+
+        try:
+            formatted_answer = self._format_by_type(ans_type, answer)
+        except Exception as e:
+            # Nếu format lỗi → abstain an toàn
+            return self._abstain(question_id, f"Format error: {e}")
+
+        return {
+            "id": question_id,
+            "type": ans_type,
+            "answer": formatted_answer,
+        }
+
+    # ---------------------------------------------------------------- #
+    def _format_by_type(self, ans_type: str, answer: Any) -> Any:
+        if ans_type == "number":
+            return self._fmt_number(answer)
+        elif ans_type == "percent":
+            return self._fmt_percent(answer)
+        elif ans_type == "date":
+            return self._fmt_date(answer)
+        elif ans_type == "boolean":
+            return self._fmt_boolean(answer)
+        elif ans_type == "string":
+            return self._fmt_string(answer)
+        elif ans_type == "list":
+            return self._fmt_list(answer)
+        elif ans_type == "table":
+            return self._fmt_table(answer)
+        else:
+            raise ValueError(f"Unknown type: {ans_type!r}")
+
+    # ---------------------------------------------------------------- #
+    # Type-specific formatters
+    # ---------------------------------------------------------------- #
+
+    @staticmethod
+    def _fmt_number(v: Any) -> int:
+        """Tiền VND: JSON number nguyên, không dấu phân cách."""
+        if v is None:
+            raise ValueError("answer là None")
+        f = float(str(v).replace(",", "").replace(".", ""))
+        if math.isnan(f) or math.isinf(f):
+            raise ValueError(f"Giá trị không hợp lệ: {v}")
+        return int(round(f))
+
+    @staticmethod
+    def _fmt_percent(v: Any) -> float:
+        """Phần trăm: JSON number, 2 chữ số thập phân.
+        Input có thể là 12.4 (đúng) hoặc 0.124 (sai → cần *100).
+        Heuristic: nếu |v| < 1 và không phải 0 → nhân 100.
+        """
+        f = float(v)
+        if math.isnan(f) or math.isinf(f):
+            raise ValueError(f"Giá trị percent không hợp lệ: {v}")
+        # Nếu LLM trả về dạng 0.124 thay vì 12.4
+        if abs(f) < 1.0 and f != 0.0:
+            f = f * 100
+        return round(f, 2)
+
+    @staticmethod
+    def _fmt_date(v: Any) -> str:
+        """Date: "YYYY-MM-DD" hoặc "YYYY-MM"."""
+        s = str(v).strip()
+        # Chuẩn hoá dấu phân cách
+        s = s.replace("/", "-").replace(".", "-")
+        # Nếu dạng "15-08-2026" → đổi thành "2026-08-15"
+        parts = s.split("-")
+        if len(parts) == 3:
+            if len(parts[0]) == 4:  # Đã đúng YYYY-MM-DD
+                return s
+            elif len(parts[2]) == 4:  # DD-MM-YYYY
+                return f"{parts[2]}-{parts[1]}-{parts[0]}"
+        elif len(parts) == 2:
+            if len(parts[0]) == 4:  # YYYY-MM
+                return s
+            elif len(parts[1]) == 4:  # MM-YYYY
+                return f"{parts[1]}-{parts[0]}"
+        return s  # giữ nguyên nếu không nhận dạng được
+
+    @staticmethod
+    def _fmt_boolean(v: Any) -> bool:
+        """Boolean: Python bool."""
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, (int, float)):
+            return bool(v)
+        s = str(v).lower().strip()
+        if s in ("true", "yes", "có", "1"):
+            return True
+        if s in ("false", "no", "không", "0"):
+            return False
+        raise ValueError(f"Không phân tích được boolean: {v!r}")
+
+    @staticmethod
+    def _fmt_string(v: Any) -> str:
+        """String: giữ nguyên tên từ dữ liệu."""
+        if v is None:
+            raise ValueError("answer là None")
+        return str(v).strip()
+
+    def _fmt_list(self, v: Any) -> list:
+        """List: mảng JSON có thứ tự."""
+        if not isinstance(v, (list, tuple)):
+            raise ValueError(f"Không phải list: {type(v)}")
+        result = []
+        for item in v:
+            if isinstance(item, (int, float)):
+                # Nếu là tiền → format số
+                if isinstance(item, float) and item.is_integer():
+                    result.append(int(item))
+                else:
+                    result.append(item)
+            else:
+                result.append(str(item).strip())
+        return result
+
+    def _fmt_table(self, v: Any) -> dict:
+        """Table: {"columns": [...], "rows": [[...]]}."""
+        if not isinstance(v, dict):
+            raise ValueError(f"Table phải là dict, nhận được: {type(v)}")
+        columns = v.get("columns", [])
+        rows = v.get("rows", [])
+
+        formatted_rows = []
+        for row in rows:
+            fmt_row = []
+            for cell in row:
+                if isinstance(cell, float) and cell.is_integer():
+                    fmt_row.append(int(cell))
+                elif isinstance(cell, float):
+                    fmt_row.append(cell)
+                elif isinstance(cell, int):
+                    fmt_row.append(cell)
+                else:
+                    fmt_row.append(str(cell).strip() if cell is not None else "")
+            formatted_rows.append(fmt_row)
+
+        return {"columns": [str(c) for c in columns], "rows": formatted_rows}
+
+    # ---------------------------------------------------------------- #
+    @staticmethod
+    def _abstain(question_id: str, reason: str = "") -> dict:
+        result = {"id": question_id, "type": "abstain"}
+        return result
+
+
+# ------------------------------------------------------------------ #
+#  Answer Comparator (dùng cho evaluation trên train set)              #
+# ------------------------------------------------------------------ #
+
+def compare_answers(pred: dict, true: dict) -> bool:
+    """
+    So sánh đáp án dự đoán với ground truth.
+    Dùng cho validation synthetic traces và evaluation.
+
+    Các luật so sánh từ rulebook §9.
+    """
+    if pred.get("type") != true.get("type"):
+        # Unanswerable khác biệt đặc biệt
+        if true.get("type") == "unanswerable":
+            return pred.get("type") == "unanswerable"
+        return False
+
+    p_ans = pred.get("answer")
+    t_ans = true.get("answer")
+    t_type = true.get("type")
+
+    if t_type == "unanswerable":
+        return True  # Nếu đúng type thì đúng
+
+    if t_type == "number":
+        try:
+            return int(round(float(p_ans))) == int(round(float(t_ans)))
+        except (TypeError, ValueError):
+            return False
+
+    elif t_type == "percent":
+        try:
+            pf = float(p_ans)
+            tf = float(t_ans)
+            # Cho phép sai số float nhỏ
+            return abs(round(pf, 2) - round(tf, 2)) < 0.005
+        except (TypeError, ValueError):
+            return False
+
+    elif t_type == "boolean":
+        try:
+            return bool(p_ans) == bool(t_ans)
+        except (TypeError, ValueError):
+            return False
+
+    elif t_type == "date":
+        return str(p_ans).strip() == str(t_ans).strip()
+
+    elif t_type == "string":
+        # Không phân biệt hoa thường, khoảng trắng
+        def norm(s):
+            return str(s).lower().strip().replace("  ", " ")
+        return norm(p_ans) == norm(t_ans)
+
+    elif t_type == "list":
+        if not isinstance(p_ans, list) or not isinstance(t_ans, list):
+            return False
+        if len(p_ans) != len(t_ans):
+            return False
+        for p, t in zip(p_ans, t_ans):
+            if not _items_equal(p, t):
+                return False
+        return True
+
+    elif t_type == "table":
+        # So sánh đơn giản: columns và rows
+        if not isinstance(p_ans, dict) or not isinstance(t_ans, dict):
+            return False
+        p_rows = {str(r[0]).lower().strip(): r[1:] for r in p_ans.get("rows", [])}
+        t_rows = {str(r[0]).lower().strip(): r[1:] for r in t_ans.get("rows", [])}
+        return p_rows == t_rows
+
+    return str(p_ans) == str(t_ans)
+
+
+def _items_equal(a, b) -> bool:
+    """So sánh một phần tử trong list."""
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(float(a) - float(b)) < 0.005
+    return str(a).lower().strip() == str(b).lower().strip()
