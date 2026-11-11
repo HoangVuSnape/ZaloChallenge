@@ -65,6 +65,17 @@ class LakehouseStore:
             return []
 
     @staticmethod
+    def _fallback_rev_sql(col_expr: str) -> str:
+        """Fallback DuckDB revenue-validity SQL expression when _is_valid_sales flags are absent."""
+        return (
+            f"CASE WHEN LOWER(TRIM(CAST({col_expr} AS VARCHAR))) IN ("
+            "'huỷ', 'hủy', 'hủy đơn', 'huỷ đơn', 'khách hủy', 'đã huỷ', 'đã hủy', 'đã hủy đơn', "
+            "'không giao được', 'cancel', 'cancelled', 'trả hàng', 'đã trả hàng', 'trả lại', "
+            "'hoàn trả', 'hàng trả về', 'khách trả', 'đã hoàn hàng', 'đổi trả', 'returned'"
+            ") THEN FALSE ELSE TRUE END"
+        )
+
+    @staticmethod
     def _find_column(available_cols: List[str], exact_keywords: List[str], substring_keywords: Optional[List[str]] = None) -> Optional[str]:
         """
         Tìm cột phù hợp nhất theo danh sách từ khóa ưu tiên.
@@ -100,86 +111,156 @@ class LakehouseStore:
             clean_tbl = tbl_name.lower().replace("_", "").replace(" ", "")
             return any(c.lower().replace("_", "").replace(" ", "") in clean_tbl for c in candidates)
 
+        def _tbl_ascii(tbl_name: str) -> str:
+            import unicodedata
+            s = unicodedata.normalize("NFKD", tbl_name).replace("đ", "d").replace("Đ", "D")
+            return "".join(c for c in s if not unicodedata.combining(c)).lower()
+
+        def _tbl_key(tbl_name: str) -> str:
+            import re
+            return re.sub(r"[^a-z0-9]+", "", _tbl_ascii(tbl_name))
+
+        cons_member_keys = set()
+        if consolidated:
+            cons_view = f"{business_id}__{consolidated[0]}"
+            cons_meta_cols = self._get_table_columns(cons_view)
+            if "_source_table" in cons_meta_cols:
+                try:
+                    src_rows = self.con.execute(
+                        f'SELECT DISTINCT "_source_table" FROM "{cons_view}" WHERE "_source_table" IS NOT NULL'
+                    ).fetchall()
+                    for r in src_rows:
+                        cons_member_keys.add(_tbl_key(str(r[0])))
+                except Exception:
+                    pass
+
+        prod_col_exact = [
+            "tên hàng", "tên hàng hóa", "hàng hóa", "hàng bán", "tên sản phẩm", "sản phẩm",
+            "tên sp", "ten sp", "tensp", "tenhang", "tengoi", "chi tiết hàng", "chi tiet hang",
+            "mặt hàng", "nội dung", "ten_hang", "ten hang", "product", "item", "món", "mon",
+            "ma_sp", "san pham", "id sp", "id_sp", "idsp", "sku", "mã barcode", "tên món",
+            "ten mon", "hàng", "hang", "mã h.hóa", "mã sp", "mã hàng", "ma hang", "ma sp",
+            "item_id", "làm gì", "lam gi", "tên dịch vụ", "ten dich vu"
+        ]
+        prod_col_sub = [
+            "hàng", "sản phẩm", "san pham", "hang", "làm gì", "lam gi",
+            "tên sp", "ten sp", "chi tiết hàng", "chi tiet hang"
+        ]
+
         # 1. Products table
         prod_candidates = [
             "danh_sach_hang_hoa", "danh_muc_hang", "danh_muc", "bang_gia",
             "ton_kho", "hang_hoa", "san_pham", "sanpham", "menu", "products", "goods"
         ]
         for t in tables:
-            if t not in (consolidated if consolidated else []) and _match_tbl(t, prod_candidates):
+            t_asc = _tbl_ascii(t)
+            if (
+                t not in (consolidated if consolidated else [])
+                and _tbl_key(t) not in cons_member_keys
+                and _match_tbl(t, prod_candidates)
+                and not any(k in t_asc for k in ["nhap_hang", "nhaphang", "chi_tiet_nhap", "chitietnhap"])
+            ):
                 cols = self._get_table_columns(f"{business_id}__{t}")
-                if self._find_column(cols, [
-                    "tên hàng", "tên hàng hóa", "hàng hóa", "hàng bán", "tên sản phẩm", "sản phẩm",
-                    "mặt hàng", "ten_hang", "ten hang", "product", "ma_sp", "san pham", "id sp", "id_sp",
-                    "sku", "mã barcode", "tên món", "ten mon", "hàng", "hang"
-                ], ["hàng", "sản phẩm", "san pham", "hang"]):
+                if self._find_column(cols, prod_col_exact, prod_col_sub):
                     products_table = t
                     break
 
-        # 2. Line Items table
-        if consolidated:
-            items_table = consolidated[0]
-        else:
-            item_candidates = [
-                "chi_tiet_don", "chi_tiet_hoa_don", "chi_tiet", "so_chi_tiet_ban_hang",
-                "don_hang_chi_tiet", "order_details", "so_ban_hang", "ban_hang"
-            ]
-            for cand in item_candidates:
-                for t in tables:
-                    if _match_tbl(t, [cand]) and not any(k in t.lower() for k in ["ghi_tắt", "ghi tat", "quy_đổi", "quy doi"]):
-                        cols = self._get_table_columns(f"{business_id}__{t}")
-                        has_prod = self._find_column(cols, [
-                            "tên hàng", "tên hàng hóa", "hàng hóa", "hàng bán", "sản phẩm",
-                            "mặt hàng", "nội dung", "ten_hang", "ten hang", "mã h.hóa", "mã sp",
-                            "mã hàng", "product", "ma hang", "ma sp", "item", "hàng", "hang",
-                            "id sp", "id_sp", "idsp", "sku", "item_id"
-                        ], ["hàng", "hang", "sản phẩm", "san pham", "sp"])
-                        has_amt = self._find_column(cols, [
-                            "thành tiền", "tiền", "thanh tien", "tien", "giá", "gia", "đơn giá", "cộng",
-                            "amount", "total", "tt", "dg", "trị giá", "tri gia", "tri_gia", "t.tiền",
-                            "t.tien", "t_tien", "tổng bill", "tong bill", "giá đơn vị", "gia don vi",
-                            "giá lẻ", "gia le"
-                        ], ["tiền", "tien", "giá", "gia", "trị giá", "tri gia", "amount", "total", "bill"])
-                        if has_prod and has_amt:
-                            items_table = t
-                            break
-                if items_table:
-                    break
+        # 2. Non-consolidated Line Items table
+        item_candidates = [
+            "hoa_don_chi_tiet", "chi_tiet_hoa_don", "banhang_chitiethoadon",
+            "chi_tiet_don", "don_hang_chi_tiet", "order_details",
+            "chi_tiet", "so_chi_tiet_ban_hang", "so_ban_hang", "ban_hang"
+        ]
+        item_excludes = [
+            "ghi_tat", "quy_doi", "nhap_hang", "nhaphang", "chi_tiet_nhap", "chitietnhap",
+            "nhap_kho", "nhapkho", "_lo", "don_lo", "tra_hang", "trahang",
+            "the_kho", "lich_su", "ton_kho", "thang_0", "thang_1", "thang0", "thang1"
+        ]
+        non_cons_items = None
+        for cand in item_candidates:
+            for t in tables:
+                if t in consolidated or _tbl_key(t) in cons_member_keys:
+                    continue
+                t_asc = _tbl_ascii(t)
+                if _match_tbl(t, [cand]) and not any(k in t_asc for k in item_excludes):
+                    cols = self._get_table_columns(f"{business_id}__{t}")
+                    has_prod = self._find_column(cols, prod_col_exact, prod_col_sub + ["sp"])
+                    has_amt = self._find_column(cols, [
+                        "thành tiền", "tiền", "thanh tien", "tien", "giá", "gia", "đơn giá", "cộng",
+                        "amount", "total", "tt", "dg", "trị giá", "tri gia", "tri_gia", "t.tiền",
+                        "t.tien", "t_tien", "tổng bill", "tong bill", "giá đơn vị", "gia don vi",
+                        "giá lẻ", "gia le", "tiền hàng trước giảm", "tien hang truoc giam"
+                    ], ["tiền", "tien", "giá", "gia", "trị giá", "tri gia", "amount", "total", "bill"])
+                    if has_prod and has_amt:
+                        non_cons_items = t
+                        break
+            if non_cons_items:
+                break
 
-        # 3. Sales Header table
+        # 3. Non-consolidated Sales Header table (allow __Sheet* while still excluding monthly chunks and auxiliary sheets)
+        sale_candidates = [
+            "banhang_hoadon", "danh_sach_hoa_don", "don_hang", "hoa_don",
+            "so_ban_hang", "orders", "sales", "donhang", "hoadon"
+        ]
+        exclude_keywords = [
+            "_lo", "don_lo", "chi_tiet", "chitiet", "quy_doi", "quydoi",
+            "nhap_hang", "nhaphang", "nhap", "tra_hang", "trahang", "lich_su",
+            "the_kho", "thong_tin", "don_vi", "thang_0", "thang_1", "thang0", "thang1",
+            "_t0", "_t1", "t01", "t02", "t03", "t04", "t05", "t06", "t07", "t08",
+            "t09", "t10", "t11", "t12"
+        ]
+        non_cons_sales = None
+        for cand in sale_candidates:
+            for t in tables:
+                if t in consolidated or _tbl_key(t) in cons_member_keys:
+                    continue
+                t_asc = _tbl_ascii(t)
+                if (
+                    _match_tbl(t, [cand])
+                    and t != non_cons_items
+                    and t != products_table
+                    and not any(p in t_asc for p in exclude_keywords)
+                ):
+                    cols = self._get_table_columns(f"{business_id}__{t}")
+                    if self._find_column(cols, [
+                        "mã", "bill", "đơn", "id", "order id", "order_id", "tiền", "amount", "total",
+                        "tongtien", "tong tien", "tien hang", "số ct", "đơn số", "mã chứng từ",
+                        "ma chung tu", "số kh", "so kh", "tổng bill", "tong bill", "mahoadon",
+                        "mã hóa đơn", "tongtienhang", "tongthanhtoan", "tiền hàng trước giảm", "tien hang truoc giam"
+                    ], [
+                        "mã đơn", "mã bill", "mã hóa đơn", "order id", "order_id", "mã chứng từ",
+                        "chứng từ", "chung tu", "tổng tiền", "tong tien", "tien hang",
+                        "tiền hàng trước giảm", "tien hang truoc giam", "số ct", "tổng thanh toán",
+                        "tổng bill", "tong bill", "thanh toán", "thanh toan", "khách trả",
+                        "khach tra", "bill", "mahoadon", "tongtienhang", "tongthanhtoan", "hoadon"
+                    ]):
+                        non_cons_sales = t
+                        break
+            if non_cons_sales:
+                break
+
+        # Combine consolidated monthly tables vs separate item/header sheets:
+        # Case A (biz_119, biz_128): consolidated contains monthly headers & a separate ChiTiet items table exists.
+        # Case B (biz_106, dev_008, flat monthly shops): consolidated contains items (strict product col, never "Khách hàng"/"Tiền hàng").
         if consolidated:
-            sales_table = None
-        else:
-            sale_candidates = ["don_hang", "danh_sach_hoa_don", "hoa_don", "so_ban_hang", "orders", "sales", "donhang", "hoadon"]
-            exclude_keywords = [
-                "_lo", "don_lo", "chi_tiet", "chitiet", "quy_doi", "quydoi",
-                "nhap_hang", "nhaphang", "nhap", "tra_hang", "trahang", "lich_su",
-                "the_kho", "thong_tin", "don_vi", "_t0", "_t1", "t01", "t02", "t03",
-                "t04", "t05", "t06", "t07", "t08", "t09", "t10", "t11", "t12", "sheet"
+            cons_tbl = consolidated[0]
+            cons_cols = self._get_table_columns(f"{business_id}__{cons_tbl}")
+            cons_prod_sub = [
+                "tên hàng", "tên hàng hóa", "hàng hóa", "hàng bán", "tên sản phẩm",
+                "tên sp", "ten sp", "chi tiết hàng", "chi tiet hang",
+                "mặt hàng", "tên món", "nội dung", "làm gì", "tên dịch vụ", "ten hang",
+                "hang hoa", "hang ban", "mat hang", "lam gi"
             ]
-            for cand in sale_candidates:
-                for t in tables:
-                    if (
-                        _match_tbl(t, [cand])
-                        and t != items_table
-                        and t != products_table
-                        and not any(p in t.lower() for p in exclude_keywords)
-                    ):
-                        cols = self._get_table_columns(f"{business_id}__{t}")
-                        if self._find_column(cols, [
-                            "mã", "bill", "đơn", "id", "tiền", "amount", "total", "tongtien", "tien hang",
-                            "số ct", "đơn số", "mã chứng từ", "ma chung tu", "số kh", "so kh", "tổng bill",
-                            "tong bill", "mahoadon", "mã hóa đơn", "tongtienhang", "tongthanhtoan"
-                        ], [
-                            "mã đơn", "mã bill", "mã hóa đơn", "mã chứng từ", "chứng từ", "chung tu",
-                            "tổng tiền", "tien hang", "số ct", "tổng thanh toán", "tổng bill", "tong bill",
-                            "thanh toán", "thanh toan", "khách trả", "khach tra", "bill", "mahoadon",
-                            "tongtienhang", "tongthanhtoan", "hoadon"
-                        ]):
-                            sales_table = t
-                            break
-                if sales_table:
-                    break
+            cons_has_prod = self._find_column(cons_cols, prod_col_exact, cons_prod_sub) is not None
+            if non_cons_items and not cons_has_prod:
+                items_table = non_cons_items
+                sales_table = cons_tbl
+            else:
+                items_table = cons_tbl
+                sales_table = non_cons_sales
+        else:
+            items_table = non_cons_items
+            sales_table = non_cons_sales
 
         # Fallback nếu chưa tìm thấy items_table
         if not items_table and not sales_table:
@@ -210,39 +291,47 @@ class LakehouseStore:
         oid_exact = [
             "mã đơn hàng", "mã đơn", "mã bill", "mã hóa đơn", "mã phiếu", "số phiếu",
             "mã phiếu thu", "số hóa đơn", "số ct", "so ct", "đơn số", "don so", "bill",
-            "hđ", "hd", "no.", "stt", "order_id", "invoice_id", "bill_id", "id", "ma don",
+            "hđ", "hd", "no.", "order id", "order_id", "invoice id", "invoice_id", "bill id", "bill_id",
+            "mã giao dịch", "ma giao dich", "mã gd", "ma gd", "stt", "id", "ma don",
             "ma bill", "ma hoa don", "so phieu", "ma phieu", "mã chứng từ", "ma chung tu", "số kh", "so kh",
             "mahoadon", "ma_hoa_don"
         ]
         oid_sub = [
             "mã đơn hàng", "mã đơn", "mã bill", "mã hóa đơn", "mã phiếu", "số phiếu",
             "mã phiếu thu", "số hóa đơn", "số ct", "so ct", "đơn số", "don so",
-            "order_id", "invoice_id", "ma don", "ma bill", "ma hoa don", "so phieu",
+            "order id", "order_id", "invoice id", "invoice_id", "bill id", "bill_id",
+            "mã giao dịch", "ma giao dich", "mã gd", "ma gd", "ma don", "ma bill", "ma hoa don", "so phieu",
             "mã chứng từ", "chứng từ", "chung tu", "mahoadon"
         ]
 
         date_exact = [
             "ngày đặt hàng", "ngày đặt", "ngày bán", "ngày giao dịch", "ngày lập phiếu",
-            "ngày tạo", "ngày hóa đơn", "ngày", "ngay", "order_date", "date", "ngay ban",
+            "ngày tạo", "ngày hóa đơn", "ngày hđ", "ngay hd", "ngày mua", "ngay mua",
+            "ngày giao hàng", "ngày xuất", "thoigianlap", "taoluc", "thời gian tạo",
+            "ngày", "ngay", "order_date", "date", "ngay ban",
             "ngay dat", "ngay giao dich", "ngay thang", "ngayban", "ngay_ban",
             "ngaylap", "ngay_lap", "ngày lập"
         ]
         date_sub = [
-            "ngày đặt hàng", "ngày đặt", "ngày bán", "ngày giao dịch", "ngày lập phiếu",
-            "ngày tạo", "ngày hóa đơn", "ngày", "ngay", "ngayban", "giao dịch", "giao dich",
-            "ngaylap", "ngày lập"
+            "ngày đặt hàng", "ngày đặt", "ngày bán", "ngày giao dịch", "ngay giao dich",
+            "ngày lập phiếu", "ngày tạo", "ngày hóa đơn", "ngày mua", "ngày hđ",
+            "ngày", "ngay", "ngayban", "ngaylap", "ngày lập"
         ]
 
         prod_exact = [
-            "tên hàng hóa", "tên hàng", "mặt hàng", "hàng hóa", "hàng bán", "sản phẩm",
-            "tên món", "nội dung", "product_name", "item_name", "ten_hang", "ten hang",
+            "tên hàng hóa", "tên hàng", "tên sp", "ten sp", "tensp", "tenhang", "tengoi",
+            "chi tiết hàng", "chi tiet hang", "mặt hàng", "hàng hóa", "hàng bán", "sản phẩm",
+            "tên món", "món", "mon", "nội dung", "làm gì", "lam gi", "tên dịch vụ", "ten dich vu", "dịch vụ", "dich vu",
+            "product_name", "item_name", "product", "item", "ten_hang", "ten hang",
             "hang ban", "hang hoa", "mat hang", "san pham", "hàng", "hang", "id sp",
             "id_sp", "idsp", "mã sp", "ma sp", "mã hàng", "ma hang", "sku",
             "mahanghoa", "ma_hang_hoa", "mã hàng hóa"
         ]
         prod_sub = [
-            "tên hàng hóa", "tên hàng", "mặt hàng", "hàng hóa", "hàng bán", "sản phẩm",
-            "tên món", "nội dung", "ten hang", "hang ban", "mat hang", "hàng", "hang", "id sp", "sp", "mahanghoa"
+            "tên hàng hóa", "tên hàng", "tên sp", "ten sp", "chi tiết hàng", "chi tiet hang",
+            "mặt hàng", "hàng hóa", "hàng bán", "sản phẩm",
+            "tên món", "nội dung", "làm gì", "lam gi", "tên dịch vụ", "ten dich vu",
+            "ten hang", "hang ban", "mat hang", "hàng", "hang", "id sp", "sp", "mahanghoa"
         ]
 
         cat_exact = [
@@ -252,46 +341,68 @@ class LakehouseStore:
         cat_sub = ["nhóm hàng hóa", "nhóm hàng", "nhóm sản phẩm", "loại hàng", "danh mục", "nhom hang"]
 
         qty_exact = [
-            "số lượng quy đổi", "quy ra đv lẻ", "số lượng", "so_luong", "soluong", "sl", "slg",
-            "qty", "quantity", "so luong", "sl bán", "sl ban", "số lượng lẻ", "sl quy đổi", "sl lẻ",
-            "slquydoi", "sl_quy_doi"
+            "số lượng quy đổi", "quy ra đv lẻ", "slquydoi", "sl_quy_doi", "sl quy đổi",
+            "số lượng (đvt cơ bản)", "sl (đv cơ bản)", "sl cơ bản", "sl co ban", "sl quy ra lẻ",
+            "số lượng", "số lượng bán", "số lượng sản phẩm",
+            "so_luong", "soluong", "sluong", "s.l", "sl", "slg",
+            "qty", "quantity", "so luong", "sl bán", "sl ban",
+            "số lượng lẻ", "sl lẻ"
         ]
-        qty_sub = ["số lượng quy đổi", "quy ra đv lẻ", "số lượng", "so_luong", "so luong", "sl quy đổi", "slquydoi"]
+        qty_sub = [
+            "số lượng quy đổi", "quy ra đv lẻ", "slquydoi", "sl_quy_doi", "sl quy đổi",
+            "sl cơ bản", "sl quy ra lẻ", "số lượng", "so_luong", "so luong"
+        ]
 
         price_exact = [
-            "đơn giá", "don_gia", "giá bán", "giá", "price", "unit_price", "gia_ban",
+            "đơn giá", "đơn giá bán", "don_gia", "giá bán", "giá bán lẻ", "giá", "price", "unit_price", "gia_ban",
             "don gia", "gia ban", "giá 1 đv", "gia 1 dv", "đg", "dg", "đơn giá (đ)", "don gia (d)",
             "giá lẻ", "gia le", "giá đơn vị", "gia don vi", "giá mới", "gia moi",
-            "giadonvi", "gia_don_vi"
+            "giá hiện tại", "giá niêm yết", "giá sản phẩm", "giadonvi", "gia_don_vi", "giabanle"
         ]
-        price_sub = ["đơn giá", "don_gia", "giá bán", "don gia", "gia ban", "giá đơn vị", "gia don vi", "giá lẻ", "gia le", "giadonvi"]
+        price_sub = [
+            "đơn giá", "don_gia", "giá bán", "don gia", "gia ban",
+            "giá đơn vị", "gia don vi", "giá lẻ", "gia le", "giadonvi", "giá sản phẩm"
+        ]
 
         total_exact = [
-            "thành tiền", "thanh_tien", "tổng tiền", "tiền hàng", "line_total", "total", "amount",
+            "thành tiền", "thành tiền (đ)", "thanh_tien", "tổng tiền", "tổng tiền hàng", "tiền hàng",
+            "tiền hàng trước giảm", "tien hang truoc giam", "tổng sau giảm giá",
+            "line_total", "total", "amount",
             "thanh tien", "tong tien", "tien hang", "tongtien", "tong cong", "tổng cộng", "tiền",
-            "tien", "cộng", "cong", "tt", "tổng thanh toán", "tong thanh toan", "thực thu", "thuc thu",
-            "khách trả", "khach tra", "trị giá", "tri gia", "trị_giá", "tri_gia", "t.tiền", "t.tien",
-            "t_tien", "tổng bill", "tong bill", "trigia", "tongtienhang", "tongthanhtoan"
+            "tien", "tiền bán", "tổng", "cộng", "cong", "tt", "tổng thanh toán", "tong thanh toan",
+            "tổng đơn", "tổng phiếu", "thực thu", "thuc thu",
+            "khách trả", "khach tra", "trị giá", "tri gia", "trị_giá", "tri_gia", "giá trị hàng", "giá trị",
+            "t.tiền", "t.tien", "t_tien", "tổng bill", "tong bill", "trigia", "tongtienhang", "tongthanhtoan"
         ]
         total_sub = [
-            "thành tiền", "thanh_tien", "tổng tiền", "tiền hàng", "tổng cộng", "thanh tien",
-            "tong tien", "tien hang", "tongtien", "tổng thanh toán", "tong thanh toan", "thực thu",
-            "thuc thu", "khách trả", "khach tra", "trị giá", "tri gia", "t.tiền", "t.tien", "tổng bill", "tong bill",
-            "trigia", "tongtienhang", "tongthanhtoan"
+            "thành tiền", "thanh_tien", "tổng tiền", "tổng tiền hàng", "tiền hàng", "tổng cộng", "thanh tien",
+            "tong tien", "tien hang", "tiền hàng trước giảm", "tien hang truoc giam", "tổng sau giảm giá",
+            "tongtien", "tổng thanh toán", "tong thanh toan", "tổng đơn", "tổng phiếu", "thực thu",
+            "thuc thu", "khách trả", "khach tra", "trị giá", "tri gia", "giá trị hàng",
+            "t.tiền", "t.tien", "tổng bill", "tong bill", "trigia", "tongtienhang", "tongthanhtoan"
         ]
 
         status_exact = [
             "trạng thái", "tiến độ", "kết quả", "tình trạng", "status", "trang thai",
             "tien do", "trạng thái xử lý", "trang thai xu ly", "xử lý", "xu ly",
-            "tinhtrang", "tinh_trang"
+            "tinhtrang", "tinh_trang", "trạng_thái", "trang_thai",
+            "ghi chú tt", "ghi chu tt", "tt đơn", "tt don"
         ]
-        status_sub = ["trạng thái", "tiến độ", "kết quả", "tình trạng", "trang thai", "xử lý", "xu ly", "tinhtrang"]
+        status_sub = [
+            "trạng thái", "tiến độ", "kết quả", "tình trạng", "trang thai",
+            "xử lý", "xu ly", "tinhtrang", "tinh_trang", "trạng_thái", "trang_thai",
+            "ghi chú tt", "ghi chu tt", "tt đơn", "tt don"
+        ]
 
         time_exact = ["giờ bán", "giờ đặt", "giờ", "thời gian", "order_time", "time", "hour", "gio ban", "thoi gian"]
         time_sub = ["giờ bán", "giờ đặt", "thời gian", "thoi gian"]
 
-        cust_exact = ["khách hàng", "tên khách hàng", "tên khách", "bên mua", "đối tác", "người mua", "customer_name", "customer", "khach hang", "ben mua", "doi tac", "khách hàng (tên)"]
-        cust_sub = ["khách hàng", "tên khách", "bên mua", "đối tác", "khach hang"]
+        cust_exact = [
+            "khách hàng", "tên khách hàng", "tên khách", "họ tên khách", "khách hàng mua",
+            "tenkh", "ten_kh", "tên kh", "ten kh", "khách", "bên mua", "đối tác", "người mua",
+            "customer_name", "customer", "khach hang", "ben mua", "doi tac", "khách hàng (tên)"
+        ]
+        cust_sub = ["khách hàng", "tên khách", "họ tên khách", "bên mua", "đối tác", "khach hang"]
 
         grp_exact = ["nhóm khách", "nhóm khách hàng", "customer_group", "nhom khach"]
         grp_sub = ["nhóm khách", "nhom khach"]
@@ -299,10 +410,16 @@ class LakehouseStore:
         pay_exact = ["hình thức thanh toán", "phương thức thanh toán", "phương thức", "pttt", "thanh toán", "payment_method", "hinh thuc"]
         pay_sub = ["hình thức thanh toán", "phương thức thanh toán", "thanh toán", "hinh thuc"]
 
-        unit_exact = ["đơn vị tính", "đơn vị (tính)", "đvt", "đơn vị", "dvt", "unit", "don vi"]
+        unit_exact = [
+            "đơn vị tính", "đơn vị (tính)", "đơn vị cơ bản", "đvt", "đơn vị", "đv tính", "đ.vị", "đv",
+            "dvt", "donvi", "donvitinh", "unit", "don vi"
+        ]
         unit_sub = ["đơn vị tính", "đơn vị", "don vi"]
 
-        cost_exact = ["giá vốn", "gia_von", "giá nhập", "cost_price", "gia von", "gia nhap"]
+        cost_exact = [
+            "giá vốn", "giá vốn lúc bán", "giá vốn hiện tại", "gia_von", "giavonlucban", "giavonhang",
+            "giá nhập", "dongianhap", "cost_price", "gia von", "gia nhap"
+        ]
         cost_sub = ["giá vốn", "giá nhập", "gia von"]
 
         stock_exact = ["tồn kho", "tồn cuối", "số lượng tồn", "định mức tồn tối đa", "tồn", "stock", "quantity", "ton kho", "ton cuoi"]
@@ -355,7 +472,7 @@ class LakehouseStore:
             elif "_is_cancelled" in cols and "_is_returned" in cols:
                 i_rev = '(NOT COALESCE(i."_is_cancelled", FALSE)) AND (NOT COALESCE(i."_is_returned", FALSE))'
             elif status_col:
-                i_rev = f"CASE WHEN LOWER(TRIM(CAST(i.\"{status_col}\" AS VARCHAR))) IN ('huỷ', 'hủy', 'trả hàng', 'đã huỷ', 'đã hủy', 'cancelled', 'returned') THEN FALSE ELSE TRUE END"
+                i_rev = self._fallback_rev_sql(f'i."{status_col}"')
             else:
                 i_rev = 'CAST(TRUE AS BOOLEAN)'
 
@@ -370,7 +487,7 @@ class LakehouseStore:
                 elif "_is_cancelled" in s_cols and "_is_returned" in s_cols:
                     s_raw_rev = '(NOT COALESCE("_is_cancelled", FALSE)) AND (NOT COALESCE("_is_returned", FALSE))'
                 elif s_status_col:
-                    s_raw_rev = f"CASE WHEN LOWER(TRIM(CAST(\"{s_status_col}\" AS VARCHAR))) IN ('huỷ', 'hủy', 'trả hàng', 'đã huỷ', 'đã hủy', 'cancelled', 'returned') THEN FALSE ELSE TRUE END"
+                    s_raw_rev = self._fallback_rev_sql(f'"{s_status_col}"')
                 else:
                     s_raw_rev = 'CAST(TRUE AS BOOLEAN)'
 
@@ -386,8 +503,8 @@ class LakehouseStore:
                     GROUP BY 1
                 ) s ON CAST(i."{oid_col}" AS VARCHAR) = s.s_oid
                 """
-                if not date_col and s_date_col:
-                    date_sql = 's.s_date'
+                if s_date_col:
+                    date_sql = f'COALESCE({date_sql}, s.s_date)' if date_col else 's.s_date'
             else:
                 rev_sql = i_rev
                 from_clause = f'"{t_name}" i'
@@ -426,7 +543,7 @@ class LakehouseStore:
             elif "_is_cancelled" in cols and "_is_returned" in cols:
                 rev_sql = '(NOT COALESCE("_is_cancelled", FALSE)) AND (NOT COALESCE("_is_returned", FALSE))'
             elif status_col:
-                rev_sql = f"CASE WHEN LOWER(TRIM(CAST(\"{status_col}\" AS VARCHAR))) IN ('huỷ', 'hủy', 'trả hàng', 'đã huỷ', 'đã hủy', 'cancelled', 'returned') THEN FALSE ELSE TRUE END"
+                rev_sql = self._fallback_rev_sql(f'"{status_col}"')
             else:
                 rev_sql = 'CAST(TRUE AS BOOLEAN)'
 
@@ -490,7 +607,7 @@ class LakehouseStore:
             elif "_is_cancelled" in cols and "_is_returned" in cols:
                 rev_sql = '(NOT COALESCE("_is_cancelled", FALSE)) AND (NOT COALESCE("_is_returned", FALSE))'
             elif status_col:
-                rev_sql = f"CASE WHEN LOWER(TRIM(CAST(\"{status_col}\" AS VARCHAR))) IN ('huỷ', 'hủy', 'trả hàng', 'đã huỷ', 'đã hủy', 'cancelled', 'returned') THEN FALSE ELSE TRUE END"
+                rev_sql = self._fallback_rev_sql(f'"{status_col}"')
             else:
                 rev_sql = 'CAST(TRUE AS BOOLEAN)'
 
@@ -515,16 +632,28 @@ class LakehouseStore:
                 GROUP BY order_id
             ) i
             LEFT JOIN (
-                SELECT 
-                    {oid_sql} AS order_id,
-                    {date_sql} AS order_date,
-                    {time_sql} AS order_time,
-                    {cust_sql} AS customer_name,
-                    {grp_sql} AS customer_group,
-                    {pay_sql} AS payment_method,
-                    {status_sql} AS status,
-                    {rev_sql} AS is_valid_revenue
-                FROM "{t_name}"
+                SELECT
+                    order_id,
+                    MIN(order_date) AS order_date,
+                    MIN(order_time) AS order_time,
+                    MIN(customer_name) AS customer_name,
+                    MIN(customer_group) AS customer_group,
+                    MIN(payment_method) AS payment_method,
+                    MIN(status) AS status,
+                    BOOL_AND(is_valid_revenue) AS is_valid_revenue
+                FROM (
+                    SELECT 
+                        {oid_sql} AS order_id,
+                        {date_sql} AS order_date,
+                        {time_sql} AS order_time,
+                        {cust_sql} AS customer_name,
+                        {grp_sql} AS customer_group,
+                        {pay_sql} AS payment_method,
+                        {status_sql} AS status,
+                        {rev_sql} AS is_valid_revenue
+                    FROM "{t_name}"
+                ) raw_s
+                GROUP BY order_id
             ) s ON i.order_id = s.order_id
             """
         elif sales_table:
@@ -557,7 +686,7 @@ class LakehouseStore:
             elif "_is_cancelled" in cols and "_is_returned" in cols:
                 rev_sql = '(NOT COALESCE("_is_cancelled", FALSE)) AND (NOT COALESCE("_is_returned", FALSE))'
             elif status_col:
-                rev_sql = f"CASE WHEN LOWER(TRIM(CAST(\"{status_col}\" AS VARCHAR))) IN ('huỷ', 'hủy', 'trả hàng', 'đã huỷ', 'đã hủy', 'cancelled', 'returned') THEN FALSE ELSE TRUE END"
+                rev_sql = self._fallback_rev_sql(f'"{status_col}"')
             else:
                 rev_sql = 'CAST(TRUE AS BOOLEAN)'
 
@@ -575,19 +704,75 @@ class LakehouseStore:
             FROM "{t_name}"
             """
         elif items_table:
-            # Tổng hợp order-level từ v_order_items
+            # Tổng hợp order-level từ items_table, giữ cả status/customer/time khi có
+            t_name = f"{business_id}__{items_table}"
+            cols = self._get_table_columns(t_name)
+
+            oid_col = self._find_column(cols, oid_exact, oid_sub)
+            date_col = "_date_str" if "_date_str" in cols else self._find_column(cols, date_exact, date_sub)
+            time_col = "_hour" if "_hour" in cols else self._find_column(cols, time_exact, time_sub)
+            cust_col = self._find_column(cols, cust_exact, cust_sub)
+            grp_col = self._find_column(cols, grp_exact, grp_sub)
+            pay_col = self._find_column(cols, pay_exact, pay_sub)
+            status_col = self._find_column(cols, status_exact, status_sub)
+            qty_col = self._find_column(cols, qty_exact, qty_sub)
+            price_col = self._find_column(cols, price_exact, price_sub)
+            total_col = self._find_column(cols, total_exact, total_sub)
+
+            if oid_col:
+                oid_sql = f"COALESCE(NULLIF(TRIM(CAST(\"{oid_col}\" AS VARCHAR)), ''), CAST(row_number() OVER () AS VARCHAR))"
+            else:
+                oid_sql = "CAST(row_number() OVER () AS VARCHAR)"
+            date_sql = f'CAST("{date_col}" AS VARCHAR)' if date_col else 'CAST(NULL AS VARCHAR)'
+            time_sql = f'CAST("{time_col}" AS VARCHAR)' if time_col else 'CAST(NULL AS VARCHAR)'
+            cust_sql = f'CAST("{cust_col}" AS VARCHAR)' if cust_col else 'CAST(NULL AS VARCHAR)'
+            grp_sql = f'CAST("{grp_col}" AS VARCHAR)' if grp_col else 'CAST(NULL AS VARCHAR)'
+            pay_sql = f'CAST("{pay_col}" AS VARCHAR)' if pay_col else 'CAST(NULL AS VARCHAR)'
+            status_sql = f'CAST("{status_col}" AS VARCHAR)' if status_col else 'CAST(NULL AS VARCHAR)'
+
+            if total_col:
+                total_sql = f'COALESCE(TRY_CAST("{total_col}" AS DOUBLE), 0.0)'
+            elif price_col and qty_col:
+                total_sql = (
+                    f'CAST((COALESCE(TRY_CAST("{price_col}" AS DOUBLE), 0.0) '
+                    f'* COALESCE(TRY_CAST("{qty_col}" AS DOUBLE), 1.0)) AS DOUBLE)'
+                )
+            else:
+                total_sql = 'CAST(0.0 AS DOUBLE)'
+
+            if "_is_valid_sales" in cols:
+                rev_sql = 'COALESCE("_is_valid_sales", TRUE)'
+            elif "_is_cancelled" in cols and "_is_returned" in cols:
+                rev_sql = '(NOT COALESCE("_is_cancelled", FALSE)) AND (NOT COALESCE("_is_returned", FALSE))'
+            elif status_col:
+                rev_sql = self._fallback_rev_sql(f'"{status_col}"')
+            else:
+                rev_sql = 'CAST(TRUE AS BOOLEAN)'
+
             sales_query = f"""
             SELECT 
                 order_id,
                 MIN(order_date) AS order_date,
-                CAST(NULL AS VARCHAR) AS order_time,
-                CAST(NULL AS VARCHAR) AS customer_name,
-                CAST(NULL AS VARCHAR) AS customer_group,
-                CAST(NULL AS VARCHAR) AS payment_method,
-                CAST(NULL AS VARCHAR) AS status,
+                MIN(order_time) AS order_time,
+                MIN(customer_name) AS customer_name,
+                MIN(customer_group) AS customer_group,
+                MIN(payment_method) AS payment_method,
+                MIN(status) AS status,
                 SUM(line_total) AS total_amount,
                 BOOL_AND(is_valid_revenue) AS is_valid_revenue
-            FROM "{business_id}__v_order_items"
+            FROM (
+                SELECT 
+                    {oid_sql} AS order_id,
+                    {date_sql} AS order_date,
+                    {time_sql} AS order_time,
+                    {cust_sql} AS customer_name,
+                    {grp_sql} AS customer_group,
+                    {pay_sql} AS payment_method,
+                    {status_sql} AS status,
+                    {total_sql} AS line_total,
+                    {rev_sql} AS is_valid_revenue
+                FROM "{t_name}"
+            ) raw_i
             GROUP BY order_id
             """
         else:

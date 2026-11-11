@@ -41,10 +41,9 @@ class EntityLinker:
     )
 
     _ENTITY_COL_HINTS = (
-        "tên hàng", "ten hang", "sản phẩm", "san pham", "mặt hàng", "mat hang",
-        "product", "khách", "khach", "customer", "danh mục", "danh muc", "category",
-        "nhóm", "nhom", "chi nhánh", "chi nhanh", "branch", "nhân viên", "nhan vien",
-        "staff", "ncc", "nhà cung cấp", "nha cung cap", "hãng", "hang", "dòng", "dong",
+        "ten hang", "san pham", "mat hang", "product", "khach", "customer",
+        "danh muc", "category", "nhom", "chi nhanh", "branch", "nhan vien",
+        "staff", "ncc", "nha cung cap", "hang", "dong", "thuoc", "khach hang",
     )
 
     @staticmethod
@@ -91,7 +90,7 @@ class EntityLinker:
                 col_str = str(col)
                 if col_str.startswith("_"):
                     continue
-                col_low = col_str.lower()
+                col_low = cls.strip_accents(col_str.lower()).replace("_", " ")
                 if not any(h in col_low for h in cls._ENTITY_COL_HINTS):
                     continue
                 vals = df[col].dropna().astype(str).unique()[:400]

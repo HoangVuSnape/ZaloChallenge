@@ -157,7 +157,7 @@ class BusinessDataLoader:
 
         # Ưu tiên đọc từ Lakehouse (Parquet sạch, siêu tốc < 0.05s) nếu không yêu cầu force_raw
         if not force_raw:
-            lakehouse_shop_dir = Path("data/lakehouse") / business_id
+            lakehouse_shop_dir = Path(os.getenv("DATAMATE_CACHE_DIR", "data/lakehouse")) / business_id
             if lakehouse_shop_dir.exists():
                 parquet_files = list(lakehouse_shop_dir.glob("*.parquet"))
                 if parquet_files:
@@ -170,12 +170,20 @@ class BusinessDataLoader:
 
         for file in sorted(biz_path.iterdir()):
             suffix = file.suffix.lower()
+            before_keys = set(dfs.keys())
             if suffix in (".xlsx", ".xls"):
                 self._load_excel(file, dfs)
+                fmt = "excel"
             elif suffix == ".csv":
                 self._load_csv(file, dfs)
+                fmt = "csv"
             elif suffix in (".sqlite", ".db", ".sqlite3"):
                 self._load_sqlite(file, dfs)
+                fmt = "sqlite"
+            else:
+                continue
+            for new_k in set(dfs.keys()) - before_keys:
+                dfs[new_k].attrs["source_format"] = fmt
 
         return dfs, readme
 
@@ -219,6 +227,7 @@ class BusinessDataLoader:
                 df = _normalize_df(df)
                 df = df.dropna(how="all").reset_index(drop=True)
                 if not df.empty:
+                    df.attrs["source_format"] = "sqlite"
                     key = f"{path.stem}__{tname}"
                     dfs[key] = df
             conn.close()

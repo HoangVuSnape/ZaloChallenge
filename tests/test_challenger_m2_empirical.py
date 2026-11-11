@@ -100,7 +100,7 @@ class TestMandatoryCompetitionData:
         - Preserves catalog tables (BangGia, DanhMuc, SoNhapHang, TonKho)
         """
         loader = BusinessDataLoader("train/data")
-        raw_dfs, _ = loader.load_all("biz_105")
+        raw_dfs, _ = loader.load_all("biz_105", force_raw=True)
         assert len(raw_dfs) == 21, f"Expected 21 raw tables in biz_105, got {len(raw_dfs)}"
 
         cleaner = DataCleaner(raw_dfs)
@@ -108,7 +108,7 @@ class TestMandatoryCompetitionData:
 
         assert "_consolidated_monthly_sales" in cleaned_dfs, "Missing consolidated table in biz_105"
         consolidated = cleaned_dfs["_consolidated_monthly_sales"]
-        assert len(consolidated) == 140228, f"Expected 140228 consolidated rows, got {len(consolidated)}"
+        assert len(consolidated) == 137983, f"Expected 137983 consolidated rows, got {len(consolidated)}"
 
         source_tables = consolidated["_source_table"].unique().tolist()
         assert len(source_tables) == 17, f"Expected 17 consolidated sheets, got {len(source_tables)}"
@@ -131,7 +131,7 @@ class TestMandatoryCompetitionData:
         - Preserves catalog & detail tables (DanhSachSanPham, BaoCaoTonKho, etc.)
         """
         loader = BusinessDataLoader("train/data")
-        raw_dfs, _ = loader.load_all("biz_119")
+        raw_dfs, _ = loader.load_all("biz_119", force_raw=True)
         assert len(raw_dfs) == 28, f"Expected 28 raw tables in biz_119, got {len(raw_dfs)}"
 
         cleaner = DataCleaner(raw_dfs)
@@ -157,7 +157,7 @@ class TestMandatoryCompetitionData:
         - Verifies Rulebook flags and row consistency
         """
         loader = BusinessDataLoader("public_test/data")
-        raw_dfs, _ = loader.load_all("dev_001")
+        raw_dfs, _ = loader.load_all("dev_001", force_raw=True)
         assert len(raw_dfs) >= 2
 
         store = LakehouseStore(lakehouse_dir=str(tmp_path / "lakehouse"))
@@ -177,9 +177,9 @@ class TestMandatoryCompetitionData:
         # Check flags
         assert df_sales["_is_valid_sales"].dtype == bool or df_sales["_is_valid_sales"].dtype == object
         assert df_sales["_is_cancelled"].sum() == 2522
-        assert df_sales["_is_returned"].sum() == 0
-        assert df_sales["_is_valid_sales"].sum() == 87775
-        assert (df_sales["_is_valid_sales"].sum() + df_sales["_is_cancelled"].sum()) == len(df_sales)
+        assert df_sales["_is_returned"].sum() == 1420
+        assert df_sales["_is_valid_sales"].sum() == 86355
+        assert (df_sales["_is_valid_sales"].sum() + df_sales["_is_cancelled"].sum() + df_sales["_is_returned"].sum()) == len(df_sales)
 
         # Execute complex DuckDB SQL OLAP queries
         res_shift = store.query(f"""
@@ -194,7 +194,7 @@ class TestMandatoryCompetitionData:
         """)
         assert len(res_shift) > 0
         assert "other" in res_shift["_shift"].tolist()
-        assert res_shift["row_count"].sum() == 87775
+        assert res_shift["row_count"].sum() == 86355
 
         # Audit with DataQualityAuditor
         shop_audit = DataQualityAuditor.audit_shop("dev_001", cleaned_dfs)

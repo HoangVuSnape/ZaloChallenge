@@ -203,6 +203,87 @@ class VNNormalizer:
     _DATE_ISO_PATTERN = re.compile(
         r"^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$"
     )
+    _DATE_DAY_MONTH_PATTERN = re.compile(
+        r"^(\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}:\d{1,2}(?::\d{1,2})?))?$"
+    )
+    _YEAR_EXTRACT_PATTERN = re.compile(r"(?<!\d)(20(?:1\d|2\d|3[0-5]))(?!\d)")
+
+    @staticmethod
+    def _normalize_col_ascii(col_name: Any) -> str:
+        """Lowercase, fold đ/Đ, strip diacritics, and collapse separators to single spaces."""
+        import unicodedata
+
+        s = unicodedata.normalize("NFKD", str(col_name)).replace("đ", "d").replace("Đ", "D")
+        s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+        s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+        return s
+
+    @classmethod
+    def infer_column_default_year(
+        cls,
+        series: pd.Series,
+        df: Optional[pd.DataFrame] = None,
+        table_name: str = "",
+    ) -> Optional[int]:
+        """Infer year for yearless d/m dates from full dates, sibling date/time cols, or table_name."""
+        from collections import Counter
+
+        def _extract_years(vals) -> list[int]:
+            years: list[int] = []
+            for v in vals:
+                if v is None or (isinstance(v, float) and np.isnan(v)):
+                    continue
+                if isinstance(v, (datetime.datetime, datetime.date, pd.Timestamp)):
+                    if 2015 <= v.year <= 2035:
+                        years.append(int(v.year))
+                    continue
+                s = str(v).strip()
+                if not s:
+                    continue
+                m_slash = cls._DATE_SLASH_PATTERN.match(s)
+                if m_slash:
+                    y = int(m_slash.group(3))
+                    if 2015 <= y <= 2035:
+                        years.append(y)
+                    continue
+                m_iso = cls._DATE_ISO_PATTERN.match(s)
+                if m_iso:
+                    y = int(m_iso.group(1))
+                    if 2015 <= y <= 2035:
+                        years.append(y)
+            return years
+
+        non_null = series.dropna()
+        if len(non_null) > 1000:
+            sample = pd.concat([non_null.head(500), non_null.tail(500)])
+        else:
+            sample = non_null
+        yrs = _extract_years(sample.tolist())
+        if yrs:
+            return Counter(yrs).most_common(1)[0][0]
+
+        if df is not None:
+            sibling_yrs: list[int] = []
+            col_self = getattr(series, "name", None)
+            for col in df.columns:
+                col_str = str(col)
+                if col_str.startswith("_") or col_str == col_self:
+                    continue
+                col_norm = cls._normalize_col_ascii(col_str)
+                if any(k in col_norm.split() for k in ["ngay", "date", "time", "gio", "thang", "nam", "created", "thoi", "lap"]):
+                    sib = df[col].dropna()
+                    if len(sib) > 400:
+                        sib = pd.concat([sib.head(200), sib.tail(200)])
+                    sibling_yrs.extend(_extract_years(sib.tolist()))
+            if sibling_yrs:
+                return Counter(sibling_yrs).most_common(1)[0][0]
+
+        if table_name:
+            matches = cls._YEAR_EXTRACT_PATTERN.findall(str(table_name))
+            if matches:
+                return int(matches[-1])
+
+        return None
     _UNIT_SUFFIX_PATTERN = re.compile(
         r"^([+-]?\d+(?:[.,]\d+)?)\s*(?:ly|cốc|hộp|gói|chai|lon|bát|tô|cái|chiếc|đôi|bộ|kg|g|ml|lít|m|viên|vỉ|thùng|bao|két|lốc|set|tuýp|can|lọ|cuộn|bịch|bó|cây|suất|phần|đĩa)$",
         re.IGNORECASE,
@@ -258,7 +339,12 @@ class VNNormalizer:
         return "DMY", True
 
     @classmethod
-    def parse_vn_date(cls, val: Any, date_order: str = "DMY") -> Optional[str]:
+    def parse_vn_date(
+        cls,
+        val: Any,
+        date_order: str = "DMY",
+        default_year: Optional[int] = None,
+    ) -> Optional[str]:
         """Convert date representation to standard ISO 'YYYY-MM-DD'."""
         if val is None or pd.isna(val):
             return None
@@ -317,6 +403,19 @@ class VNNormalizer:
                 return datetime.date(y, m, d).strftime("%Y-%m-%d")
             except ValueError:
                 pass
+
+        if default_year is not None:
+            m_dm = cls._DATE_DAY_MONTH_PATTERN.match(val_str)
+            if m_dm:
+                p1, p2 = int(m_dm.group(1)), int(m_dm.group(2))
+                d, m = (p2, p1) if date_order == "MDY" else (p1, p2)
+                try:
+                    return datetime.date(int(default_year), m, d).strftime("%Y-%m-%d")
+                except ValueError:
+                    try:
+                        return datetime.date(int(default_year), d, m).strftime("%Y-%m-%d")
+                    except ValueError:
+                        pass
 
         return None
 
@@ -452,10 +551,72 @@ class DataCleaner:
         re.IGNORECASE,
     )
     FFILL_PATTERNS = [
-        "mã đơn", "mã hóa đơn", "mã hoá đơn", "mã bill", "mã phiếu",
-        "ngày", "ngày lập", "ngày tạo", "ngày bán", "thời gian",
-        "khách hàng", "tên khách", "mã khách", "trạng thái",
+        "mã đơn", "ma don", "đơn số", "don so",
+        "mã hóa đơn", "mã hoá đơn", "ma hoa don",
+        "mã bill", "ma bill", "mã phiếu", "ma phieu",
+        "mã giao dịch", "ma giao dich", "order id", "order_id",
+        "ngày", "ngay", "ngày lập", "ngày tạo", "ngày bán", "thời gian", "thoi gian",
+        "khách hàng", "khach hang", "tên khách", "ten khach", "mã khách", "ma khach",
+        "trạng thái", "trang thai", "tình trạng", "tinh trang", "tinhtrang",
+        "ghi chú tt", "ghi chu tt", "tt đơn", "tt don",
     ]
+
+    _STRONG_ROW_KEY_COLS = {
+        "ma don", "ma don hang", "don so",
+        "ma hoa don", "so hoa don", "mahoadon",
+        "ma bill", "bill", "so bill",
+        "ma phieu", "so phieu", "ma chung tu", "so ct",
+        "ma giao dich", "order id", "invoice id", "bill id",
+        "hd", "stt", "sothutu", "tt dong", "imei", "so hd",
+    }
+
+    @classmethod
+    def deduplicate_keyed_rows(cls, df: pd.DataFrame) -> pd.DataFrame:
+        """
+        Drop exact copy-paste duplicate rows ONLY when the row carries a non-null strong
+        transaction/sequence/device key (Order ID, Invoice No, STT, No., IMEI).
+        Preserves unkeyed cash POS rows (e.g. biz_107, biz_113, biz_126, dev_011 NaN-STT rows).
+        """
+        if df.empty or len(df) < 2:
+            return df
+
+        import unicodedata
+
+        non_meta_cols = [c for c in df.columns if not str(c).startswith("_")]
+        if not non_meta_cols:
+            return df
+
+        strong_key_cols: List[str] = []
+        for col in non_meta_cols:
+            raw_nfc_lower = unicodedata.normalize("NFC", str(col)).strip().lower()
+            raw_no_dot = raw_nfc_lower.rstrip(".").strip()
+            norm = VNNormalizer._normalize_col_ascii(col)
+            # Guard: never treat Vietnamese "Nợ" (debt) as English "No." sequence number
+            if raw_no_dot == "no":
+                strong_key_cols.append(col)
+                continue
+            if norm in cls._STRONG_ROW_KEY_COLS:
+                strong_key_cols.append(col)
+
+        if not strong_key_cols:
+            return df
+
+        has_non_null_key = np.zeros(len(df), dtype=bool)
+        for kc in strong_key_cols:
+            s_val = df[kc]
+            s_str = s_val.fillna("").astype(str).str.strip().str.lower()
+            valid = s_val.notna() & (~s_str.isin(["", "nan", "none", "null"]))
+            has_non_null_key |= valid.to_numpy(dtype=bool)
+
+        if not has_non_null_key.any():
+            return df
+
+        is_dup = df.duplicated(subset=non_meta_cols, keep="first").to_numpy(dtype=bool)
+        drop_mask = is_dup & has_non_null_key
+        if not drop_mask.any():
+            return df
+
+        return df.loc[~drop_mask].reset_index(drop=True)
     DATE_COL_KEYWORDS = {"ngay", "ngày", "date", "thời gian", "thoi_gian"}
     NUM_COL_KEYWORDS = {
         "tiền", "tien", "đơn giá", "don gia", "giá bán", "gia ban", "giá vốn", "gia von",
@@ -571,6 +732,35 @@ class DataCleaner:
                     has_valid_id = has_valid_id | valid_id
             is_summary = (is_summary & (~has_valid_id)) | is_header_repeat
 
+        # Drop sparse spreadsheet footer notes ("Ghi chú: ...", "Lưu ý: ...", "Note: ...")
+        non_meta_cols = [c for c in df.columns if not str(c).startswith("_")]
+        if non_meta_cols:
+            import unicodedata
+
+            footnote_re = re.compile(r"^\s*(?:ghi\s*ch[uú]|l[uư]u\s*[yý]|note)\s*:", re.IGNORECASE)
+            non_empty_cnt = np.zeros(len(df), dtype=int)
+            has_footnote_cell = np.zeros(len(df), dtype=bool)
+            for c in non_meta_cols:
+                vals = df[c]
+                s_vals = (
+                    vals.fillna("")
+                    .astype(str)
+                    .map(lambda x: unicodedata.normalize("NFC", x).strip())
+                )
+                valid_cell = vals.notna() & (~s_vals.str.lower().isin(["", "nan", "none", "null"]))
+                non_empty_cnt += valid_cell.to_numpy(dtype=int)
+                has_footnote_cell |= s_vals.str.match(footnote_re).to_numpy(dtype=bool)
+            row_has_key_id = np.zeros(len(df), dtype=bool)
+            if key_id_cols:
+                for id_c in key_id_cols:
+                    if id_c in df.columns:
+                        id_s = df[id_c].fillna("").astype(str).str.strip().str.lower()
+                        row_has_key_id |= (
+                            df[id_c].notna() & (~id_s.isin(["", "nan", "none", "null"]))
+                        ).to_numpy(dtype=bool)
+            is_footnote = has_footnote_cell & (non_empty_cnt <= 2) & (~row_has_key_id)
+            is_summary = np.asarray(is_summary, dtype=bool) | is_footnote
+
         is_summary_arr = np.asarray(is_summary, dtype=bool)
         keep_indices = np.where(~is_summary_arr)[0]
         cleaned_df = df.iloc[keep_indices].reset_index(drop=True)
@@ -643,7 +833,12 @@ class DataCleaner:
                     col_type_map[col] = "numeric"
                     continue
 
-            non_null_vals = series.dropna().head(50).tolist()
+            _MISSING_EXACT_TOKENS = {"", "None", "none", "NONE", "null", "NULL", "Null", "nan", "NaN", "NAN", "NaT", "nat"}
+            _EXCEL_ERR_LOWER = {"#value!", "#ref!", "#div/0!", "#name?", "#n/a", "#num!", "#null!"}
+            non_null_vals = [
+                v for v in series.dropna()
+                if not (isinstance(v, str) and (v.strip() in _MISSING_EXACT_TOKENS or v.strip().lower() in _EXCEL_ERR_LOWER))
+            ][:100]
             if not non_null_vals:
                 col_type_map[col] = "string"
                 continue
@@ -651,12 +846,16 @@ class DataCleaner:
             # 1. Date check first: if column has date intent and sample values parse as dates
             if is_date_named:
                 date_order, is_amb = VNNormalizer.infer_column_date_order(series)
+                table_hint = str(df.attrs.get("_table_name", "")) if hasattr(df, "attrs") else ""
+                default_year = VNNormalizer.infer_column_default_year(series, df=df, table_name=table_hint)
                 date_matches = sum(
                     1 for v in non_null_vals
-                    if VNNormalizer.parse_vn_date(v, date_order=date_order) is not None
+                    if VNNormalizer.parse_vn_date(v, date_order=date_order, default_year=default_year) is not None
                 )
                 if date_matches / len(non_null_vals) >= 0.50:
-                    df[col] = series.map(lambda v: VNNormalizer.parse_vn_date(v, date_order=date_order))
+                    df[col] = series.map(
+                        lambda v: VNNormalizer.parse_vn_date(v, date_order=date_order, default_year=default_year)
+                    )
                     col_type_map[col] = "date"
                     if "_is_date_ambiguous" not in df.columns:
                         df["_is_date_ambiguous"] = bool(is_amb)
@@ -697,12 +896,15 @@ class DataCleaner:
                     continue
 
             date_order, is_amb = VNNormalizer.infer_column_date_order(series)
+            default_year = VNNormalizer.infer_column_default_year(series, df=None, table_name="")
             date_matches = sum(
                 1 for v in non_null_vals
-                if VNNormalizer.parse_vn_date(v, date_order=date_order) is not None
+                if VNNormalizer.parse_vn_date(v, date_order=date_order, default_year=default_year) is not None
             )
             if date_matches / len(non_null_vals) >= 0.70:
-                df[col] = series.map(lambda v: VNNormalizer.parse_vn_date(v, date_order=date_order))
+                df[col] = series.map(
+                    lambda v: VNNormalizer.parse_vn_date(v, date_order=date_order, default_year=default_year)
+                )
                 col_type_map[col] = "date"
                 if "_is_date_ambiguous" not in df.columns:
                     df["_is_date_ambiguous"] = bool(is_amb)
@@ -754,28 +956,55 @@ class DataCleaner:
             return df
 
         # Step 1: Header detection & clean column names
-        dummy_count = sum(
-            1 for c in df.columns
-            if str(c).isdigit()
-            or str(c).lower().startswith("unnamed")
-            or str(c).lower().startswith("col_")
-            or str(c).strip() == ""
-            or str(c).lower() == "nan"
-        )
+        def _is_dummy_col(col_val) -> bool:
+            if col_val is None or pd.isna(col_val):
+                return True
+            cs = str(col_val).strip()
+            cl = cs.lower()
+            return (
+                cs.isdigit()
+                or cl.startswith("unnamed")
+                or cl.startswith("col_")
+                or cl in ("", "nan", "none")
+            )
+
+        dummy_count = sum(1 for c in df.columns if _is_dummy_col(c))
         total_cols = len(df.columns)
         has_dummy_majority = (total_cols > 0) and ((dummy_count / total_cols) >= 0.5)
+
+        source_fmt = str(df.attrs.get("source_format", "")).lower() if hasattr(df, "attrs") else ""
+        if source_fmt in ("sqlite", "csv", "parquet") or table_name.lower().startswith(("pos__", "sqlite__", "db__")):
+            is_excel = False
 
         if (has_dummy_majority or is_excel) and len(df) > 0:
             full_scan_rows = [list(df.columns)] + df.iloc[: min(len(df), 5)].values.tolist()
             h_offset = HeaderDetector.detect_header_offset(full_scan_rows, max_scan_rows=6)
             if h_offset > 0:
                 raw_headers = df.iloc[h_offset - 1].tolist()
-                df = df.iloc[h_offset:].reset_index(drop=True)
-                df.columns = HeaderDetector.clean_column_names(raw_headers)
+                candidate_dummy_count = sum(1 for c in raw_headers if _is_dummy_col(c))
+                # Never promote a row that introduces more null/dummy header cells than already present
+                if candidate_dummy_count <= dummy_count:
+                    df = df.iloc[h_offset:].reset_index(drop=True)
+                    df.columns = HeaderDetector.clean_column_names(raw_headers)
+                else:
+                    df.columns = HeaderDetector.clean_column_names(df.columns)
             else:
                 df.columns = HeaderDetector.clean_column_names(df.columns)
         else:
             df.columns = HeaderDetector.clean_column_names(df.columns)
+
+        # Step 1.5: Normalize literal NULL strings (from SQLite dtype=str) and Excel formula errors (#VALUE!, #REF!, ...)
+        # Case-sensitive on 'nan'/'NaN' so legitimate Title-Case brands like 'Nan' (Sữa Nan) are preserved!
+        _missing_exact = {"", "None", "none", "NONE", "null", "NULL", "Null", "nan", "NaN", "NAN", "NaT", "nat"}
+        _excel_err_lower = {"#value!", "#ref!", "#div/0!", "#name?", "#n/a", "#num!", "#null!"}
+        for col in df.columns:
+            if pd.api.types.is_string_dtype(df[col]) or pd.api.types.is_object_dtype(df[col]):
+                s_stripped = df[col].where(df[col].notna(), "").astype(str).str.strip()
+                bad_mask = df[col].notna() & (
+                    s_stripped.isin(_missing_exact) | s_stripped.str.lower().isin(_excel_err_lower)
+                )
+                if bad_mask.any():
+                    df.loc[bad_mask, col] = np.nan
 
         # Step 2: Prune summary rows (BEFORE forward fill!)
         # Auto-detect key ID columns to protect valid transactions
@@ -799,31 +1028,118 @@ class DataCleaner:
         if is_excel:
             df, _ = cls.apply_forward_fill(df)
 
+        # Step 3.5: Remove exact copy-paste duplicates in transaction/sequence-keyed tables
+        df = cls.deduplicate_keyed_rows(df)
+
+        # Preserve table_name hint so Step 5 date casting can infer year for yearless d/m dates
+        df.attrs["_table_name"] = table_name
+
         # Step 4: Add Rulebook business flags (captures raw hour & shift before date truncation)
         df = cls._add_rulebook_flags(df, table_name)
+        df.attrs["_table_name"] = table_name
 
         # Step 5: Cast column types (numeric, date, string)
         df, _ = cls.cast_column_types(df)
 
         return df
 
+    @staticmethod
+    def _extract_hours_from_series(series: pd.Series) -> Tuple[Optional[pd.Series], bool]:
+        """Parse hour (0..23) from a time or datetime series if it contains time-of-day info."""
+        import datetime as _dt
+
+        if series.empty:
+            return None, False
+
+        if pd.api.types.is_datetime64_any_dtype(series):
+            has_nz = bool(
+                ((series.dt.hour.fillna(0) != 0) | (series.dt.minute.fillna(0) != 0) | (series.dt.second.fillna(0) != 0)).any()
+            )
+            return series.dt.hour.fillna(0).astype(int), has_nz
+
+        nn = series.dropna()
+        if nn.empty:
+            return None, False
+
+        sample = nn.head(100).tolist()
+        time_token_re = re.compile(r"(?:\d{1,2}:\d{2}(?::\d{2})?|\b\d{1,2}h(?:\d{2})?\b)", re.IGNORECASE)
+        has_time_token = any(
+            isinstance(v, (_dt.time, _dt.datetime, pd.Timestamp))
+            or (isinstance(v, str) and bool(time_token_re.search(v)))
+            for v in sample
+        )
+        if not has_time_token:
+            return None, False
+
+        def _prep_time_val(v):
+            if isinstance(v, _dt.time):
+                return v.strftime("%H:%M:%S")
+            if isinstance(v, str):
+                s = v.strip()
+                m_h = re.fullmatch(r"(\d{1,2})h(\d{2})?", s, re.IGNORECASE)
+                if m_h:
+                    hh = int(m_h.group(1))
+                    mm = int(m_h.group(2) or 0)
+                    if 0 <= hh <= 23 and 0 <= mm <= 59:
+                        return f"{hh:02d}:{mm:02d}:00"
+                return s
+            return v
+
+        prepped = series.map(_prep_time_val)
+        date_order, _ = VNNormalizer.infer_column_date_order(series)
+        dt_parsed = pd.to_datetime(
+            prepped, format="mixed", dayfirst=(date_order == "DMY"), errors="coerce"
+        )
+        if dt_parsed.isna().all():
+            return None, False
+        has_nz = bool(
+            ((dt_parsed.dt.hour.fillna(0) != 0) | (dt_parsed.dt.minute.fillna(0) != 0) | (dt_parsed.dt.second.fillna(0) != 0)).any()
+        )
+        return dt_parsed.dt.hour.fillna(0).astype(int), has_nz
+
     @classmethod
     def _add_rulebook_flags(cls, df: pd.DataFrame, table_name: str = "") -> pd.DataFrame:
         """Add domain flags (_is_cancelled, _is_returned, _is_valid_sales, time attributes)."""
         df = df.copy()
 
+        import unicodedata
+
         status_col = None
+        status_keywords = [
+            "trang thai", "tinh trang", "tinhtrang", "status",
+            "xu ly", "tien do", "ket qua", "ghi chu tt", "tt don",
+        ]
         for col in df.columns:
             if str(col).startswith("_"):
                 continue
-            if any(k in str(col).lower() for k in ["trạng thái", "trang thai", "tình trạng", "status", "xử lý", "xu ly", "tiến độ", "kết quả"]):
+            if pd.api.types.is_numeric_dtype(df[col]):
+                continue
+            col_norm = VNNormalizer._normalize_col_ascii(col)
+            if col_norm in ("tt", "tt dong") or "hddt" in col_norm:
+                continue
+            if any(k in col_norm for k in status_keywords):
+                # Extra guard against numeric strings stored as object (e.g. money/index cols)
+                s_nn = df[col].dropna().astype(str).str.strip()
+                if len(s_nn) > 0 and s_nn.head(50).str.match(r"^-?\d+(?:\.\d+)?$").mean() > 0.5:
+                    continue
                 status_col = col
                 break
 
         if status_col is not None:
-            status_vals = df[status_col].astype(str).str.lower().str.strip()
-            is_cancel = status_vals.str.contains(r"h[uủ][yỷ]|cancel", regex=True)
-            is_return = status_vals.str.contains(r"tr[aả]\s*h[aà]ng|tr[aả]\s*l[aạ]i|return", regex=True)
+            status_vals = (
+                df[status_col]
+                .fillna("")
+                .astype(str)
+                .map(lambda x: unicodedata.normalize("NFC", x).lower().strip())
+            )
+            is_cancel = status_vals.str.contains(
+                r"(?<!\w)h[uủù][yỷỳ](?!\w)|cancel|kh[oô]ng\s*giao\s*[dđ][uư][oợ]c",
+                regex=True,
+            )
+            is_return = status_vals.str.contains(
+                r"tr[aả]\s*h[aà]ng|tr[aả]\s*l[aạ]i|ho[aà]n\s*tr[aả]|ho[aà]n\s*h[aà]ng|h[aà]ng\s*tr[aả]|kh[aá]ch\s*tr[aả]|[dđ][oổ]i\s*tr[aả]|return",
+                regex=True,
+            )
             df["_is_cancelled"] = is_cancel
             df["_is_returned"] = is_return
             df["_is_valid_sales"] = (~is_cancel) & (~is_return)
@@ -854,25 +1170,72 @@ class DataCleaner:
             raw_dates = df[date_col]
             date_order, is_amb = VNNormalizer.infer_column_date_order(raw_dates)
             df["_is_date_ambiguous"] = bool(is_amb)
+            default_year = VNNormalizer.infer_column_default_year(
+                raw_dates, df=df, table_name=table_name
+            )
+            dates_for_dt = raw_dates
+            if default_year is not None:
+                def _expand_yearless_dm(v):
+                    if isinstance(v, str):
+                        s_v = v.strip()
+                        m_dm = VNNormalizer._DATE_DAY_MONTH_PATTERN.match(s_v)
+                        if m_dm:
+                            iso_d = VNNormalizer.parse_vn_date(
+                                s_v, date_order=date_order, default_year=default_year
+                            )
+                            if iso_d is not None:
+                                time_part = m_dm.group(3)
+                                return f"{iso_d} {time_part}" if time_part else iso_d
+                    return v
+
+                dates_for_dt = raw_dates.map(_expand_yearless_dm)
+
             dt_series = pd.to_datetime(
-                raw_dates, format="mixed", dayfirst=(date_order == "DMY"), errors="coerce"
+                dates_for_dt, format="mixed", dayfirst=(date_order == "DMY"), errors="coerce"
             )
             if dt_series.isna().any():
                 mask = dt_series.isna() & raw_dates.notna()
                 if mask.any():
                     parsed_dates = raw_dates.loc[mask].map(
-                        lambda v: VNNormalizer.parse_vn_date(v, date_order=date_order)
+                        lambda v: VNNormalizer.parse_vn_date(
+                            v, date_order=date_order, default_year=default_year
+                        )
                     )
                     fallback_dt = pd.to_datetime(parsed_dates, errors="coerce")
                     dt_series = dt_series.fillna(fallback_dt)
 
+            dt_has_time = False
+            hour_series: Optional[pd.Series] = None
             if dt_series.notna().any():
                 df["_date_str"] = dt_series.dt.strftime("%Y-%m-%d")
                 df["_year"] = dt_series.dt.year
                 df["_month"] = dt_series.dt.month
                 df["_day"] = dt_series.dt.day
                 df["_weekday"] = dt_series.dt.weekday
-                df["_hour"] = dt_series.dt.hour.fillna(0).astype(int)
+                hour_series = dt_series.dt.hour.fillna(0).astype(int)
+                dt_has_time = bool(
+                    ((dt_series.dt.hour.fillna(0) != 0) | (dt_series.dt.minute.fillna(0) != 0) | (dt_series.dt.second.fillna(0) != 0)).any()
+                )
+
+            if not dt_has_time:
+                pri1_cols, pri2_cols = [], []
+                pri1_re = re.compile(r"(?:^|\b|_)(?:gio|hour|time|created|taoluc|tao\s*luc|thoi\s*gian\s*tao)(?:$|\b|_)")
+                for col in df.columns:
+                    if str(col).startswith("_") or col == date_col:
+                        continue
+                    c_norm = VNNormalizer._normalize_col_ascii(col)
+                    if pri1_re.search(c_norm):
+                        pri1_cols.append(col)
+                    elif any(k in c_norm for k in ("thoi gian", "thoi_gian", "ngay", "date")):
+                        pri2_cols.append(col)
+                for cand_col in pri1_cols + pri2_cols:
+                    cand_hours, has_nz = cls._extract_hours_from_series(df[cand_col])
+                    if cand_hours is not None and has_nz:
+                        hour_series = cand_hours
+                        break
+
+            if hour_series is not None:
+                df["_hour"] = hour_series
                 is_morning = (df["_hour"] >= 6) & (df["_hour"] < 14)
                 is_afternoon = (df["_hour"] >= 14) & (df["_hour"] < 22)
                 df["_shift"] = np.where(is_morning, "morning", np.where(is_afternoon, "afternoon", "other"))
@@ -884,21 +1247,59 @@ class DataCleaner:
         re.IGNORECASE,
     )
 
+    _GRANULAR_ID_HINTS = (
+        "ma don", "don so", "ma hoa don", "so hoa don", "order_id", "mahoadon", "madon",
+        "ma hang", "ma hh", "ma h hoa", "mahanghoa", "ma sp", "masp",
+        "ma kh", "makhachhang", "ma phieu", "so phieu", "maphieu",
+        "ma giao dich", "so ct", "ma chung tu",
+    )
+
+    @staticmethod
+    def _strip_accents_norm(text: str) -> str:
+        norm = unicodedata.normalize("NFKD", str(text))
+        norm = "".join(c for c in norm if not unicodedata.combining(c)).lower()
+        return re.sub(r"[_\.\s]+", " ", norm.replace("đ", "d")).strip()
+
     @classmethod
     def classify_table_role(cls, table_name: str, df: Optional[pd.DataFrame] = None) -> str:
         """Classify a table into AGGREGATE_REPORT or TRANSACTION_DATA to prevent double counting."""
         norm = unicodedata.normalize("NFKD", str(table_name))
         norm = "".join(c for c in norm if not unicodedata.combining(c)).lower()
         norm = norm.replace("đ", "d").replace(" ", "_")
-        if cls.AGGREGATE_REPORT_PATTERN.search(norm):
-            return "AGGREGATE_REPORT"
-        return "TRANSACTION_DATA"
+
+        # For multi-sheet workbooks (`workbook__sheet`), classify by sheet name unless generic (Sheet1/data)
+        target_name = norm
+        if "__" in norm:
+            _, sheet_part = norm.split("__", 1)
+            if sheet_part and not re.fullmatch(r"(?:sheet\d*|data|trang_?tinh\d*)", sheet_part):
+                target_name = sheet_part
+
+        if not cls.AGGREGATE_REPORT_PATTERN.search(target_name):
+            return "TRANSACTION_DATA"
+
+        # If dataframe has row-level order/SKU/customer identifier columns, it is granular data, not a summary pivot
+        if df is not None and not df.empty:
+            for col in df.columns:
+                c_norm = cls._strip_accents_norm(str(col))
+                if any(h in c_norm for h in cls._GRANULAR_ID_HINTS):
+                    return "TRANSACTION_DATA"
+
+        return "AGGREGATE_REPORT"
 
     def clean_all(self) -> Dict[str, pd.DataFrame]:
         """Clean all loaded DataFrames for an entire business."""
         for name, df in self.raw_dfs.items():
             orig_rows = len(df)
-            is_excel = any(ext in name.lower() for ext in [".xls", ".xlsx"]) or ("__" in name and not name.lower().endswith(".csv"))
+            source_fmt = str(df.attrs.get("source_format", "")).lower() if hasattr(df, "attrs") else ""
+            lower_name = name.lower()
+            if source_fmt in ("sqlite", "csv", "parquet"):
+                is_excel = False
+            elif source_fmt == "excel":
+                is_excel = True
+            elif lower_name.startswith(("pos__", "sqlite__", "db__")) or lower_name.endswith((".csv", ".sqlite", ".db", ".sqlite3")):
+                is_excel = False
+            else:
+                is_excel = any(ext in lower_name for ext in [".xls", ".xlsx"]) or ("__" in lower_name)
             cleaned = self.clean_single_table(table_name=name, df=df, is_excel=is_excel)
             self.cleaned_dfs[name] = cleaned
             self.table_roles[name] = self.classify_table_role(name, cleaned)
@@ -949,6 +1350,8 @@ class DataCleaner:
             part_regex = re.compile(r'^(.*?)(?:[_\s-]*202[4-6]|[_\s-]*[0-9]+)(?:__(.*))?$', re.IGNORECASE)
             grouped_tables: Dict[Tuple[str, str], List[str]] = {}
             for name in list(self.cleaned_dfs.keys()):
+                if self.table_roles.get(name) == "AGGREGATE_REPORT":
+                    continue
                 df_candidate = self.cleaned_dfs[name]
                 if len(df_candidate) < 100:
                     continue

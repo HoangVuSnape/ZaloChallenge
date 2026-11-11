@@ -100,6 +100,7 @@ def validate_traces(
             expected = {
                 "type": trace["expected_type"],
                 "answer": trace["expected_answer"],
+                "alias": trace.get("expected_alias", []),
             }
             is_correct = compare_answers(formatted, expected)
             trace["validated"] = is_correct

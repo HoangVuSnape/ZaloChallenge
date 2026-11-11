@@ -260,6 +260,7 @@ class TraceGenerator:
                     "as_of_date": q["as_of_date"],
                     "expected_type": ans.get("type", ""),
                     "expected_answer": ans.get("answer"),
+                    "expected_alias": ans.get("alias", []),
                     "thinking": thinking or "",
                     "code": code,
                     "raw_response": raw,

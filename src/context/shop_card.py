@@ -75,7 +75,7 @@ class ShopCardBuilder:
             if df is None:
                 continue
             role = roles.get(tname) or DataCleaner.classify_table_role(tname, df)
-            all_table_names_lower.append(cls._strip_accents(tname))
+            all_table_names_lower.append(cls._strip_accents(tname).replace("_", " "))
 
             if "_is_date_ambiguous" in df.columns and not df.empty:
                 try:
@@ -98,7 +98,7 @@ class ShopCardBuilder:
             # Describe visible user columns + key internal flags concisely
             visible_cols = [c for c in df.columns if not str(c).startswith("_")]
             internal_cols = [c for c in df.columns if str(c).startswith("_")]
-            all_columns_lower.extend(cls._strip_accents(c) for c in visible_cols)
+            all_columns_lower.extend(cls._strip_accents(c).replace("_", " ") for c in visible_cols)
 
             role_tag = f" [AGGREGATE_REPORT: chi doi soat, KHONG cong vao bang chi tiet]" if role == "AGGREGATE_REPORT" else ""
             lines = [f"### `{tname}` ({len(df):,} rows x {len(visible_cols)} cols){role_tag}"]
@@ -115,7 +115,7 @@ class ShopCardBuilder:
             for col in visible_cols:
                 s = df[col].dropna()
                 if 0 < s.nunique() <= 15:
-                    col_l = cls._strip_accents(col)
+                    col_l = cls._strip_accents(col).replace("_", " ")
                     if any(k in col_l for k in ("trang thai", "status", "loai", "nhom", "hinh thuc", "don vi", "thanh toan", "kenh")):
                         lines.append(f"  - `{col}` values: {s.unique()[:10].tolist()}")
 

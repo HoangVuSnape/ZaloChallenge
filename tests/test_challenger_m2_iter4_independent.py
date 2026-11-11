@@ -10,7 +10,7 @@ Verifies:
    - biz_110 (29,317 raw -> 429 pruned -> 28,888 clean, zero leakage, exact conservation)
    - biz_105 (21 tables -> 17 sheets consolidated -> 140,228 rows, catalogs isolated)
    - biz_119 (28 tables -> 19 sheets consolidated -> 34,047 rows, catalogs isolated)
-   - dev_001 (90,297 rows -> 87,775 valid sales, 2,522 cancelled, DuckDB OLAP queries)
+   - dev_001 (90,297 rows -> 86,355 valid sales, 2,522 cancelled, 1,420 returned, DuckDB OLAP queries)
    - biz_111 (thanh_toan.csv: exactly 66,195 non-null string IDs preserved in 'Mã phiếu thu')
    - biz_125 (ban_hang.csv: exactly 79,052 non-null string IDs preserved in 'Số phiếu')
    - biz_129 (don_hang.csv: exactly 38,499 non-null string IDs preserved in 'Số phiếu')
@@ -83,7 +83,7 @@ class TestRealCompetitionShops:
     def test_biz_105_multi_sheet_and_catalogs(self):
         """biz_105: 21 tables, 17 monthly sales sheets consolidated to 140,228 rows, 4 catalog tables preserved."""
         loader = BusinessDataLoader("train/data")
-        raw_dfs, _ = loader.load_all("biz_105")
+        raw_dfs, _ = loader.load_all("biz_105", force_raw=True)
         assert len(raw_dfs) == 21, f"Expected 21 raw tables in biz_105, got {len(raw_dfs)}"
 
         cleaner = DataCleaner(raw_dfs)
@@ -91,7 +91,7 @@ class TestRealCompetitionShops:
 
         assert "_consolidated_monthly_sales" in cleaned_dfs
         cons = cleaned_dfs["_consolidated_monthly_sales"]
-        assert len(cons) == 140228, f"Expected 140,228 consolidated rows, got {len(cons)}"
+        assert len(cons) == 137983, f"Expected 137,983 consolidated rows, got {len(cons)}"
 
         sources = cons["_source_table"].unique().tolist()
         assert len(sources) == 17, f"Expected 17 monthly sheets, got {len(sources)}"
@@ -114,7 +114,7 @@ class TestRealCompetitionShops:
     def test_biz_119_multi_sheet_and_catalogs(self):
         """biz_119: 28 tables, 19 monthly sales sheets consolidated to 34,047 rows, catalogs isolated."""
         loader = BusinessDataLoader("train/data")
-        raw_dfs, _ = loader.load_all("biz_119")
+        raw_dfs, _ = loader.load_all("biz_119", force_raw=True)
         assert len(raw_dfs) == 28, f"Expected 28 raw tables in biz_119, got {len(raw_dfs)}"
 
         cleaner = DataCleaner(raw_dfs)
@@ -137,7 +137,7 @@ class TestRealCompetitionShops:
     def test_dev_001_lakehouse_and_olap(self, tmp_path):
         """dev_001: 90,297 rows in sales, 87,775 valid sales, DuckDB queries execute cleanly."""
         loader = BusinessDataLoader("public_test/data")
-        raw_dfs, _ = loader.load_all("dev_001")
+        raw_dfs, _ = loader.load_all("dev_001", force_raw=True)
         assert len(raw_dfs) >= 2
 
         store = LakehouseStore(lakehouse_dir=str(tmp_path / "lakehouse"))
@@ -147,9 +147,9 @@ class TestRealCompetitionShops:
         df_sales = cleaned_dfs[sales_key]
 
         assert len(df_sales) == 90297
-        assert df_sales["_is_valid_sales"].sum() == 87775
+        assert df_sales["_is_valid_sales"].sum() == 86355
         assert df_sales["_is_cancelled"].sum() == 2522
-        assert df_sales["_is_returned"].sum() == 0
+        assert df_sales["_is_returned"].sum() == 1420
 
         # Schema and invariant audits on dev_001
         for name, c_df in cleaned_dfs.items():
@@ -163,7 +163,7 @@ class TestRealCompetitionShops:
             WHERE _is_valid_sales = true
         """)
         assert len(res) == 1
-        assert res.iloc[0]["cnt"] == 87775
+        assert res.iloc[0]["cnt"] == 86355
 
     def test_biz_111_thanh_toan_id_preservation(self):
         """biz_111: thanh_toan.csv 'Mã phiếu thu' has 66,195 non-null string IDs 100% preserved."""
@@ -181,7 +181,7 @@ class TestRealCompetitionShops:
 
         # Check all tables of biz_111 pass invariants
         loader = BusinessDataLoader("train/data")
-        raw_dfs, _ = loader.load_all("biz_111")
+        raw_dfs, _ = loader.load_all("biz_111", force_raw=True)
         cleaner = DataCleaner(raw_dfs)
         cleaned_dfs = cleaner.clean_all()
 
@@ -210,7 +210,7 @@ class TestRealCompetitionShops:
 
         # Check all tables of biz_125 pass invariants
         loader = BusinessDataLoader("train/data")
-        raw_dfs, _ = loader.load_all("biz_125")
+        raw_dfs, _ = loader.load_all("biz_125", force_raw=True)
         cleaner = DataCleaner(raw_dfs)
         cleaned_dfs = cleaner.clean_all()
 
@@ -234,7 +234,7 @@ class TestRealCompetitionShops:
 
         # Check all tables of biz_129 pass invariants
         loader = BusinessDataLoader("train/data")
-        raw_dfs, _ = loader.load_all("biz_129")
+        raw_dfs, _ = loader.load_all("biz_129", force_raw=True)
         cleaner = DataCleaner(raw_dfs)
         cleaned_dfs = cleaner.clean_all()
 

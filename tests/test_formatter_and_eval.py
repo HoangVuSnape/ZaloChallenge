@@ -87,3 +87,71 @@ def test_unanswerable_allows_omitted_reason_and_pa_scoring():
     metrics = calculate_score(preds, gts)
     assert metrics["score"] == 1
     assert metrics["pa"] == pytest.approx(0.25)
+
+
+def test_fmt_date_and_numpy_scalars_are_json_strict():
+    import json
+    import numpy as np
+    import pandas as pd
+
+    fmt = AnswerFormatter()
+    assert fmt.format({"type": "date", "answer": pd.Timestamp("2026-08-15 00:00:00")}, "d1")["answer"] == "2026-08-15"
+    assert fmt.format({"type": "date", "answer": "2026-8-5T09:15:00"}, "d2")["answer"] == "2026-08-05"
+    assert fmt.format({"type": "date", "answer": "9/2025"}, "d3")["answer"] == "2025-09"
+    assert fmt.format({"type": "date", "answer": "not-a-date"}, "d4")["type"] == "abstain"
+
+    tbl = fmt.format(
+        {
+            "type": "table",
+            "answer": {
+                "columns": ["ten", "sl", "dt"],
+                "rows": [["Cà phê", np.int64(5), np.float64(125000.0)]],
+            },
+        },
+        "t1",
+    )
+    assert json.loads(json.dumps(tbl))["answer"]["rows"] == [["Cà phê", 5, 125000]]
+
+
+def test_compare_answers_supports_official_aliases_for_string_list_table():
+    assert compare_answers(
+        {"type": "string", "answer": "SP0001"},
+        {"type": "string", "answer": "Xi măng Hà Tiên", "alias": ["SP0001"]},
+    )
+    assert compare_answers(
+        {"type": "list", "answer": ["SP0003", "Trà đào"]},
+        {"type": "list", "answer": ["Cà phê sữa", "Trà đào"], "alias": [["SP0003"], []]},
+    )
+    assert compare_answers(
+        {
+            "type": "table",
+            "answer": {
+                "columns": ["khach_hang", "so_tien_no"],
+                "rows": [["KH0056", 90000], ["Mai Trang Dũng", 174667]],
+            },
+        },
+        {
+            "type": "table",
+            "answer": {
+                "columns": ["khach_hang", "so_tien_no"],
+                "rows": [["Mai Trang Dũng", 174667], ["Lưu Hà An", 90000]],
+            },
+            "alias": [["KH0190"], ["KH0056", "Luu Ha An"]],
+        },
+    )
+
+
+def test_validate_submission_rejects_malformed_types():
+    from scripts.run_stage3_inference import validate_submission
+
+    qs = [{"id": "q1"}, {"id": "q2"}, {"id": "q3"}]
+    assert validate_submission(
+        [
+            {"id": "q1", "type": "number", "answer": 100},
+            {"id": "q2", "type": "date", "answer": "2026-08-15"},
+            {"id": "q3", "type": "unanswerable"},
+        ],
+        qs,
+    )
+    assert not validate_submission([{"id": "q1", "type": "number", "answer": True}], qs)
+    assert not validate_submission([{"id": "q2", "type": "date", "answer": "15/08/2026"}], qs)

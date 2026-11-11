@@ -13,6 +13,7 @@ Chạy: python scripts/run_stage3_inference.py
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -72,16 +73,26 @@ def validate_submission(records: list[dict], questions: list[dict]) -> bool:
 
         # Kiểm tra type
         answer = rec["answer"]
-        if rtype == "number" and not isinstance(answer, (int, float)):
+        if rtype == "number" and (isinstance(answer, bool) or not isinstance(answer, (int, float))):
             errors.append(f"{qid}: number nhung answer={type(answer)}")
-        elif rtype == "percent" and not isinstance(answer, (int, float)):
+        elif rtype == "percent" and (isinstance(answer, bool) or not isinstance(answer, (int, float))):
             errors.append(f"{qid}: percent nhung answer={type(answer)}")
+        elif rtype == "date" and (not isinstance(answer, str) or not re.match(r"^\d{4}-\d{2}(-\d{2})?$", answer)):
+            errors.append(f"{qid}: date nhung answer={answer!r}")
         elif rtype == "boolean" and not isinstance(answer, bool):
             errors.append(f"{qid}: boolean nhung answer={type(answer)}")
+        elif rtype == "string" and (not isinstance(answer, str) or not answer.strip()):
+            errors.append(f"{qid}: string nhung answer={answer!r}")
         elif rtype == "list" and not isinstance(answer, list):
             errors.append(f"{qid}: list nhung answer={type(answer)}")
-        elif rtype == "table" and not isinstance(answer, dict):
-            errors.append(f"{qid}: table nhung answer={type(answer)}")
+        elif rtype == "table" and (
+            not isinstance(answer, dict)
+            or not isinstance(answer.get("columns"), list)
+            or not isinstance(answer.get("rows"), list)
+        ):
+            errors.append(f"{qid}: table sai cau truc columns/rows")
+        elif rtype not in ("number", "percent", "date", "boolean", "string", "list", "table"):
+            errors.append(f"{qid}: unknown type={rtype!r}")
 
     if errors:
         print(f"\n[WARN] {len(errors)} loi format:")

@@ -16,8 +16,10 @@ Rulebook §9: Mỗi dòng submission.jsonl: {"id": "...", "type": "...", "answer
 """
 from __future__ import annotations
 
+import datetime
 import json
 import math
+import numbers
 import re
 import unicodedata
 from collections import Counter
@@ -113,10 +115,10 @@ class AnswerFormatter:
     @staticmethod
     def _fmt_number(v: Any) -> Union[int, float]:
         """Numeric answer: exact int for integers/VND, or rounded to 2 decimal places."""
-        if v is None or isinstance(v, bool):
+        if v is None or isinstance(v, bool) or type(v).__name__ == "bool_":
             raise ValueError(f"Số không hợp lệ: {v!r}")
 
-        if isinstance(v, (int, float)):
+        if isinstance(v, numbers.Real):
             f = float(v)
         else:
             s = str(v).strip()
@@ -162,23 +164,43 @@ class AnswerFormatter:
 
     @staticmethod
     def _fmt_date(v: Any) -> str:
-        """Date: "YYYY-MM-DD" hoặc "YYYY-MM"."""
+        """Date: strictly normalized to 'YYYY-MM-DD' or 'YYYY-MM'."""
+        if v is None or isinstance(v, bool):
+            raise ValueError(f"Ngày không hợp lệ: {v!r}")
+        if isinstance(v, (datetime.datetime, datetime.date)):
+            return v.strftime("%Y-%m-%d")
+
         s = str(v).strip()
-        # Chuẩn hoá dấu phân cách
+        if not s or s.lower() in ("nat", "nan", "none", "null"):
+            raise ValueError(f"Ngày rỗng/NaT: {v!r}")
+        # Strip time suffix e.g. '2026-08-15 00:00:00' or '2026-08-15T00:00:00Z'
+        s = re.sub(r"[\sT]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?([Zz]|[+-]\d{2}:?\d{2})?$", "", s).strip()
         s = s.replace("/", "-").replace(".", "-")
-        # Nếu dạng "15-08-2026" → đổi thành "2026-08-15"
-        parts = s.split("-")
+
+        parts = [p.strip() for p in s.split("-") if p.strip()]
         if len(parts) == 3:
-            if len(parts[0]) == 4:  # Đã đúng YYYY-MM-DD
-                return s
-            elif len(parts[2]) == 4:  # DD-MM-YYYY
-                return f"{parts[2]}-{parts[1]}-{parts[0]}"
-        elif len(parts) == 2:
-            if len(parts[0]) == 4:  # YYYY-MM
-                return s
-            elif len(parts[1]) == 4:  # MM-YYYY
-                return f"{parts[1]}-{parts[0]}"
-        return s  # giữ nguyên nếu không nhận dạng được
+            if len(parts[0]) == 4 and parts[0].isdigit():
+                y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
+            elif len(parts[2]) == 4 and parts[2].isdigit():
+                d, m, y = int(parts[0]), int(parts[1]), int(parts[2])
+            else:
+                raise ValueError(f"Không nhận dạng được ngày: {v!r}")
+            datetime.date(y, m, d)
+            return f"{y:04d}-{m:02d}-{d:02d}"
+        if len(parts) == 2:
+            if len(parts[0]) == 4 and parts[0].isdigit():
+                y, m = int(parts[0]), int(parts[1])
+            elif len(parts[1]) == 4 and parts[1].isdigit():
+                m, y = int(parts[0]), int(parts[1])
+            else:
+                raise ValueError(f"Không nhận dạng được tháng: {v!r}")
+            if not (1 <= m <= 12):
+                raise ValueError(f"Tháng không hợp lệ: {v!r}")
+            return f"{y:04d}-{m:02d}"
+
+        if not re.match(r"^\d{4}-\d{2}(-\d{2})?$", s):
+            raise ValueError(f"Sai format date: {v!r}")
+        return s
 
     @staticmethod
     def _fmt_boolean(v: Any) -> bool:
@@ -201,21 +223,33 @@ class AnswerFormatter:
             raise ValueError("answer là None")
         return str(v).strip()
 
+    @staticmethod
+    def _to_json_scalar(val: Any) -> Any:
+        """Convert numpy/pandas scalars cleanly into native JSON primitives."""
+        if val is None:
+            return None
+        if isinstance(val, bool) or type(val).__name__ == "bool_":
+            return bool(val)
+        if isinstance(val, (datetime.datetime, datetime.date)):
+            return val.strftime("%Y-%m-%d")
+        if isinstance(val, numbers.Integral):
+            return int(val)
+        if isinstance(val, numbers.Real):
+            f = float(val)
+            if math.isnan(f) or math.isinf(f):
+                return ""
+            rounded = round(f, 2)
+            if abs(rounded - round(rounded)) < 1e-9:
+                return int(round(rounded))
+            return rounded
+        s = str(val).strip()
+        return "" if s.lower() in ("nan", "nat", "<na>", "none") else s
+
     def _fmt_list(self, v: Any) -> list:
         """List: mảng JSON có thứ tự."""
         if not isinstance(v, (list, tuple)):
             raise ValueError(f"Không phải list: {type(v)}")
-        result = []
-        for item in v:
-            if isinstance(item, (int, float)):
-                # Nếu là tiền → format số
-                if isinstance(item, float) and item.is_integer():
-                    result.append(int(item))
-                else:
-                    result.append(item)
-            else:
-                result.append(str(item).strip())
-        return result
+        return [self._to_json_scalar(item) for item in v]
 
     def _fmt_table(self, v: Any) -> dict:
         """Table: {"columns": [...], "rows": [[...]]}."""
@@ -228,14 +262,8 @@ class AnswerFormatter:
         for row in rows:
             fmt_row = []
             for cell in row:
-                if isinstance(cell, float) and cell.is_integer():
-                    fmt_row.append(int(cell))
-                elif isinstance(cell, float):
-                    fmt_row.append(cell)
-                elif isinstance(cell, int):
-                    fmt_row.append(cell)
-                else:
-                    fmt_row.append(str(cell).strip() if cell is not None else "")
+                scalar = self._to_json_scalar(cell)
+                fmt_row.append("" if scalar is None else scalar)
             formatted_rows.append(fmt_row)
 
         return {"columns": [str(c) for c in columns], "rows": formatted_rows}
@@ -297,15 +325,23 @@ def compare_answers(pred: dict, true: dict) -> bool:
         return str(p_ans).strip() == str(t_ans).strip()
 
     elif t_type == "string":
-        return normalize_eval_string(p_ans) == normalize_eval_string(t_ans)
+        p_norm = normalize_eval_string(p_ans)
+        if p_norm == normalize_eval_string(t_ans):
+            return True
+        aliases = true.get("alias") or []
+        return any(p_norm == normalize_eval_string(a) for a in aliases if isinstance(a, str))
 
     elif t_type == "list":
         if not isinstance(p_ans, list) or not isinstance(t_ans, list):
             return False
         if len(p_ans) != len(t_ans):
             return False
-        for p, t in zip(p_ans, t_ans):
-            if not _items_equal(p, t):
+        aliases = true.get("alias") or []
+        for idx, (p, t) in enumerate(zip(p_ans, t_ans)):
+            if _items_equal(p, t):
+                continue
+            item_aliases = aliases[idx] if isinstance(aliases, list) and idx < len(aliases) and isinstance(aliases[idx], list) else []
+            if not any(_items_equal(p, a) for a in item_aliases):
                 return False
         return True
 
@@ -336,9 +372,9 @@ def compare_answers(pred: dict, true: dict) -> bool:
                 col_order = reordered
 
         def _norm_cell(val: Any) -> Any:
-            if isinstance(val, bool):
-                return ("b", val)
-            if isinstance(val, (int, float)) and not (isinstance(val, float) and math.isnan(val)):
+            if isinstance(val, bool) or type(val).__name__ == "bool_":
+                return ("b", bool(val))
+            if isinstance(val, numbers.Real) and not (isinstance(val, float) and math.isnan(val)):
                 return ("n", round(float(val), 2))
             s = str(val).strip()
             try:
@@ -349,15 +385,46 @@ def compare_answers(pred: dict, true: dict) -> bool:
                 pass
             return ("s", normalize_eval_string(s))
 
-        p_counter = Counter(
+        p_norm_rows = [
             tuple(_norm_cell(row[idx]) for idx in col_order) if len(row) >= len(col_order) else tuple(_norm_cell(c) for c in row)
             for row in p_raw_rows
-        )
-        t_counter = Counter(
-            tuple(_norm_cell(c) for c in row)
-            for row in t_raw_rows
-        )
-        return p_counter == t_counter
+        ]
+        t_norm_rows = [tuple(_norm_cell(c) for c in row) for row in t_raw_rows]
+
+        # Direct multiset match when no row aliases or exact match succeeds
+        if Counter(p_norm_rows) == Counter(t_norm_rows):
+            return True
+
+        aliases = true.get("alias") or []
+        if not aliases or len(aliases) != len(t_norm_rows):
+            return False
+
+        # Each row i may match its canonical row OR any alias replacing column 0 (entity key/code)
+        accepted_per_row: list[set] = []
+        for i, t_row in enumerate(t_norm_rows):
+            opts = {t_row}
+            row_aliases = aliases[i] if isinstance(aliases[i], list) else []
+            if t_row and row_aliases:
+                for al in row_aliases:
+                    opts.add((_norm_cell(al),) + t_row[1:])
+            accepted_per_row.append(opts)
+
+        # Backtracking bipartite match (tables are small result sets)
+        used_p = [False] * len(p_norm_rows)
+
+        def _bt(r_idx: int) -> bool:
+            if r_idx == len(accepted_per_row):
+                return True
+            opts = accepted_per_row[r_idx]
+            for p_idx, p_row in enumerate(p_norm_rows):
+                if not used_p[p_idx] and p_row in opts:
+                    used_p[p_idx] = True
+                    if _bt(r_idx + 1):
+                        return True
+                    used_p[p_idx] = False
+            return False
+
+        return _bt(0)
 
     return str(p_ans) == str(t_ans)
 
