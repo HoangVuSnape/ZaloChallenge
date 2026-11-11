@@ -3,7 +3,7 @@ id: "00_cube_semantic_layer_research"
 title: "Cube semantic layer và DataMate"
 category: "research"
 status: "analysis"
-last_updated: "2026-11-08"
+last_updated: "2026-11-10"
 author: "Codex"
 model: "GPT-6"
 role: "Researcher"
@@ -97,6 +97,46 @@ Hướng hiện tại không đối lập với Cube: nó đang xây nền để
 - [ ] Quy tắc, phép tính và khoảng thời gian lấy từ ngữ cảnh runtime; kiểm thử join và grain.
 - [ ] Đóng gói version, driver và extensions; kiểm thử image dưới `--network none` với `/data` chỉ đọc.
 - [ ] Đo ba nhánh trong cùng điều kiện và ghi nhận hạn chế; không tune trên đáp án public/private test.
+
+## 7. Kỹ thuật sinh semantic model tự động (bổ sung 2026-11-10)
+
+Trả lời câu hỏi: để AI đọc context rồi sinh ra file kiểu Cube thì cần những kỹ thuật gì. Phần 7.1 là dữ kiện từ tài liệu Cube. Phần 7.2 và 7.3 là suy luận cho DataMate, chưa thử nghiệm.
+
+### 7.1 Cube tạo và dùng file model như thế nào
+
+| Cơ chế | Dữ kiện | Nguồn |
+|---|---|---|
+| Định dạng file | YAML: `cubes` (bảng gốc `sql_table` hoặc `sql`, `measures` có `type`/`sql`/`filters`, `dimensions`), measure tính từ measure khác, `views` chọn member qua `join_path` + `includes`. Measure có `filters` được biên dịch thành `CASE WHEN` bên trong hàm tổng hợp. | [Data modeling overview](https://docs.cube.dev/docs/data-modeling/overview) |
+| Sinh từ bảng có sẵn | Playground của Cube Core (development mode) liệt kê bảng của nguồn dữ liệu và có nút **Generate Data Model** sinh YAML cho bảng được chọn. Đây là thao tác trên giao diện, không phải lệnh chạy không người. | [Create a project](https://docs.cube.dev/cube-core/getting-started/create-a-project) |
+| Sinh bằng chương trình | YAML hỗ trợ Jinja. Hàm Python đăng ký qua `TemplateContext` trong `model/globals.py` trả về danh sách cube, template lặp qua để sinh model lúc biên dịch. Model đã biên dịch đọc lại được qua `/v1/meta`. | [YAML, Jinja, Python](https://docs.cube.dev/docs/data-modeling/dynamic/jinja) |
+| Context cho AI | `description` trên cube, view, measure, dimension; `meta.ai_context` trên view và member (không có hiệu lực ở cấp cube, tối đa 2.000 ký tự) để ghi từ đồng nghĩa, viết tắt, measure nên dùng. | [AI context](https://docs.cube.dev/docs/data-modeling/ai-context) |
+| Ví dụ tin cậy | Certified query: file Markdown có `user_request` và câu SQL. Agent có thể dùng nguyên, sửa lại, hoặc tự viết query khác. | [Certified queries](https://docs.cube.dev/admin/ai/certified-queries) |
+| Đo lường | Evals: bộ câu hỏi kèm SQL chuẩn, chấm `exact` hoặc `ai`, accuracy = passed/total. Nằm trong IDE của Cube Cloud. | [Evals](https://docs.cube.dev/admin/ai/evals) |
+
+Semantic Model Agent, Analytics Chat và Evals được mô tả như tính năng của nền tảng Cube; không có bằng chứng chúng chạy trong Cube Core offline. [Cube agentic AI](https://cube.dev/agentic-ai).
+
+### 7.2 Kỹ thuật DataMate cần để tự sinh các artifact tương đương
+
+Với business chưa thấy trước, không có người viết YAML. Chuỗi kỹ thuật đề xuất, theo thứ tự chạy lúc khởi tạo:
+
+1. **Profiling xác định.** Kiểu, tỉ lệ rỗng, số giá trị khác nhau, min/max, khoảng ngày, mẫu giá trị cho từng cột. Đây là dữ kiện đầu vào cho mọi bước sau.
+2. **Dò hạt dữ liệu và khóa.** Kiểm tra tính duy nhất của khóa ứng viên. Kiểm tra bao hàm giá trị (giá trị cột con nằm trong cột cha) cho khóa ngoại ứng viên. Xác định cardinality 1-1 hay 1-n. Kiểm tra fan-out: số dòng và tổng tiền trước và sau join phải khớp kỳ vọng.
+3. **Phân loại bảng.** Fact (dòng hàng, thanh toán, phiếu nhập), dimension (danh mục hàng, khách), lookup (quy đổi đơn vị). Quy tắc trên profile trước, LLM đề xuất cho trường hợp còn lại.
+4. **Gán vai trò cột.** Tiếp nối [spec Phase 1 §3.4](../02_data_normalization/01_phase_1_preprocessing_spec.md): header, mẫu giá trị và README là bằng chứng cho dimension hoặc measure ứng viên.
+5. **LLM đề xuất, code kiểm.** LLM đọc profile + README + header + mẫu rồi sinh model theo một JSON schema cố định (structured output). Code kiểm từng mục: cột tham chiếu có tồn tại; biểu thức measure biên dịch và chạy được trên DuckDB; join qua được kiểm tra khóa ở bước 2. Mục không qua thì giữ trạng thái `candidate`, không dùng làm mặc định.
+6. **Biên dịch rulebook thành định nghĩa metric.** Đọc `/data/rulebook.md` lúc chạy, tách thành rule card: bộ lọc trạng thái, cột ngày xác định kỳ, cột tiền dùng cho doanh thu. Mỗi metric là một tổng hợp có bộ lọc, cùng dạng với measure `filters` của Cube. Doanh thu và công nợ dùng bộ lọc khác nhau nên không gộp thành một bộ lọc "đơn hợp lệ".
+7. **Context cho agent.** Từ đồng nghĩa và viết tắt lấy từ README và từ điển câu hỏi, gắn vào từng member. Chỉ mục giá trị thực thể (tên hàng, mã, khách) có bản bỏ dấu để retrieval khớp câu hỏi không dấu.
+8. **Ví dụ query mẫu.** Chỉ lấy từ train và dữ liệu tự sinh, viết trên khái niệm chung (đơn hàng, dòng hàng, sản phẩm) chứ không trên tên bảng của một business.
+9. **Đo.** PA trên train chia theo business, so nhánh có và không có semantic layer như mục 6.
+
+### 7.3 Hệ quả cho kiến trúc
+
+- Có thể nghiên cứu sinh YAML tương thích để PoC Cube Core nạp. Một nhánh khác là semantic layer nhẹ tự biên dịch các định nghĩa metric và view được hỗ trợ thành SQL DuckDB, không cần Cube server; đây là phương án cần triển khai và kiểm thử, không mặc nhiên tương đương Cube.
+- Bước 5 dùng LLM chính, nên không thêm tham số vào ngân sách 15B. Chi phí là thời gian khởi tạo cho mỗi business và nằm trong sáu giờ.
+- Hạn nộp Docker là 16/11/2026 ([Rule_submission](../00_reviews/Rule_submission.md)). Chạy Cube Core cùng Cube Store trong một container offline là rủi ro tiến độ; chưa có phép đo nào ủng hộ việc đưa nó vào đường chạy chính.
+
+> [!INFO] **Agent Attribution**
+> Mục 7 bổ sung bởi **OpenAI Codex (GPT-6.1 Terra)** vào ngày 2026-11-10 từ tài liệu Cube. Chưa chạy Cube, chưa đo trên dữ liệu.
 
 > [!INFO] **Agent Attribution**
 > Nghiên cứu bởi **Codex (GPT-6)** vào ngày 2026-11-08 từ tài liệu chính thức Cube và tài liệu DataMate trong repo. Chưa thực hiện benchmark hay kiểm thử runtime Cube.

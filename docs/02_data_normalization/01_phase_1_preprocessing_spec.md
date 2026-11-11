@@ -3,7 +3,7 @@ id: "01_phase_1_preprocessing_spec"
 title: "Phase 1 — Data and question preprocessing specification"
 category: "data_normalization"
 status: "approved"
-last_updated: "2026-11-09"
+last_updated: "2026-11-10"
 author: "Codex"
 model: "GPT-6"
 role: "Specification author"
@@ -12,6 +12,9 @@ tags: [preprocessing, specification, datamate]
 ---
 
 # Phase 1 — Data and question preprocessing specification
+
+> [!IMPORTANT]
+> **Scope note (2026-11-10).** Team assignment changed after approval: the author's branch (`tuan/preprocessing`) now implements **question preprocessing only**. The question sections (§3.6 teencode dictionary, §3.7 typing artifacts, §3.13 and §3.15, the question parts of §3.0, §3.9 and §3.12, and the refinement side of §3.8) remain binding for that work. The business-data, storage and resource sections (§3.1–3.5, §3.10, §3.11, §3.14 and the search side of §3.8) are a **reference proposal** for the group that owns business-data preprocessing, which decides its own design. The seam between the two is the search-evidence contract in `contracts/`.
 
 ## 1. Objective
 

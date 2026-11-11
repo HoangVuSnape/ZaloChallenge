@@ -13,3 +13,5 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
 Edit the right-hand column to match whatever vocabulary you actually use.
+
+One extra local status, not a triage role: `handed-off` marks a ticket owned by another group. It stays in the tracker as a reference proposal and is never picked up on this branch.

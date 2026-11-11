@@ -4,7 +4,9 @@
 
 **Blocked by:** 05: Catalog a business and read original CSV evidence.
 
-**Status:** ready-for-agent
+**Status:** handed-off
+
+**Owner:** Business data + DuckDB group. Handed off on 2026-11-10: outside the question-preprocessing scope of `tuan/preprocessing`. Kept as a reference proposal; the owning group decides whether to reuse, change or drop it. Do not implement it on this branch.
 
 - [ ] Discover and read tables with source references and preserved duplicate multiplicity, retaining original storage types or reporting unsupported conversions and attribution limitations.
 - [ ] Read a consistent committed snapshot including relevant WAL and companion files without writing to the input; report failed or partial scope when consistency cannot be guaranteed.

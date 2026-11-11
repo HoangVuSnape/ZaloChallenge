@@ -2,9 +2,11 @@
 
 **What to build:** Give downstream consumers an evidence-backed Phase 1 handoff that distinguishes verified capabilities from work blocked on a later pipeline, suitable model or hardware.
 
-**Blocked by:** 04: Export reviewed fine-tuning references; 15: Measure Phase 1 quality on reviewed train evidence; 16: Measure Phase 1 resources and catalog coverage.
+**Blocked by:** 04: Export reviewed fine-tuning references; 15: Measure question preprocessing quality on reviewed train evidence.
 
 **Status:** ready-for-agent
+
+**Scope:** on `tuan/preprocessing` this covers the question-preprocessing handoff. Resource and catalog measurements (16) and business-data quality (20) are inputs from the owning groups; when they are not delivered, report each as an unavailable prerequisite rather than blocking.
 
 - [ ] Record verified consumer contract coverage, reference export provenance, evaluation results, resource measurements, unresolved failures and explicit limitations against the canonical specification.
 - [ ] Keep structural model assistance optional and normalization model adoption gated by eligibility, offline execution, parameter budget and measured benefit; no normalization model is trained in these tickets.

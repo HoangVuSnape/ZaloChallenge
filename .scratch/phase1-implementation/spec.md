@@ -4,6 +4,14 @@ Status: ready-for-agent
 
 Canonical specification: [Phase 1 data and question preprocessing](../../docs/02_data_normalization/01_phase_1_preprocessing_spec.md). This handoff indexes that specification for planning; the linked spec and official challenge documents govern details. Do not interpret this handoff as evidence of an existing implementation or completed evaluation.
 
+## Scope on `tuan/preprocessing` (updated 2026-11-10)
+
+The driver's team assignment is now **question preprocessing only**; business-data preprocessing is done by another group (see the ownership table in [team project structure](../../docs/02_data_normalization/02_team_project_structure.md)).
+
+- **In scope here:** 01–04 (reference normalized questions), 11 (prepare question variants), 12 (refine questions from search evidence), 15 (measure question preprocessing quality), 18 (search-evidence contract), and the question part of 17.
+- **Handed off (`Status: handed-off`):** 05–10, 13, 14, 16, 19, 20. They stay as reference proposals for the owning groups and must not be implemented on this branch.
+- Stories and decisions below about business data, storage and resources describe the wider Phase 1 design; for this branch they are context, not work.
+
 ## Problem Statement
 
 A later consumer must interpret colloquial Vietnamese questions against heterogeneous business files without losing the original evidence or confusing guesses and partial coverage with facts. Files may contain irregular spreadsheets, CSVs, SQLite databases, ambiguous values and inconsistent structure. Question variants may collide with names, numbers and codes. The inference environment is offline and resource-limited.
