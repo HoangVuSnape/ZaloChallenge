@@ -1,0 +1,87 @@
+"""``cube_sales`` as a view on the gold sales tables (ADR 0003, migration step 1).
+
+The cube keeps the columns ``metrics.yaml`` declares for ``cube_sales`` so existing metrics read it
+unchanged, but every value now comes from ``gold_order`` / ``gold_order_line``: the binding, the
+rulebook §8 handling (status, duplicates, totals) and the typing all happen in gold. The cube adds
+only the §1 revenue split (``is_valid_revenue``, ``doanh_thu_chuan``) and calendar helpers.
+
+Grain is one row per gold order line. An order with no line (header-only sources, or lines lost to
+binding) still appears once, carrying the order's goods amount, so order counts and cancel rates see it.
+"""
+
+from __future__ import annotations
+
+import duckdb
+
+from datamate.semantic.cube_config import ORDER_STATUS_COMPLETED, ORDER_STATUS_EXCLUDED_FROM_REVENUE
+from datamate.semantic.gold import GoldAvailability
+
+CUBE_SALES_COLUMNS = (
+    "ma_don_hang", "ngay_dat", "thang", "nam", "ca_ban_hang", "ma_san_pham", "ten_san_pham", "don_vi",
+    "so_luong", "so_luong_co_ban", "don_gia", "thanh_tien", "gia_von", "lai_gop", "ten_khach_hang",
+    "phuong_thuc_thanh_toan", "trang_thai", "trang_thai_chuan", "trang_thai_don", "is_valid_revenue",
+    "doanh_thu_chuan",
+)
+
+
+def cube_sales_sql(has_lines: bool) -> str:
+    """SELECT producing ``CUBE_SALES_COLUMNS`` from ``gold_order`` (and ``gold_order_line`` if built)."""
+    excluded = ", ".join(f"'{s}'" for s in sorted(ORDER_STATUS_EXCLUDED_FROM_REVENUE))
+    if has_lines:
+        source = "gold_order o LEFT JOIN gold_order_line l ON l.order_id = o.order_id"
+        line = {
+            "ma_san_pham": "l.product_key", "ten_san_pham": "l.product_name", "don_vi": "l.unit",
+            "so_luong": "l.quantity", "so_luong_co_ban": "COALESCE(l.base_quantity, l.quantity)",
+            "don_gia": "CAST(l.unit_price AS DOUBLE)",
+            "thanh_tien": ("CAST(CASE WHEN l.order_id IS NULL THEN o.order_goods_amount "
+                           "ELSE l.line_amount END AS DOUBLE)"),
+            "gia_von": "CAST(l.cost_per_sale_unit AS DOUBLE)",
+        }
+    else:
+        source = "gold_order o"
+        line = {
+            "ma_san_pham": "NULL", "ten_san_pham": "NULL", "don_vi": "NULL",
+            "so_luong": "1.0", "so_luong_co_ban": "1.0",
+            "don_gia": "CAST(o.order_goods_amount AS DOUBLE)",
+            "thanh_tien": "CAST(o.order_goods_amount AS DOUBLE)",
+            "gia_von": "NULL",
+        }
+    status = f"COALESCE(o.status, '{ORDER_STATUS_COMPLETED}')"
+    time = "CAST(o.order_datetime AS TIME)"
+    return f"""
+        SELECT
+            o.order_id AS ma_don_hang,
+            STRFTIME(o.order_date, '%Y-%m-%d') AS ngay_dat,
+            STRFTIME(o.order_date, '%Y-%m') AS thang,
+            CAST(YEAR(o.order_date) AS INTEGER) AS nam,
+            CASE
+                WHEN {time} BETWEEN TIME '06:00:00' AND TIME '13:59:59' THEN 'sang'
+                WHEN {time} BETWEEN TIME '14:00:00' AND TIME '21:59:59' THEN 'chieu'
+                ELSE 'khac'
+            END AS ca_ban_hang,
+            {line["ma_san_pham"]} AS ma_san_pham,
+            {line["ten_san_pham"]} AS ten_san_pham,
+            {line["don_vi"]} AS don_vi,
+            {line["so_luong"]} AS so_luong,
+            {line["so_luong_co_ban"]} AS so_luong_co_ban,
+            {line["don_gia"]} AS don_gia,
+            {line["thanh_tien"]} AS thanh_tien,
+            {line["gia_von"]} AS gia_von,
+            {line["thanh_tien"]} - {line["so_luong"]} * {line["gia_von"]} AS lai_gop,
+            o.customer_name AS ten_khach_hang,
+            o.payment_method AS phuong_thuc_thanh_toan,
+            o.status_raw AS trang_thai,
+            {status} AS trang_thai_chuan,
+            {status} AS trang_thai_don,
+            {status} NOT IN ({excluded}) AS is_valid_revenue,
+            CASE WHEN {status} IN ({excluded}) THEN 0.0 ELSE {line["thanh_tien"]} END AS doanh_thu_chuan
+        FROM {source}"""
+
+
+def build_cube_sales(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) -> bool:
+    """Create the ``cube_sales`` view when ``gold_order`` exists; returns whether it was created."""
+    if "gold_order" not in avail.tables:
+        return False
+    sql = cube_sales_sql(has_lines="gold_order_line" in avail.tables)
+    _ = con.execute(f"CREATE OR REPLACE VIEW cube_sales AS {sql}")
+    return True

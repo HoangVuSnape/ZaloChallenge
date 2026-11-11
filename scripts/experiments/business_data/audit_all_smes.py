@@ -40,6 +40,7 @@ from datamate.ingestion.readme_parser import load_readme
 from datamate.semantic.binding import bind_sme, load_silver
 from datamate.semantic.gold import load_gold
 from datamate.semantic.gold_builder import build_gold
+from datamate.semantic.gold_cubes import build_cube_sales
 from datamate.semantic.metadata import load_vocabulary
 from datamate.semantic.cube_builder import CubeBuilder
 from datamate.semantic.cube_config import SemanticRole, TableClassification
@@ -252,6 +253,12 @@ def audit_sme_gold(folder: Path, questions: list[dict[str, Any]], answers: dict[
     if "gold_order_line" not in avail.tables:
         rec["flags"].append("NO_GOLD_LINES")
     run_checks(con, compute_gold, questions, answers, rec)
+    # Same templates through cube_sales built on gold (ADR 0003 step 1): must score as gold does.
+    if build_cube_sales(con, avail):
+        cube: dict[str, Any] = {"flags": []}
+        run_checks(con, compute, questions, answers, cube)
+        rec["cube_check_score"] = cube.get("check_score")
+        rec["flags"] += [f"CUBE_{f}" for f in cube["flags"]]
     rec["sec"] = round(time.perf_counter() - t0, 1)
     con.close()
     return rec

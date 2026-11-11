@@ -152,6 +152,7 @@ Mỗi SME ghi binding JSON vào `data/derived/pipeline_audit/<run>/bindings/`. B
 | gold v1 | 232/249 | — |
 | gold v4 | 336/344 | 13/14 có `gold_order` |
 | **gold v5** | **340/340** (revenue 143/143, cancel_rate 101/101, cancel_count 81/81, order_count 15/15) | 13/14 có `gold_order` |
+| gold v5, đọc qua `cube_sales` dựng trên gold (ADR 0003 bước 1) | 340/340, cùng câu với gold | 13/14 có `cube_sales` |
 
 Mẫu số khác nhau vì engine cũ không dựng được cube cho nhiều SME nên các câu đó không được chấm. Tính trên số câu đúng: 166 → 336.
 

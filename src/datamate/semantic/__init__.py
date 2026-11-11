@@ -18,12 +18,14 @@ from datamate.semantic.cube_catalog import CubeCatalog
 from datamate.semantic.binding import GoldBinding, bind_sme, load_silver
 from datamate.semantic.gold import GoldSpec, load_gold
 from datamate.semantic.gold_builder import build_gold
+from datamate.semantic.gold_cubes import build_cube_sales
 
 __all__ = [
     "GoldBinding",
     "GoldSpec",
     "bind_sme",
     "build_gold",
+    "build_cube_sales",
     "load_gold",
     "load_silver",
     "CANONICAL_SYNONYMS",

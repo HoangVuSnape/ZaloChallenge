@@ -3,7 +3,7 @@ id: "08_gold_layer_spec"
 title: "Spec lớp gold: bộ bảng nghiệp vụ cố định cho mọi SME"
 category: "architecture"
 status: "draft"
-last_updated: "2026-11-10"
+last_updated: "2026-11-11"
 author: "Claude Code"
 model: "Claude Opus 5.5"
 role: "Architect"
@@ -38,7 +38,7 @@ Mỗi SME ghi dữ liệu một kiểu. Muốn phần sau (dịch SQL, LLM, abst
 | Lớp | Là gì | Ở đâu |
 |---|---|---|
 | Bronze | File gốc trong `/data`, chỉ đọc | csv / xlsx / sqlite |
-| Silver | Mỗi sheet/bảng nguồn một bảng DuckDB đã làm sạch: header đúng dòng, bỏ dòng tổng, ô trống của nhóm dòng, ngày/số đúng kiểu. **Giữ tên cột gốc và provenance.** | `ingestion/census.py`, `ingestion/cleaner.py` |
+| Silver | Mỗi sheet/bảng nguồn một bảng DuckDB, chỉ khôi phục cấu trúc: header đúng dòng, bỏ dòng/cột trống hoàn toàn, gộp file tách cùng schema. **Mọi ô giữ nguyên văn (VARCHAR), giữ tên cột gốc và provenance** `_file`, `_sheet`, `_row_no`, `_sheet_year`. Không ép kiểu, không ffill, không bỏ dòng tổng ([ADR 0003](../../adr/0003_silver_lossless_gold_interprets.md)). | `ingestion/census.py`, `ingestion/cleaner.py` |
 | **Gold** | 12 bảng cố định, khai báo trong `resources/semantic/gold.yaml`, dựng từ silver qua binding của từng SME | `semantic/gold.py` (spec); builder là bước tiếp theo |
 | Metrics | Chỉ số tính lúc hỏi trên gold | `resources/semantic/metrics.yaml` |
 
@@ -47,6 +47,16 @@ Mỗi SME ghi dữ liệu một kiểu. Muốn phần sau (dịch SQL, LLM, abst
 - 2 dòng giống hệt nhau của cùng một đơn chỉ tính một lần;
 - ô trống ở nhóm dòng lấy theo dòng đầu nhóm;
 - ngày không ghi năm lấy năm của sheet.
+
+Thứ tự cố định khi gold đọc một bảng silver (ADR 0003):
+1. loại dòng không phải dữ liệu (header lặp, dòng tổng) theo `vocabulary.yaml` → `conventions`;
+2. ffill các khái niệm cấp order trong phạm vi một sheet;
+3. ngày không ghi năm lấy `_sheet_year`;
+4. ép kiểu theo khái niệm (định danh giữ VARCHAR; tiền/số lượng/ngày qua một parser VN duy nhất);
+5. khử trùng §8;
+6. suy trạng thái đơn.
+
+Loại dòng tổng **trước** ffill, nếu không dòng tổng sẽ mang mã đơn của dòng trên.
 
 Các luật §1–§7 (đơn nào tính doanh thu, nợ, khách, kỳ…) ở lại `metrics.yaml`. Rulebook private có đổi luật nghiệp vụ thì gold vẫn dựng như cũ; chỉ phần metrics và `check_rules` phản ứng.
 
@@ -138,7 +148,7 @@ Chỉ số cần bảng hoặc cột không có thì abstain thay vì đoán.
 ## 7. Việc tiếp theo
 
 1. ~~Binding và gold builder cho `gold_order`, `gold_order_line`~~ (xong, 336/344 câu mẫu train).
-   - Còn lại: chuyển `cube_sales` thành view trên gold.
+   - ~~Chuyển `cube_sales` thành view trên gold~~ (xong: `semantic/gold_cubes.py`, cùng 21 cột `metrics.yaml` khai báo; 340/340 câu mẫu train qua `cube_sales`).
    - Còn lại: bỏ `TableClassifier` và các nhánh A/B/C.
 2. Đơn không có mã (sổ ghi theo phiếu, ví dụ sổ sửa xe): mỗi dòng có ngày là một đơn, tương tự sổ bán không mã.
 3. Các bảng còn lại theo thứ tự số câu: tồn kho → công nợ → nhập hàng → lô/hạn dùng → giá vốn/lãi → giao hàng, chi phí.
