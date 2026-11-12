@@ -83,3 +83,33 @@ A proposed reading of an original business-data value or question span as a numb
 **Entity link**:
 A mapping from a phrase in a question to a candidate exact value in the business's source data (such as a product name, customer name or item code); the mapping may be ambiguous.
 _Avoid_: entity match, lookup, resolution
+
+### Answering
+
+**Metric query**:
+The structured, schema-constrained reading of one question that the language model produces: which measure, dimensions, filters on entity values, time label, operator (top-k, compare, share of total…) and output shape. It never contains SQL or computed numbers; a deterministic compiler turns it into a query over gold and applies the business rules ([ADR 0004](docs/adr/0004_metric_query_ir_answer_path.md)).
+_Avoid_: IR, intent, slot frame, SQL plan
+
+**Metric catalog**:
+The global, hand-written set of measures, dimensions, operators and business-rule predicates a metric query may name (`metrics.yaml`). A question the catalog cannot express is abstained on, not answered with free-form SQL.
+_Avoid_: semantic layer, cube spec
+
+**Available catalog**:
+The part of the metric catalog that one business's binding can actually serve; only it is shown to the model and allowed by the output schema.
+
+**Entity candidate**:
+A gold dimension value proposed for a question phrase by deterministic matching, with a score; the model may only choose among candidates, never write a value of its own.
+
+**Time label**:
+The model's symbolic reading of a time expression (a fixed month, "last week", "last N days"…), resolved to a date range by code using the as-of date, the calendar and the rulebook.
+_Avoid_: date range (that is the resolved result)
+
+**Hard abstain**:
+An abstention forced by a deterministic check (unlinked or ambiguous entity, unknown time label, invalid metric query, changed rule, unexplained empty result), before any confidence estimate.
+
+**Soft abstain**:
+An abstention chosen because the calibrated probability that the answer is correct is not above 0.5.
+
+**Data absence**:
+The established fact that a business's data cannot support a question: the needed concept is unbound, no rejected column is a candidate for it, and the README does not mention it. Only data absence yields `unanswerable`; a failure of our own pipeline yields an abstention.
+_Avoid_: missing data, not found
