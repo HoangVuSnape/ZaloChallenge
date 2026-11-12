@@ -11,7 +11,25 @@ export PYTHONHASHSEED=0
 export PYTHONUNBUFFERED=1
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
+export VLLM_NO_USAGE_STATS=1
+export DO_NOT_TRACK=1
 
 mkdir -p /result/logs
 
-exec python3 -m datamate
+# Answer-path defaults (placeholders until measured on train, answer-path tickets 11-13).
+# The model itself is chosen in models/manifest.toml ([select] answer_model).
+exec python3 -m datamate \
+  --data /data \
+  --result /result \
+  --k 1 \
+  --reasoning-max-chars 600 \
+  --token-budget 4000 \
+  --few-shot-k 4 \
+  --max-candidates 20 \
+  --deadline-s 20400 \
+  --reserve-s 90 \
+  --seed 0 \
+  --max-tokens 1024 \
+  --max-model-len 8192 \
+  --tensor-parallel-size 1 \
+  --gpu-memory-utilization 0.85

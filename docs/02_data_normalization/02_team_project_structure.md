@@ -69,7 +69,7 @@ src/datamate/
                             dựng context, hard/soft abstain. Model nối vào qua Protocol từ `runtime`.
   runtime/                  Đọc rulebook/calendar của split, deadline/budget, vòng lặp theo câu hỏi,
                             ghi submission.jsonl (append + flush) và log theo Docker guideline.
-  engines/                  CHƯA CÓ (tạo khi có model đầu tiên). Nạp `models/manifest.toml`, kiểm tra offline/hash/15B,
+  engines/                  Nạp `models/manifest.toml`, kiểm tra offline/hash/15B,
                             tạo backend cho model đã chọn. Xem ADR 0002.
   resources/                Từ điển có version đóng gói cùng package (teencode...).
   __main__.py               Điểm vào cho predict.sh.
