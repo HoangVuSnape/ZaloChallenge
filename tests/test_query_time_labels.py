@@ -74,6 +74,7 @@ class TestRelativeTimeLabels(unittest.TestCase):
                 if value is None:     # "dịp tết" is not the calendar's holiday name: abstain, never guess
                     self.assertEqual(result.answer.type, "abstain")
                     continue
+                assert span is not None
                 self.assertEqual(result.answer.submission("q"), {"id": "q", "type": "number", "answer": value},
                                  result.log["reason"])
                 self.assertEqual(result.log["time_range"], {"start": span[0], "end": span[1]})

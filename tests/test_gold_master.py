@@ -3,7 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import duckdb
 
@@ -46,8 +46,14 @@ def build(files: dict[str, list[str]]) -> tuple[duckdb.DuckDBPyConnection, Any, 
 class TestDerivedFromSales(unittest.TestCase):
     """No catalogue, no customer list: products sold and customers named on orders."""
 
-    def setUp(self) -> None:
-        self.con, self.binding, self.avail, self.cubes = build({"DonHang.csv": [ORDERS_HEADER, *ORDERS]})
+    con: ClassVar[duckdb.DuckDBPyConnection]
+    binding: ClassVar[Any]
+    avail: ClassVar[Any]
+    cubes: ClassVar[set[str]]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.con, cls.binding, cls.avail, cls.cubes = build({"DonHang.csv": [ORDERS_HEADER, *ORDERS]})
 
     def test_tables_and_cubes_exist(self) -> None:
         self.assertIsNone(self.binding.product_source)
@@ -69,13 +75,19 @@ class TestDerivedFromSales(unittest.TestCase):
 class TestCatalogueAndCustomerCodes(unittest.TestCase):
     """The shop's own catalogue wins over the lines; customer codes are identities."""
 
-    def setUp(self) -> None:
+    con: ClassVar[duckdb.DuckDBPyConnection]
+    binding: ClassVar[Any]
+    avail: ClassVar[Any]
+    cubes: ClassVar[set[str]]
+
+    @classmethod
+    def setUpClass(cls) -> None:
         orders = ["Mã đơn,Ngày bán,Mã KH,Tên khách hàng,Tên hàng,Số lượng,Thành tiền",
                   "HD1,01/03/2026,KH1,An,Cà phê sữa,2,50000",
                   "HD2,02/03/2026,KH2,An,Trà đào,1,30000",
                   "HD3,02/03/2026,,Khách lẻ,Bạc xỉu,1,28000",
                   "HD4,03/03/2026,KH1,An,Bạc xỉu,1,28000"]
-        self.con, self.binding, self.avail, self.cubes = build({"DonHang.csv": orders, "DanhMucHang.csv": CATALOGUE})
+        cls.con, cls.binding, cls.avail, cls.cubes = build({"DonHang.csv": orders, "DanhMucHang.csv": CATALOGUE})
 
     def test_catalogue_is_the_product_source(self) -> None:
         self.assertIsNotNone(self.binding.product_source)

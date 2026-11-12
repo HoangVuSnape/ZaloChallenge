@@ -72,6 +72,7 @@ class TestTier1FeatureCoverage(unittest.TestCase):
                     f"VNNormalizer.parse_vn_number returned None for '{text}'. "
                     f"Unit must be parsed to {expected} without unexpected NaN."
                 )
+                assert actual is not None
                 self.assertAlmostEqual(
                     actual,
                     expected,
@@ -108,6 +109,7 @@ class TestTier2BoundaryCornerCases(unittest.TestCase):
             with self.subTest(boundary_input=text):
                 actual = VNNormalizer.parse_vn_number(text)
                 self.assertIsNotNone(actual, f"Failed to parse boundary number '{text}'")
+                assert actual is not None
                 self.assertAlmostEqual(actual, expected, places=3)
 
     def test_irregular_whitespace_and_unicode_spaces(self):
@@ -125,6 +127,7 @@ class TestTier2BoundaryCornerCases(unittest.TestCase):
             with self.subTest(whitespace_input=repr(text)):
                 actual = VNNormalizer.parse_vn_number(text)
                 self.assertIsNotNone(actual, f"Failed on whitespace input {repr(text)}")
+                assert actual is not None
                 self.assertAlmostEqual(actual, expected, places=3)
 
     def test_compound_packaging_specifications(self):
@@ -145,6 +148,7 @@ class TestTier2BoundaryCornerCases(unittest.TestCase):
                     actual,
                     f"Compound packaging '{text}' returned None. Must parse primary quantity."
                 )
+                assert actual is not None
                 self.assertAlmostEqual(actual, expected, places=2)
 
     def test_unaccented_and_mixed_diacritics(self):
@@ -166,6 +170,7 @@ class TestTier2BoundaryCornerCases(unittest.TestCase):
                     actual,
                     f"Unaccented string '{text}' returned None. Retail parser should handle unaccented units."
                 )
+                assert actual is not None
                 self.assertAlmostEqual(actual, expected, places=2)
 
     def test_all_null_and_sparse_columns(self):

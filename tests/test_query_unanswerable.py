@@ -93,7 +93,7 @@ class TestAbsenceClaim(unittest.TestCase):
         result, model = ask(claim("address"))
         self.assertEqual(result.answer.submission("q"),
                          {"id": "q", "type": "unanswerable", "reason": result.answer.reason})
-        self.assertTrue(result.answer.reason.startswith("data_absent"))
+        self.assertTrue((result.answer.reason or "").startswith("data_absent"))
         self.assertEqual(result.log["metric_query"], claim("address"))
         self.assertEqual(result.log["thinking"], "shop không ghi")
         # the schema offers the claim over concepts this shop does not cover only

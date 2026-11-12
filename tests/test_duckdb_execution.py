@@ -95,7 +95,9 @@ class TestDuckDBExecution(unittest.TestCase):
         self.assertEqual(safe_name, "hoa_don_ban")
 
         # 1. Base table query with quoted columns
-        res_base = con.execute('SELECT SUM("Tổng tiền (VNĐ)") FROM hoa_don_ban').fetchone()[0]
+        row = con.execute('SELECT SUM("Tổng tiền (VNĐ)") FROM hoa_don_ban').fetchone()
+        assert row is not None
+        res_base = row[0]
         self.assertEqual(res_base, 600000.0)
 
         # 2. Normalized view query without quotes/accents
@@ -249,6 +251,7 @@ class TestDuckDBExecution(unittest.TestCase):
         res_err = DuckDBManager.execute_query(con, "SELECT * FROM non_existent_table_xyz")
         self.assertFalse(res_err.success)
         self.assertIsNotNone(res_err.error_message)
+        assert res_err.error_message is not None
         self.assertIn("non_existent_table_xyz", res_err.error_message)
 
         # Verify session is still alive and responsive

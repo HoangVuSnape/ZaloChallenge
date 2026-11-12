@@ -120,7 +120,9 @@ class TestAdvancedIntegritySuite(unittest.TestCase):
         # Gross sales: 500,000 + 200,000 = 700,000
         # Returned item: -100,000
         # Net sales should be: 600,000
-        txs = [500000.0, 200000.0, VNNormalizer.parse_vn_number("(100.000)")]
+        refund = VNNormalizer.parse_vn_number("(100.000)")
+        assert refund is not None
+        txs = [500000.0, 200000.0, refund]
         self.assertEqual(sum(txs), 600000.0)
 
     # =========================================================================
@@ -139,21 +141,25 @@ class TestAdvancedIntegritySuite(unittest.TestCase):
         # 1. Slang / abbreviation: 'Ken bac' -> 'Bia Heineken Silver lon 330ml'
         match_ken = EntityResolver.resolve_product("Ken bac", candidates, threshold=0.3)
         self.assertIsNotNone(match_ken)
+        assert match_ken is not None
         self.assertEqual(match_ken[0], "Bia Heineken Silver lon 330ml")
 
         # 2. Abbreviation: 'HH tcc' -> 'Mì Hảo Hảo tôm chua cay 75g'
         match_hh = EntityResolver.resolve_product("HH tcc", candidates, threshold=0.3)
         self.assertIsNotNone(match_hh)
+        assert match_hh is not None
         self.assertEqual(match_hh[0], "Mì Hảo Hảo tôm chua cay 75g")
 
         # 3. Simple brand: 'Simply' -> 'Dầu ăn Simply đậu nành 2L'
         match_simply = EntityResolver.resolve_product("Simply", candidates, threshold=0.3)
         self.assertIsNotNone(match_simply)
+        assert match_simply is not None
         self.assertEqual(match_simply[0], "Dầu ăn Simply đậu nành 2L")
 
         # 4. Unaccented search: 'nuoc mam nam ngu' -> 'Nước mắm Nam Ngư 750ml'
         match_namngu = EntityResolver.resolve_product("nuoc mam nam ngu", candidates, threshold=0.4)
         self.assertIsNotNone(match_namngu)
+        assert match_namngu is not None
         self.assertEqual(match_namngu[0], "Nước mắm Nam Ngư 750ml")
 
     # =========================================================================

@@ -29,6 +29,7 @@ Service fee and product groups ("Mặt hàng", "Nhóm hàng"), shop S, every ord
 
 import datetime as dt
 import unittest
+from collections.abc import Sequence
 
 from datamate.query import Executed, Failure, execute_metric_query
 from tests.query_helpers import RULEBOOK, sme_gold
@@ -38,7 +39,7 @@ MAR = {"kind": "month", "month": 3, "year": 2025}
 TABLES = {"gold_order", "gold_order_line", "gold_product"}
 
 
-def orders(rows: list[tuple[str, str | None, str]], amounts: list[int]) -> str:
+def orders(rows: Sequence[tuple[str, str | None, str]], amounts: Sequence[int]) -> str:
     values = ",\n".join(
         f"('{oid}', DATE '2025-03-0{i + 1}', TIMESTAMP '2025-03-0{i + 1} 09:00:00', "
         f"{'NULL' if key is None else repr(key)}, '{name}', 'tien mat', 'Hoàn thành', 'hoan_thanh', {amt})"
@@ -47,7 +48,7 @@ def orders(rows: list[tuple[str, str | None, str]], amounts: list[int]) -> str:
             "customer_key, customer_name, payment_method, status_raw, status, order_goods_amount)")
 
 
-def lines(rows: list[tuple[str, str | None, str, int]]) -> str:
+def lines(rows: Sequence[tuple[str, str | None, str, int]]) -> str:
     values = ",\n".join(
         f"('{oid}', {n}, {'NULL' if key is None else repr(key)}, '{name}', 'ly', 1.0, 1.0, {amt}, {amt}, NULL)"
         for n, (oid, key, name, amt) in enumerate(rows, start=1))

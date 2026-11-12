@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 
 import duckdb
+from duckdb.func import FunctionNullHandling
 from duckdb.sqltypes import DATE, DOUBLE, VARCHAR
 
 from datamate.ingestion.vn_normalizer import VNNormalizer
@@ -52,10 +53,10 @@ def register_vn_functions(con: duckdb.DuckDBPyConnection) -> None:
         "SELECT function_name FROM duckdb_functions() WHERE function_name IN ('vn_number', 'vn_date')").fetchall()}
     if "vn_number" not in present:
         _ = con.create_function("vn_number", _vn_number, [VARCHAR, VARCHAR], DOUBLE,
-                                null_handling="special", side_effects=False)
+                                null_handling=FunctionNullHandling.SPECIAL, side_effects=False)
     if "vn_date" not in present:
         _ = con.create_function("vn_date", _vn_date, [VARCHAR, VARCHAR], DATE,
-                                null_handling="special", side_effects=False)
+                                null_handling=FunctionNullHandling.SPECIAL, side_effects=False)
 
 
 def fold_sql(expr: str) -> str:
@@ -86,11 +87,12 @@ def date_sql(expr: str, year: str = "NULL") -> str:
 def decimal_mark_sql(expr: str) -> tuple[str, str]:
     """Two SQL counts over a column: values whose shape proves ``,`` / ``.`` is the decimal mark."""
     text = f"CAST({expr} AS VARCHAR)"
-    return tuple(  # type: ignore[return-value]
+    comma, dot = (
         f"COUNT(*) FILTER (WHERE typeof({expr}) = 'VARCHAR' AND REGEXP_MATCHES({text}, "
         f"'{_DECIMAL_SHAPE.format(sep=sep)}'))"
         for sep in (",", r"\.")
     )
+    return comma, dot
 
 
 def decide_decimal_mark(comma_decimals: int, dot_decimals: int) -> str:

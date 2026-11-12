@@ -127,7 +127,8 @@ def read_rows(path: Path, sheet: str | None) -> list[list[Any]]:
         finally:
             con.close()
     data = path.read_bytes()
-    for encoding in ("utf-8-sig", "cp1258", "latin-1"):
+    text = data.decode("latin-1")  # never fails: the fallback when no better encoding fits
+    for encoding in ("utf-8-sig", "cp1258"):
         try:
             text = data.decode(encoding)
             break

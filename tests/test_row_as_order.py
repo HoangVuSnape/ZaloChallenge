@@ -3,7 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import duckdb
 from openpyxl import Workbook
@@ -43,6 +43,7 @@ def build(sheets: dict[str, list[list[Any]]]) -> tuple[duckdb.DuckDBPyConnection
         folder = Path(tmp)
         _ = (folder / "README.md").write_text(README, encoding="utf-8")
         wb = Workbook()
+        assert wb.active is not None
         _ = wb.remove(wb.active)
         for name, data in sheets.items():
             ws = wb.create_sheet(name)
@@ -59,8 +60,13 @@ def build(sheets: dict[str, list[list[Any]]]) -> tuple[duckdb.DuckDBPyConnection
 
 
 class TestRowAsOrder(unittest.TestCase):
-    def setUp(self) -> None:
-        self.con, (self.binding, self.avail) = build({
+    con: ClassVar[duckdb.DuckDBPyConnection]
+    binding: ClassVar[Any]
+    avail: ClassVar[Any]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.con, (cls.binding, cls.avail) = build({
             "T1_2026": [["05/01", "Wave 59X1", "Thay nhớt", "Tâm", 120000, None],
                         ["05/01", "Vision 29A2", "Vá lốp, bơm", "Hùng", 40000, None],
                         ["07/01", "Wave 59X1", "Bảo hành", "Tâm", 0, "bảo hành"]],

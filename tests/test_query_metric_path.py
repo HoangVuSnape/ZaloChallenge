@@ -9,6 +9,7 @@ Synthetic gold only. Hand-computed answers, March 2025 (HD2 cancelled, HD4 retur
 import dataclasses
 import datetime as dt
 import unittest
+from typing import Any
 
 from datamate.query import Catalogs, Executed, Failure, answer_question, execute_metric_query
 from tests.query_helpers import CATALOGS, RULEBOOK, FakeModel, query, sme_gold
@@ -101,7 +102,7 @@ class TestExecuteMetricQuery(unittest.TestCase):
 
     def test_validator_rejects_bad_queries_with_reason(self):
         g = gold()
-        cases = {
+        cases: dict[str, tuple[Any, str]] = {
             "unknown measure": (query("doanh_so"), "invalid_query"),
             "measure without data": (query("so_san_pham"), "measure_unavailable"),
             "month 13": (query("doanh_thu", {"kind": "month", "month": 13, "year": 2025}), "invalid_time_label"),

@@ -139,7 +139,7 @@ class DataQualityAuditor(InvariantAuditor):
         return None
 
     @classmethod
-    def audit_table(
+    def audit_table(  # pyright: ignore[reportIncompatibleMethodOverride]  # returns TableReport, not the facade's dict
         cls,
         table: CleanedTable,
         raw_df: Optional[pl.DataFrame] = None,

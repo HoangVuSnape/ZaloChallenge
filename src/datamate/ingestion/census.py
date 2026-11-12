@@ -124,11 +124,10 @@ class WorkbookCensus:
         try:
             excel_reader = fastexcel.read_excel(str(file_path))
             sheet_names = excel_reader.sheet_names
-        except Exception as e:
-            # Fallback to calamine if fastexcel fails
-            from python_calamine import CalamineWorkbook
-            wb = CalamineWorkbook.from_path(str(file_path))
-            sheet_names = wb.sheet_names
+        except Exception:
+            # Unreadable workbook: no sheet can be loaded. (The old calamine "fallback" listed sheet names
+            # but every sheet then failed on the unbound reader, so the result was already empty.)
+            return tables
 
         for sheet in sheet_names:
             try:

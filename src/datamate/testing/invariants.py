@@ -614,10 +614,3 @@ class InvariantAuditor:
             "checks": checks,
         }
 
-
-# Backwards compatibility: DataQualityAuditor points to the full engine in data_auditor
-try:
-    from datamate.testing.data_auditor import DataQualityAuditor
-except ImportError:
-    DataQualityAuditor = InvariantAuditor
-

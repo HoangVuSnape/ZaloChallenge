@@ -41,6 +41,7 @@ class TestAdversarialUnitNormalization(unittest.TestCase):
             with self.subTest(raw=raw):
                 val = VNNormalizer.parse_vn_number(raw)
                 self.assertIsNotNone(val, f"Failed to parse fractional '{raw}'")
+                assert val is not None
                 self.assertAlmostEqual(val, expected, places=4)
 
     def test_thousand_separators_with_units(self):
@@ -58,6 +59,7 @@ class TestAdversarialUnitNormalization(unittest.TestCase):
             with self.subTest(raw=raw):
                 val = VNNormalizer.parse_vn_number(raw)
                 self.assertIsNotNone(val, f"Failed to parse thousand-separated '{raw}'")
+                assert val is not None
                 self.assertEqual(val, expected)
 
     def test_compound_packaging_specifications(self):
@@ -76,6 +78,7 @@ class TestAdversarialUnitNormalization(unittest.TestCase):
             with self.subTest(raw=raw):
                 val = VNNormalizer.parse_vn_number(raw)
                 self.assertIsNotNone(val, f"Failed to parse compound packaging '{raw}'")
+                assert val is not None
                 self.assertEqual(val, expected)
 
     def test_zero_and_negative_quantities(self):
@@ -93,6 +96,7 @@ class TestAdversarialUnitNormalization(unittest.TestCase):
             with self.subTest(raw=raw):
                 val = VNNormalizer.parse_vn_number(raw)
                 self.assertIsNotNone(val, f"Failed to parse zero/negative '{raw}'")
+                assert val is not None
                 self.assertEqual(val, expected)
 
     def test_unaccented_units(self):
@@ -114,6 +118,7 @@ class TestAdversarialUnitNormalization(unittest.TestCase):
             with self.subTest(raw=raw):
                 val = VNNormalizer.parse_vn_number(raw)
                 self.assertIsNotNone(val, f"Failed to parse unaccented unit '{raw}'")
+                assert val is not None
                 self.assertEqual(val, expected)
 
     def test_dirty_whitespace_and_fallback(self):
@@ -134,6 +139,7 @@ class TestAdversarialUnitNormalization(unittest.TestCase):
                 if val is None:
                     val = VNNormalizer.extract_quantity(raw)
                 self.assertIsNotNone(val, f"Failed dirty/fallback '{raw}'")
+                assert val is not None
                 self.assertAlmostEqual(val, expected, places=3)
 
 

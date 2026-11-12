@@ -27,11 +27,11 @@ class SystemConfig:
     ])
 
     # Summary Row Cleaning Patterns
-    summary_regex: Pattern = re.compile(
+    summary_regex: Pattern[str] = re.compile(
         r"^(tổng\s*cộng|cộng\s*ngày|cộng\s*tiền|tổng|total|grand\s*total|cộng\s*tháng|tổng\s*tiền)$",
         re.IGNORECASE
     )
-    summary_contains_regex: Pattern = re.compile(
+    summary_contains_regex: Pattern[str] = re.compile(
         r"(tổng\s*cộng|cộng\s*ngày|cộng\s*tiền|grand\s*total)",
         re.IGNORECASE
     )

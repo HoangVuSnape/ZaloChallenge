@@ -10,7 +10,7 @@ project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root / "src"))
 
 from datamate.ingestion import WorkbookCensus
-from datamate.testing.invariants import DataQualityAuditor
+from datamate.testing.data_auditor import DataQualityAuditor
 
 
 class TestCleaningInvariants(unittest.TestCase):

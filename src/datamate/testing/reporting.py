@@ -8,23 +8,27 @@ Exports comprehensive validation results in both:
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
-
-from datamate.testing.data_auditor import MasterAuditReport, SMEReport, TableReport
+from typing import Any, Dict, List, Optional, Protocol, Tuple, Union
 
 
-def _to_report_dict(report: Union[MasterAuditReport, SMEReport, TableReport, Dict[str, Any]]) -> Dict[str, Any]:
+class _SupportsToDict(Protocol):
+    """TableReport, SMEReport, MasterAuditReport (data_auditor imports this module, so no import back)."""
+
+    def to_dict(self) -> Dict[str, Any]: ...
+
+
+AuditReport = Union[_SupportsToDict, Dict[str, Any]]
+
+
+def _to_report_dict(report: AuditReport) -> Dict[str, Any]:
     """Convert any report object to a standard Python dictionary."""
-    if hasattr(report, "to_dict"):
-        return report.to_dict()
-    elif isinstance(report, dict):
+    if isinstance(report, dict):
         return report
-    else:
-        raise TypeError(f"Unsupported report type: {type(report)}")
+    return report.to_dict()
 
 
 def export_json_report(
-    report: Union[MasterAuditReport, SMEReport, TableReport, Dict[str, Any]],
+    report: AuditReport,
     output_path: Union[str, Path] = "log/data_quality_report.json",
 ) -> Path:
     """Export audit results to structured JSON format.
@@ -55,7 +59,7 @@ def export_json_report(
 
 
 def export_markdown_report(
-    report: Union[MasterAuditReport, SMEReport, TableReport, Dict[str, Any]],
+    report: AuditReport,
     output_path: Union[str, Path] = "log/data_quality_report.md",
 ) -> Path:
     """Export audit results to a formatted Markdown report.
@@ -216,7 +220,7 @@ def export_markdown_report(
 
 
 def generate_dual_reports(
-    report: Union[MasterAuditReport, SMEReport, TableReport, Dict[str, Any]],
+    report: AuditReport,
     md_path: Union[str, Path] = "log/data_quality_report.md",
     json_path: Union[str, Path] = "log/data_quality_report.json",
 ) -> Tuple[Path, Path]:
