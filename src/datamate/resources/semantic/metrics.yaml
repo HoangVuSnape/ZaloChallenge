@@ -18,12 +18,13 @@ cubes:
     columns: [ma_don_hang, ngay_dat, thang, nam, ca_ban_hang, ma_san_pham, ten_san_pham, don_vi,
               so_luong, so_luong_co_ban, don_gia, thanh_tien, gia_von, lai_gop, ten_khach_hang,
               ma_khach_hang, khach_hang, phuong_thuc_thanh_toan, trang_thai, trang_thai_chuan, trang_thai_don,
-              is_valid_revenue, doanh_thu_chuan, ten_khach_hang_chuan]
+              is_valid_revenue, doanh_thu_chuan, ten_khach_hang_chuan, nhom_khach, kenh_ban, nhan_vien,
+              size_mon]
   cube_products:
     grain: product
     key: ma_san_pham
     name_key: ten_san_pham    # sales lines without a product code join the product list on the name
-    columns: [ma_san_pham, ten_san_pham, nhom_hang, don_vi_co_ban, gia_von, gia_ban]
+    columns: [ma_san_pham, ten_san_pham, nhom_hang, don_vi_co_ban, gia_von, gia_ban, hoat_chat, ke_don]
   cube_customers:
     grain: customer
     key: ma_khach_hang
@@ -101,6 +102,50 @@ dimensions:
     column: nhom_hang
     requires: [product_group]
     rule: {section: "3", anchor: "Nhóm hàng", expect: ["dung ten nhom"]}
+  # ---- answer-path ticket 14: order, product and customer attributes ----
+  nhom_khach:
+    cube: cube_sales
+    description: "Nhóm khách theo cột nhóm khách; đơn khách lẻ / vãng lai không thuộc nhóm nào."
+    synonyms: ["nhóm khách", "loại khách", "nhóm khách hàng", "hạng khách"]
+    column: nhom_khach
+    requires: [customer_group]
+    rule: {section: "1", anchor: "Doanh thu theo nhóm khách", expect: ["cot nhom khach", "khong thuoc nhom nao"]}
+  kenh_ban:
+    cube: cube_sales
+    description: "Kênh bán ghi trên đơn (tại quầy, online, sàn...)."
+    synonyms: ["kênh", "kênh bán", "kênh bán hàng", "sàn"]
+    column: kenh_ban
+    requires: [sales_channel]
+  nhan_vien:
+    cube: cube_sales
+    description: "Nhân viên bán / thu ngân ghi trên đơn; bán giỏi nhất xếp theo doanh thu."
+    synonyms: ["nhân viên", "nv", "thu ngân", "người bán"]
+    column: nhan_vien
+    requires: [employee]
+    rule: {section: "3", anchor: "Nhân viên bán giỏi nhất", expect: ["theo doanh thu"]}
+  size_mon:
+    cube: cube_sales
+    description: "Size đồ uống: món có tên kết thúc bằng (M) hoặc (L)."
+    synonyms: ["size", "size m", "size l", "cỡ"]
+    column: size_mon
+    labels: {size_m: "Size M", size_l: "Size L"}
+    requires: [product_name]
+    rule: {section: "6", anchor: "Size M, size L", expect: ["ket thuc bang", "khong phan biet hoa thuong"]}
+  hoat_chat:
+    cube: cube_products
+    description: "Hoạt chất ghi trong danh mục thuốc; thuốc phối hợp là một loại riêng."
+    synonyms: ["hoạt chất", "thành phần"]
+    column: hoat_chat
+    requires: [active_ingredient]
+    rule: {section: "6", anchor: "Doanh thu theo hoạt chất", expect: ["dung nhu vay", "mot loai rieng"]}
+  ke_don:
+    cube: cube_products
+    description: "Thuốc kê đơn (ghi kê đơn trong danh mục) hoặc hàng không kê đơn."
+    synonyms: ["kê đơn", "không kê đơn", "thuốc kê đơn", "OTC"]
+    column: ke_don
+    labels: {ke_don: "Thuốc kê đơn", khong_ke_don: "Hàng không kê đơn"}
+    requires: [prescription_flag]
+    rule: {section: "6", anchor: "Thuốc kê đơn", expect: ["ghi ke don trong danh muc", "theo doanh thu"]}
 
 measures:
   doanh_thu:

@@ -12,6 +12,8 @@ binding) still appears once, carrying the order's goods amount, so order counts 
 
 from __future__ import annotations
 
+import re
+
 import duckdb
 
 from datamate.semantic.gold import GoldAvailability
@@ -19,13 +21,17 @@ from datamate.semantic.metadata import MetricCatalog
 from datamate.semantic.vn_sql import fold_sql
 
 REVENUE_PREDICATE = "counts_as_revenue"
+WALK_IN_PREDICATE = "is_walk_in"
 
 CUBE_SALES_COLUMNS = (
     "ma_don_hang", "ngay_dat", "thang", "nam", "ca_ban_hang", "ma_san_pham", "ten_san_pham", "don_vi",
     "so_luong", "so_luong_co_ban", "don_gia", "thanh_tien", "gia_von", "lai_gop", "ten_khach_hang",
     "ma_khach_hang", "khach_hang", "phuong_thuc_thanh_toan", "trang_thai", "trang_thai_chuan", "trang_thai_don",
-    "is_valid_revenue", "doanh_thu_chuan", "ten_khach_hang_chuan",
+    "is_valid_revenue", "doanh_thu_chuan", "ten_khach_hang_chuan", "nhom_khach", "kenh_ban", "nhan_vien",
+    "size_mon",
 )
+# Order header columns read as dimensions (answer-path ticket 14); NULL when gold_order lacks them.
+ORDER_DIMENSIONS = {"kenh_ban": "sales_channel", "nhan_vien": "employee"}
 
 
 def spelling_key_sql(expr: str) -> str:
@@ -51,13 +57,25 @@ def customer_sql(has_customer_key: bool) -> str:
             f"THEN CAST(o.customer_key AS VARCHAR) ELSE {by_name} END")
 
 
-def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bool = True) -> str:
+def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bool = True,
+                   order_columns: frozenset[str] | None = None, is_walk_in: str | None = None,
+                   has_customer_table: bool = False) -> str:
     """SELECT producing ``CUBE_SALES_COLUMNS`` from ``gold_order`` (and ``gold_order_line`` if built).
 
     ``counts_as_revenue`` is a SQL predicate over the cube's own columns (``trang_thai_don``...).
     ``has_customer_key``: ``gold_order`` has the ``customer_key`` column (gold always does; hand-made
-    test tables may not).
+    test tables may not). ``order_columns``: the columns ``gold_order`` has (``None``: every gold column).
+    ``is_walk_in``: the walk-in predicate over the cube's columns; a walk-in order belongs to no customer
+    group (rulebook §1 "Doanh thu theo nhóm khách"). ``has_customer_table``: ``gold_customer`` is built, so
+    an order without its own group takes its customer's group from there.
     """
+    def order_col(name: str) -> str:
+        return f"o.{name}" if order_columns is None or name in order_columns else "NULL"
+
+    group = order_col("customer_group")
+    if has_customer_table and has_customer_key:
+        group = (f"COALESCE({group}, (SELECT MIN(c.customer_group) FROM gold_customer c "
+                 f"WHERE c.customer_key = o.customer_key))")
     if has_lines:
         source = "gold_order o LEFT JOIN gold_order_line l ON l.order_id = o.order_id"
         line = {
@@ -67,6 +85,9 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
             "thanh_tien": ("CAST(CASE WHEN l.order_id IS NULL THEN o.order_goods_amount "
                            "ELSE l.line_amount END AS DOUBLE)"),
             "gia_von": "CAST(l.cost_per_sale_unit AS DOUBLE)",
+            # rulebook §6 cà phê: a drink whose name ends in (M) / (L), any case
+            "size_mon": ("CASE WHEN REGEXP_MATCHES(UPPER(TRIM(l.product_name)), '\\(M\\)$') THEN 'size_m' "
+                         "WHEN REGEXP_MATCHES(UPPER(TRIM(l.product_name)), '\\(L\\)$') THEN 'size_l' END"),
         }
     else:
         source = "gold_order o"
@@ -76,6 +97,7 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
             "don_gia": "CAST(o.order_goods_amount AS DOUBLE)",
             "thanh_tien": "CAST(o.order_goods_amount AS DOUBLE)",
             "gia_von": "NULL",
+            "size_mon": "NULL",
         }
     time = "CAST(o.order_datetime AS TIME)"
     base = f"""
@@ -104,8 +126,13 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
             o.payment_method AS phuong_thuc_thanh_toan,
             o.status_raw AS trang_thai,
             o.status AS trang_thai_chuan,
-            o.status AS trang_thai_don
+            o.status AS trang_thai_don,
+            {group} AS nhom_khach_ghi,
+            {order_col("sales_channel")} AS kenh_ban,
+            {order_col("employee")} AS nhan_vien,
+            {line["size_mon"]} AS size_mon
         FROM {source}"""
+    walk_in = f" OR COALESCE({is_walk_in}, FALSE)" if is_walk_in else ""
     # One display name per customer: the spelling on most of its orders, ties to the smallest (deterministic).
     return f"""
         WITH b AS ({base}),
@@ -114,11 +141,19 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
             FROM (SELECT khach_hang, ten_khach_hang, COUNT(DISTINCT ma_don_hang) AS n FROM b
                   WHERE khach_hang IS NOT NULL AND ten_khach_hang IS NOT NULL GROUP BY ALL)
             GROUP BY khach_hang)
-        SELECT b.*,
+        SELECT b.* EXCLUDE (nhom_khach_ghi, kenh_ban, nhan_vien, size_mon),
             COALESCE({counts_as_revenue}, FALSE) AS is_valid_revenue,
             CASE WHEN COALESCE({counts_as_revenue}, FALSE) THEN thanh_tien ELSE 0.0 END AS doanh_thu_chuan,
-            names.ten_khach_hang_chuan
+            names.ten_khach_hang_chuan,
+            CASE WHEN b.khach_hang IS NULL{walk_in} THEN NULL ELSE b.nhom_khach_ghi END AS nhom_khach,
+            b.kenh_ban, b.nhan_vien, b.size_mon
         FROM b LEFT JOIN names ON names.khach_hang = b.khach_hang"""
+
+
+def _has_column(con: duckdb.DuckDBPyConnection, avail: GoldAvailability, table: str, column: str) -> bool:
+    if table not in avail.tables:
+        return False
+    return column in {r[0] for r in con.execute(f"DESCRIBE {table}").fetchall()}
 
 
 def build_cube_sales(con: duckdb.DuckDBPyConnection, avail: GoldAvailability, metrics: MetricCatalog) -> bool:
@@ -126,8 +161,10 @@ def build_cube_sales(con: duckdb.DuckDBPyConnection, avail: GoldAvailability, me
     if "gold_order" not in avail.tables:
         return False
     order_columns = {r[0] for r in con.execute("DESCRIBE gold_order").fetchall()}
+    walk_in = metrics.predicates.get(WALK_IN_PREDICATE)
     sql = cube_sales_sql("gold_order_line" in avail.tables, metrics.predicates[REVENUE_PREDICATE].sql,
-                         "customer_key" in order_columns)
+                         "customer_key" in order_columns, frozenset(order_columns),
+                         walk_in.sql if walk_in else None, _has_column(con, avail, "gold_customer", "customer_group"))
     _ = con.execute(f"CREATE OR REPLACE VIEW cube_sales AS {sql}")
     return True
 
@@ -136,12 +173,20 @@ def build_cube_sales(con: duckdb.DuckDBPyConnection, avail: GoldAvailability, me
 CUBE_PRODUCTS_COLUMNS = {
     "ma_san_pham": "product_key", "ten_san_pham": "product_name", "nhom_hang": "product_group",
     "don_vi_co_ban": "base_unit", "gia_von": "cost_per_base_unit", "gia_ban": "current_price",
+    "hoat_chat": "active_ingredient",
+    # rulebook §6 nhà thuốc: flagged in the catalogue = kê đơn, every other product = không kê đơn
+    "ke_don": "CASE WHEN COALESCE(prescription_flag, FALSE) THEN 'ke_don' ELSE 'khong_ke_don' END",
 }
 CUBE_CUSTOMERS_COLUMNS = {"ma_khach_hang": "customer_key", "ten_khach_hang": "customer_name"}
 MASTER_CUBES = {
     "cube_products": ("gold_product", CUBE_PRODUCTS_COLUMNS),
     "cube_customers": ("gold_customer", CUBE_CUSTOMERS_COLUMNS),
 }
+
+
+def _uses_only(expr: str, present: set[str]) -> bool:
+    """Every lower-case identifier of ``expr`` (outside string literals) is a column the table has."""
+    return set(re.findall(r"[a-z_][a-z0-9_]*", re.sub(r"'[^']*'", "''", expr))) <= present
 
 
 def build_master_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) -> set[str]:
@@ -154,7 +199,8 @@ def build_master_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) 
     for cube, (table, columns) in MASTER_CUBES.items():
         if table not in avail.tables:
             continue
-        select = ", ".join(f"{gold} AS {name}" for name, gold in columns.items())
+        present = {r[0] for r in con.execute(f"DESCRIBE {table}").fetchall()}
+        select = ", ".join(f"{gold if _uses_only(gold, present) else 'NULL'} AS {name}" for name, gold in columns.items())
         _ = con.execute(f"CREATE OR REPLACE VIEW {cube} AS SELECT {select} FROM {table}")
         built.add(cube)
     return built

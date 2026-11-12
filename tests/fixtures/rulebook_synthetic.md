@@ -12,6 +12,7 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 | Tỉ lệ đơn huỷ trong kỳ | đơn huỷ chia mọi đơn đặt trong kỳ, mọi trạng thái |
 | Phần trăm thay đổi, tăng trưởng | so với kỳ trước; giảm thì ra số âm |
 | Chênh lệch, hơn / kém, tăng / giảm bao nhiêu (số, không phải %) | kỳ hỏi − kỳ so: ít hơn ra số âm |
+| Doanh thu theo nhóm khách | theo cột nhóm khách. Đơn khách vãng lai không thuộc nhóm nào. Tỉ trọng chia cho doanh thu cả shop |
 
 ## 2. Thời gian
 | Cách nói | Nghĩa |
@@ -34,11 +35,19 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 | Xác định khách | Shop có mã khách: mỗi mã khách là một khách; đơn không ghi mã (khách lẻ) không phải khách, không đếm và không xếp hạng. Shop không có mã khách: theo tên ghi trên đơn, hai tên chỉ khác cách viết là cùng một khách; đơn khách lẻ không tính |
 | Bán chạy | theo số lượng quy về đơn vị cơ bản; bỏ đơn huỷ, trả |
 | Giá trị trung bình một đơn | làm tròn về đồng, nửa đồng làm tròn lên |
+| Nhân viên bán giỏi nhất | theo doanh thu của nhân viên trong kỳ, không theo số đơn |
 
 ## 5. Kho, nhập hàng, giá vốn
 | Luật | Mặc định |
 |---|---|
 | Lãi gộp | doanh thu trừ số lượng nhân giá vốn ghi trên dòng bán |
+
+## 6. Theo ngành
+| Luật | Mặc định |
+|---|---|
+| Size M, size L | món có tên kết thúc bằng `(M)` hoặc `(L)`, không phân biệt hoa thường |
+| Thuốc kê đơn | sản phẩm ghi kê đơn trong danh mục thuốc; còn lại là hàng không kê đơn. Tỉ lệ theo doanh thu |
+| Doanh thu theo hoạt chất | các thuốc có hoạt chất ghi đúng như vậy trong danh mục. Thuốc phối hợp là một loại riêng |
 
 ## 9. Đáp án
 | type | Format |

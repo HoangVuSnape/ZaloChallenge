@@ -213,8 +213,11 @@ def _span_failure(gold: SmeGold, measure: Measure, rng: DateRange, as_of: dt.dat
     return None
 
 
-def _grouped_answer(query: MetricQuery, rows: list[tuple[Any, ...]], rulebook: str) -> tuple[str, Any]:
-    labels = [str(r[0]) for r in rows]
+def _grouped_answer(query: MetricQuery, rows: list[tuple[Any, ...]], rulebook: str,
+                    display: Mapping[str, str] | None = None) -> tuple[str, Any]:
+    """``display``: the grouped dimension's answer labels for coded members (``size_l`` -> "Size L")."""
+    display = display or {}
+    labels = [display.get(str(r[0]), str(r[0])) for r in rows]
     if query.output == "top_k":
         check_format_rule("list", rulebook)
         return "list", labels
@@ -448,7 +451,9 @@ def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, 
     if not rows:
         return Failure("empty", f"no group has a value for {rng.to_dict() if rng else 'all data'}", sql, rng)
     try:
-        atype, value = _grouped_answer(query, rows, rulebook)
+        grouped = query.group_by.dimension if query.group_by is not None else None
+        display = metrics.dimensions[grouped].labels if grouped else None
+        atype, value = _grouped_answer(query, rows, rulebook, display)
     except FormatError as err:
         return Failure(err.kind, err.detail, sql, rng)
     return Executed(atype, value, sql, [list(r[:2]) for r in rows], rng)
