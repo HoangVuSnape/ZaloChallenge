@@ -28,6 +28,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import json
+import os
 import statistics
 import time
 import uuid
@@ -145,6 +146,16 @@ def main(argv: Sequence[str] | None = None) -> Path:
                             help="weights folder of --model anywhere (e.g. /kaggle/input/...); manifest from --models-dir")
     _ = parser.add_argument("--skip-weight-hash", action="store_true",
                             help="dev only: do not hash the weights (manifest sha256 not filled yet)")
+    remote = parser.add_argument_group("hosted model (OpenAI-compatible HTTP endpoint, dev only)")
+    _ = remote.add_argument("--endpoint", help="base URL, e.g. https://xxxx.ngrok-free.app/v1")
+    _ = remote.add_argument("--endpoint-model", default="Qwen/Qwen3-8B", help="model name the server serves")
+    _ = remote.add_argument("--api-key-env", default="DATAMATE_API_KEY",
+                            help="environment variable holding the endpoint's API key, if it needs one")
+    _ = remote.add_argument("--structured", default="guided_json",
+                            choices=("guided_json", "structured_outputs", "response_format", "none"))
+    _ = remote.add_argument("--max-tokens", type=int, default=1024)
+    _ = remote.add_argument("--concurrency", type=int, default=4, help="parallel requests when --k > 1")
+    _ = remote.add_argument("--no-logprobs", action="store_true", help="server rejects logprobs=true")
     args = parser.parse_args(argv)
 
     from datamate.query import Calendar, ContextParams, FewShotPool
@@ -158,7 +169,16 @@ def main(argv: Sequence[str] | None = None) -> Path:
 
     started = time.monotonic()
     model_record: dict[str, Any] = {"name": args.model}
-    if args.model == "oracle":
+    if args.endpoint:
+        from scripts.experiments.answer_path.remote_model import RemoteJsonModel, RemoteSettings
+
+        remote_settings = RemoteSettings(args.endpoint, args.endpoint_model, structured=args.structured,
+                                         max_tokens=args.max_tokens, concurrency=args.concurrency,
+                                         logprobs=not args.no_logprobs)
+        model = RemoteJsonModel(remote_settings, os.environ.get(args.api_key_env) or None)
+        model_record = {"name": args.endpoint_model, "hosted": remote_settings.record()}
+        count_tokens = model.count_tokens
+    elif args.model == "oracle":
         if not labels:
             raise SystemExit("--model oracle needs --labels")
         model: Any = OracleModel(labels, questions)
@@ -209,8 +229,19 @@ def main(argv: Sequence[str] | None = None) -> Path:
                                     calendar)
             compiler_ok[q["id"]] = outcome["answer"] is not None and answer_matches(outcome["answer"], refs[q["id"]])
 
+    shops_seen: list[str] = []
+    n_shops = len({q["business_id"] for q in questions})
+
+    def on_shop(biz: str, gold: Any, qs: Sequence[Mapping[str, Any]]) -> None:
+        shops_seen.append(biz)
+        state = "gold ok" if gold is not None else "gold FAILED (its questions abstain)"
+        print(f"[{len(shops_seen)}/{n_shops}] {biz}: {len(qs)} questions, {state}, "
+              f"{time.monotonic() - started:.0f}s elapsed", flush=True)
+        if labels:
+            check_compiler(biz, gold, qs)
+
     summary = run(split, result_dir, model, settings=settings, started=started, pool=pool, calibrator=calibrator,
-                  model_record=model_record, questions=questions, on_shop=check_compiler if labels else None)
+                  model_record=model_record, questions=questions, on_shop=on_shop)
 
     logs = {r["id"]: r for r in _jsonl(result_dir / "logs" / LOG_FILE)}
     rows: list[dict[str, Any]] = []
