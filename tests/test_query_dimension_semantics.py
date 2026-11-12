@@ -140,6 +140,57 @@ class TestServiceFeeIsNotAnItem(Case):
         self.expect(SHOP, mq(), "number", 3050)
 
 
+class TestOneItemManySpellings(Case):
+    """One product written two ways (case only) is one item: in filters, rankings and linking.
+
+    With codes: order C1 'COSTAR OMEGA 3' SP9 x3, C2 two lines 'Costar Omega 3' SP9 x2 + x3, C3 'Trà' SP2
+    x6 -> Costar 8 units, so it beats Trà on quantity only once merged; its label is the spelling on most
+    lines ('Costar Omega 3').
+    Without codes: 'Bánh mì' x2 (200) and 'BANH MI' x2 (200) are one item, 4 units.
+    """
+
+    ROWS = [("C1", None, "x"), ("C2", None, "x"), ("C3", None, "x")]
+
+    @staticmethod
+    def lines_with_quantity(rows):
+        values = ",\n".join(
+            f"('{oid}', {n}, {'NULL' if key is None else repr(key)}, '{name}', 'lo', {qty}, {qty}, 100, "
+            f"{qty * 100}, NULL)" for n, (oid, key, name, qty) in enumerate(rows, start=1))
+        return (f"CREATE TABLE gold_order_line AS SELECT * FROM (VALUES {values}) t(order_id, line_no, "
+                "product_key, product_name, unit, quantity, base_quantity, unit_price, line_amount, "
+                "cost_per_sale_unit)")
+
+    def coded(self):
+        return sme_gold([orders(self.ROWS, [300, 500, 600]),
+                         self.lines_with_quantity([("C1", "SP9", "COSTAR OMEGA 3", 3),
+                                                   ("C2", "SP9", "Costar Omega 3", 2),
+                                                   ("C2", "SP9", "Costar Omega 3", 3),
+                                                   ("C3", "SP2", "Trà", 6)]), PRODUCTS], TABLES)
+
+    def test_filter_on_one_spelling_counts_every_spelling(self):
+        gold = self.coded()
+        item = [{"dimension": "mat_hang", "value": "COSTAR OMEGA 3"}]
+        self.expect(gold, mq("so_luong_ban", filters=item), "number", 8.0)
+
+    def test_ranking_merges_spellings_and_names_the_most_used_one(self):
+        result = self.expect(self.coded(), mq("so_luong_ban", output="argmax", group_by={"dimension": "mat_hang"}),
+                             "string", "Costar Omega 3")
+        self.assertEqual(result.raw_output[0][1], 8.0)
+
+    def test_linking_offers_one_candidate_per_item(self):
+        from datamate.linking import LinkParams, ambiguity
+        cands = self.coded().entity_index().candidates("Costar Omega 3 bán được bao nhiêu lọ", LinkParams())
+        items = [c for c in cands if c.dimension == "mat_hang"]
+        self.assertEqual(len(items), 1)
+        self.assertIsNone(ambiguity(items[0], cands))
+
+    def test_without_codes_spellings_merge_by_name(self):
+        gold = sme_gold([orders(self.ROWS[:2], [200, 200]),
+                         self.lines_with_quantity([("C1", None, "Bánh mì", 2), ("C2", None, "BANH MI", 2)]),
+                         PRODUCTS], TABLES)
+        self.expect(gold, mq("so_luong_ban", filters=[{"dimension": "mat_hang", "value": "BANH MI"}]), "number", 4.0)
+
+
 class TestGroupByNameWithoutCode(Case):
     GROUP = {"dimension": "nhom_hang", "value": "Đồ uống"}
 

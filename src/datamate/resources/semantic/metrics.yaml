@@ -19,7 +19,7 @@ cubes:
               so_luong, so_luong_co_ban, don_gia, thanh_tien, gia_von, lai_gop, ten_khach_hang,
               ma_khach_hang, khach_hang, phuong_thuc_thanh_toan, trang_thai, trang_thai_chuan, trang_thai_don,
               is_valid_revenue, doanh_thu_chuan, ten_khach_hang_chuan, nhom_khach, kenh_ban, nhan_vien,
-              size_mon]
+              size_mon, san_pham, ten_san_pham_chuan]
   cube_products:
     grain: product
     key: ma_san_pham
@@ -84,10 +84,14 @@ dimensions:
     labels: {sang: "Ca sáng", chieu: "Ca chiều"}
     rule: {section: "2", anchor: "Ca sáng, ca chiều", expect: ["06 00 13 59", "14 00 21 59", "moc la ca sang"]}
   mat_hang:
+    # One member per product code, or per spelling of the name when the shop keeps no codes (san_pham is
+    # computed in gold_cubes.product_sql); answers name it by its most used spelling.
     cube: cube_sales
     description: "Mặt hàng / sản phẩm / món trên dòng bán (không gồm phí phục vụ)."
     synonyms: ["mặt hàng", "sản phẩm", "sp", "món"]
     column: ten_san_pham
+    member: san_pham
+    display: ten_san_pham_chuan
     code: ma_san_pham
     exclude: [is_service_fee]
     requires: [product_name]

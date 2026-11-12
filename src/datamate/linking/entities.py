@@ -39,6 +39,7 @@ class IndexedValue:
     provenance: str        # "<cube>.<column>"
     is_code: bool
     tokens: tuple[str, ...]
+    member: str | None = None   # the dimension member this spelling belongs to (one product, one customer)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +100,7 @@ class EntitySource:
     cube: str
     column: str
     is_code: bool = False
+    member: str | None = None   # column identifying the member a value belongs to, if not the value itself
 
 
 class EntityIndex:
@@ -111,13 +113,14 @@ class EntityIndex:
     def build(cls, con: duckdb.DuckDBPyConnection, sources: Iterable[EntitySource]) -> EntityIndex:
         entries: list[IndexedValue] = []
         for s in sources:
-            rows = con.execute(f"SELECT DISTINCT CAST({s.column} AS VARCHAR) FROM {s.cube} "
-                               f"WHERE {s.column} IS NOT NULL ORDER BY 1").fetchall()
-            for (value,) in rows:
+            member = f"CAST({s.member} AS VARCHAR)" if s.member else "NULL"
+            rows = con.execute(f"SELECT DISTINCT CAST({s.column} AS VARCHAR), {member} FROM {s.cube} "
+                               f"WHERE {s.column} IS NOT NULL ORDER BY 1, 2").fetchall()
+            for value, key in rows:
                 text = str(value).strip()
                 if text:
                     entries.append(IndexedValue(s.dimension, text, f"{s.cube}.{s.column}", s.is_code,
-                                                tuple(fold(text).split())))
+                                                tuple(fold(text).split()), None if key is None else str(key)))
         return cls(entries)
 
     def values(self, dimension: str) -> set[str]:
@@ -128,10 +131,14 @@ class EntityIndex:
         good match of the same dimension is dropped ("Cà phê" inside "Cà phê sữa")."""
         q_tokens = tuple(fold(question).split())
         found: list[EntityCandidate] = []
+        members: dict[tuple[str, str], str | None] = {}
         for e in self.entries:
             hit = match_score(question, e.value, is_code=e.is_code, q_tokens=q_tokens)
             if hit is not None and hit[0] >= params.min_score:
                 found.append(EntityCandidate(e.dimension, e.value, e.provenance, round(hit[0], 4), hit[1]))
+                # a spelling shared by two members has no single member: it stays its own candidate
+                key = (e.dimension, e.value)
+                members[key] = e.member if members.get(key, e.member) == e.member else None
         kept = [c for c in found if not any(
             d.dimension == c.dimension and d.value != c.value and d.score >= c.score
             and d.span[0] <= c.span[0] and c.span[1] <= d.span[1] and d.span != c.span for d in found)]
@@ -141,7 +148,15 @@ class EntityIndex:
             key = (c.dimension, c.value)
             if key not in best or c.score > best[key].score:
                 best[key] = c
-        return sorted(best.values(), key=lambda c: (-c.score, c.dimension, c.value))
+        # One candidate per member: spellings of one product / customer are not rivals, and a filter on any
+        # of them reaches every spelling (compiler, ``Dimension.member``). Best score, then smallest text.
+        per_member: dict[tuple[str, str], EntityCandidate] = {}
+        for c in sorted(best.values(), key=lambda c: (-c.score, c.value)):
+            member = members.get((c.dimension, c.value))
+            key = (c.dimension, f"m:{member}" if member is not None else f"v:{c.value}")
+            if key not in per_member:
+                per_member[key] = c
+        return sorted(per_member.values(), key=lambda c: (-c.score, c.dimension, c.value))
 
 
 def ambiguity(chosen: EntityCandidate, candidates: Iterable[EntityCandidate], params: LinkParams = LinkParams()

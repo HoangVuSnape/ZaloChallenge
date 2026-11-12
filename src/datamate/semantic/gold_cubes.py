@@ -28,7 +28,7 @@ CUBE_SALES_COLUMNS = (
     "so_luong", "so_luong_co_ban", "don_gia", "thanh_tien", "gia_von", "lai_gop", "ten_khach_hang",
     "ma_khach_hang", "khach_hang", "phuong_thuc_thanh_toan", "trang_thai", "trang_thai_chuan", "trang_thai_don",
     "is_valid_revenue", "doanh_thu_chuan", "ten_khach_hang_chuan", "nhom_khach", "kenh_ban", "nhan_vien",
-    "size_mon",
+    "size_mon", "san_pham", "ten_san_pham_chuan",
 )
 # Order header columns read as dimensions (answer-path ticket 14); NULL when gold_order lacks them.
 ORDER_DIMENSIONS = {"kenh_ban": "sales_channel", "nhan_vien": "employee"}
@@ -41,6 +41,16 @@ def spelling_key_sql(expr: str) -> str:
     Folding is what the train answers use: "Tạ Ngọc Hoàng" and "Ta Ngoc Hoang" are one customer.
     """
     return f"NULLIF({fold_sql(expr)}, '')"
+
+
+def product_sql() -> str:
+    """Product identity of a sales line: one member per product code when the shop keeps real codes (a
+    code that differs from the name somewhere), else per spelling key of the name, so names that differ
+    only in how they are written are one item ("COSTAR OMEGA 3" and "Costar Omega 3" with one code)."""
+    by_name = f"'n:' || {spelling_key_sql('l.product_name')}"
+    return (f"CASE WHEN (SELECT COUNT(*) FROM gold_order_line WHERE product_key IS NOT NULL "
+            f"AND CAST(product_key AS VARCHAR) <> product_name) > 0 "
+            f"THEN COALESCE(CAST(l.product_key AS VARCHAR), {by_name}) ELSE {by_name} END")
 
 
 def customer_sql(has_customer_key: bool) -> str:
@@ -86,6 +96,7 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
                            "ELSE l.line_amount END AS DOUBLE)"),
             "gia_von": "CAST(l.cost_per_sale_unit AS DOUBLE)",
             # rulebook §6 cà phê: a drink whose name ends in (M) / (L), any case
+            "san_pham": product_sql(),
             "size_mon": ("CASE WHEN REGEXP_MATCHES(UPPER(TRIM(l.product_name)), '\\(M\\)$') THEN 'size_m' "
                          "WHEN REGEXP_MATCHES(UPPER(TRIM(l.product_name)), '\\(L\\)$') THEN 'size_l' END"),
         }
@@ -97,6 +108,7 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
             "don_gia": "CAST(o.order_goods_amount AS DOUBLE)",
             "thanh_tien": "CAST(o.order_goods_amount AS DOUBLE)",
             "gia_von": "NULL",
+            "san_pham": "NULL",
             "size_mon": "NULL",
         }
     time = "CAST(o.order_datetime AS TIME)"
@@ -130,7 +142,8 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
             {group} AS nhom_khach_ghi,
             {order_col("sales_channel")} AS kenh_ban,
             {order_col("employee")} AS nhan_vien,
-            {line["size_mon"]} AS size_mon
+            {line["size_mon"]} AS size_mon,
+            {line["san_pham"]} AS san_pham
         FROM {source}"""
     walk_in = f" OR COALESCE({is_walk_in}, FALSE)" if is_walk_in else ""
     # One display name per customer: the spelling on most of its orders, ties to the smallest (deterministic).
@@ -140,14 +153,20 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
             SELECT khach_hang, FIRST(ten_khach_hang ORDER BY n DESC, ten_khach_hang) AS ten_khach_hang_chuan
             FROM (SELECT khach_hang, ten_khach_hang, COUNT(DISTINCT ma_don_hang) AS n FROM b
                   WHERE khach_hang IS NOT NULL AND ten_khach_hang IS NOT NULL GROUP BY ALL)
-            GROUP BY khach_hang)
-        SELECT b.* EXCLUDE (nhom_khach_ghi, kenh_ban, nhan_vien, size_mon),
+            GROUP BY khach_hang),
+        product_names AS (
+            SELECT san_pham, FIRST(ten_san_pham ORDER BY n DESC, ten_san_pham) AS ten_san_pham_chuan
+            FROM (SELECT san_pham, ten_san_pham, COUNT(*) AS n FROM b
+                  WHERE san_pham IS NOT NULL AND ten_san_pham IS NOT NULL GROUP BY ALL)
+            GROUP BY san_pham)
+        SELECT b.* EXCLUDE (nhom_khach_ghi, kenh_ban, nhan_vien, size_mon, san_pham),
             COALESCE({counts_as_revenue}, FALSE) AS is_valid_revenue,
             CASE WHEN COALESCE({counts_as_revenue}, FALSE) THEN thanh_tien ELSE 0.0 END AS doanh_thu_chuan,
             names.ten_khach_hang_chuan,
             CASE WHEN b.khach_hang IS NULL{walk_in} THEN NULL ELSE b.nhom_khach_ghi END AS nhom_khach,
-            b.kenh_ban, b.nhan_vien, b.size_mon
-        FROM b LEFT JOIN names ON names.khach_hang = b.khach_hang"""
+            b.kenh_ban, b.nhan_vien, b.size_mon, b.san_pham, product_names.ten_san_pham_chuan
+        FROM b LEFT JOIN names ON names.khach_hang = b.khach_hang
+        LEFT JOIN product_names ON product_names.san_pham = b.san_pham"""
 
 
 def _has_column(con: duckdb.DuckDBPyConnection, avail: GoldAvailability, table: str, column: str) -> bool:

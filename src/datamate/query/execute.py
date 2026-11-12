@@ -118,9 +118,9 @@ class SmeGold:
             sources: list[EntitySource] = []
             for name in self.available_dimensions():
                 d = self.catalogs.metrics.dimensions[name]
-                sources.append(EntitySource(name, d.cube, d.column))
+                sources.append(EntitySource(name, d.cube, d.column, member=d.member))
                 if d.code:
-                    sources.append(EntitySource(name, d.cube, d.code, is_code=True))
+                    sources.append(EntitySource(name, d.cube, d.code, is_code=True, member=d.member))
             self._index = EntityIndex.build(self.con, sources)
         return self._index
 
