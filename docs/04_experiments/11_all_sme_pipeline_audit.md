@@ -157,6 +157,8 @@ Mỗi SME ghi binding JSON vào `data/derived/pipeline_audit/<run>/bindings/`. B
 | gold-t04: quy ước file trong gold (header lặp, dòng tổng ở cả cột mã đơn, nhóm dòng theo mã + ngày đơn), tắt ffill của silver (ticket 04) | 340/340; giữ nguyên khi tắt cả lọc dòng tổng của silver | dev_004: 32 774 → 14 681 đơn (đúng số mã ORD000001…ORD014681; ffill silver bỏ sót cột `Ma don` không dấu); dev_002, dev_010: bớt 1 đơn ảo (header lặp, dòng `tổng dd/mm`) |
 | gold-t06: silver không mất thông tin (mọi ô VARCHAR nguyên văn, không ép kiểu/ffill/lọc dòng tổng; provenance `_file/_sheet/_row_no/_sheet_year`; gold áp `_sheet_year` cho ngày không ghi năm; ticket gold-cleaning 06) | 340/340 qua gold và `cube_sales`, mọi số đếm từng SME giống hệt gold-t04 | 13/14 có `gold_order`; không thêm cờ; dev_014 10 415 → 10 432 đơn vì mã đơn (thực chất cột tiền, gán sai) giờ giữ nguyên văn thay vì `120000.0` nên `19370k` và `19370000.0` không còn gộp thành một |
 | gold-t07: `row_as_order` (nguồn có ngày và tiền nhưng không có mã đơn: mỗi dòng là một đơn, mã tổng hợp từ provenance, cột `order_id_synthetic`; ticket gold-cleaning 07) | 340/340 qua gold và `cube_sales`, số đếm từng SME giống hệt gold-t06 | 14/14 có `gold_order`: dev_012 có 6 078 đơn (6 078 dòng sổ sửa xe, không dòng nào bị gộp), nhưng chưa có dòng hàng nên vẫn cờ `NO_GOLD_LINES`, `AMOUNT_NULL>5%` (tiền nằm ở `order_total_payable`, chưa ở `line_amount`) và `STATUS_ALL_COMPLETED`; cờ `NO_GOLD_ORDER` biến mất |
+| gold-t08: `gold_product`, `gold_customer` (danh mục / danh sách khách của shop, không có thì suy từ bán hàng) và view `cube_products`, `cube_customers`; grain `product`/`customer` nhận `[mã, entity_name]` (ticket gold-cleaning 08) | 340/340, số đếm từng SME giống gold-t07; `gold_product` 29/30 SME, `gold_customer` 25/30 | không cờ mới; `gold_product` 12/14 (thiếu dev_009, dev_012), `gold_customer` 13/14 (thiếu dev_012) |
+| gate-t10: invariant gate kiểm thêm header đơn (I6) và bảng trả hàng (I7) (ticket gold-cleaning 10) | 17 SME có header đơn được đối chiếu; biz_123 có 273 đơn trả, đều `tra_hang` | dev_010: oracle tự đếm 511 dòng `tổng dd/mm`, gold khớp 25 191 đơn; dev_012 (không mã) 6 078 đơn khớp 6 078 dòng có ngày; dev_006 có 352 đơn trả, đều `tra_hang`; baseline vẫn rỗng |
 
 Từ ADR 0003 bước 2, engine cũ (`cube_builder` + `TableClassifier`) đã bị xoá; script chỉ còn engine gold và luôn chấm cả hai đường (gold và `cube_sales`). Cờ `--engine` không còn.
 
@@ -187,6 +189,19 @@ v4 còn 8 câu sai, tất cả đã được giải thích:
   - biz_129: tổng đơn `cash` = 204.504.500.
 
   Bộ lọc mẫu trong script đã được sửa để không chấm nhầm các câu này.
+
+### Thời gian dựng gold (ticket gold-cleaning 09)
+
+Đo bằng `scripts/experiments/business_data/time_gold_build.py train public_test` (số liệu ở `data/derived/gold_timing/`). Mỗi SME chạy một lần, mỗi SME một kết nối DuckDB mới, đúng các bước sẽ chạy lúc suy luận: ingestion → `load_silver` → `bind_sme` → `build_gold` (gồm `gold_product`, `gold_customer`) → các cube. Máy dev Windows, chạy tuần tự.
+
+| Split | SME | Tổng | Trung bình / SME | Lâu nhất |
+|---|---|---|---|---|
+| train | 30 | 482 s | 16,1 s | biz_130 35,9 s (bind 15,7 s, gold 17,4 s); biz_106 (289 nghìn dòng silver) 32,4 s |
+| public | 14 | 218 s | 15,5 s | dev_008 54,9 s (bind 25,8 s, gold 23,1 s); dev_003 (168 nghìn dòng) 33,6 s |
+
+- Ingestion chỉ chiếm 0,05–5,6 s và `load_silver` dưới 0,3 s. Gần như toàn bộ thời gian nằm ở **bind** (kiểm giá trị từng cột) và **gold** (ép kiểu). Cả hai gọi parser VN qua UDF Python (`vn_number`, `vn_date`) cho từng ô, nên DuckDB không chạy song song được phần này.
+- So với ngân sách 6 giờ cho khoảng 500 câu: với cỡ dữ liệu như public (14 SME), phần chuẩn bị mất khoảng 4 phút, tức khoảng 1% ngân sách. Nếu split private có 30–50 SME cỡ này thì mất 8–15 phút. Mức này hợp lý, nên chưa mở ticket tối ưu.
+- Nếu cần nhanh hơn (chủ yếu để bộ test và audit chạy nhanh hơn, hiện khoảng 35 phút): chỉ gọi UDF cho chuỗi mà `TRY_CAST` không đọc được; dùng chung một bảng giá trị riêng biệt (`DISTINCT`) cho mỗi cột trước khi parse; và cache gold theo SME trong một lần chạy `predict.sh`.
 
 ### Còn lại
 
