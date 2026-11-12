@@ -197,6 +197,9 @@ Trước khi câu hỏi được đưa vào bất kỳ luồng nào (Fast-Path h
 2. **Mở rộng Teencode & Viết tắt chuẩn:** Giải mã `dthu` (482 lần trong dataset) -> `doanh thu`, `bn/bnhiu` (580 lần) -> `bao nhiêu`, `dc/đc` (229 lần) -> `được`, `hnay` (60 lần) -> `hôm nay`.
 3. **Giải tỏa nhập nhằng theo Domain (Domain-scoped Polysemy):** Phân xử `cn` thành `công nợ` hay `chi nhánh`, `dt` thành `doanh thu` hay `điện thoại` dựa trên lược đồ bảng của chính SME đó.
 
+> [!WARNING] **Đã bị thay thế bởi [ADR 0004](../adr/0004_metric_query_ir_answer_path.md) (2026-11-12)**
+> §3.1 và §3.2 dưới đây được giữ để tham khảo lịch sử. Đường trả lời hiện tại không có regex fast-path và không có fallback LLM viết SQL tự do: LLM sinh metric query JSON có ràng buộc schema, compiler tất định dịch sang SQL trên cube/gold.
+
 ### 3.1. Nhánh 1: Fast-Path (Deterministic Slot Filling - Zero LLM)
 Áp dụng cho các cấu trúc câu hỏi lặp lại chiếm ~40% tập dữ liệu:
 

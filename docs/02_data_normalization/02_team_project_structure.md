@@ -65,6 +65,8 @@ src/datamate/
                             relationship, coverage (§3.1–3.5).
   storage/                  DuckDB một-writer, manifest artifact, fingerprint, publish, eviction (§3.10).
   linking/                  search_entity_links: ghép câu hỏi với dữ liệu business (§3.8). Điểm nối hai nhóm.
+  query/                    Đường trả lời (ADR 0004): metric query, compiler sang SQL trên cube/gold, giải time label,
+                            dựng context, hard/soft abstain. Model nối vào qua Protocol từ `runtime`.
   runtime/                  Đọc rulebook/calendar của split, deadline/budget, vòng lặp theo câu hỏi,
                             ghi submission.jsonl (append + flush) và log theo Docker guideline.
   engines/                  CHƯA CÓ (tạo khi có model đầu tiên). Nạp `models/manifest.toml`, kiểm tra offline/hash/15B,
@@ -86,7 +88,8 @@ values                    → contracts
 question_preprocessing    → contracts, values
 storage                   → contracts
 business_data             → contracts, values, storage
-linking                   → contracts, values, business_data (API công khai)
+linking                   → contracts, values, semantic (gold distinct values, ADR 0004)
+query                     → contracts, core, storage, semantic
 engines                   → contracts (chỉ `runtime` nối vào các gói khác)
 runtime                   → tất cả
 ```
@@ -106,6 +109,8 @@ runtime                   → tất cả
 > | `ingestion/`, `storage/`, `semantic/`, `resources/semantic/` | Business data |
 > | `testing/` (oracle độc lập, gate 44 SME) | Tích hợp |
 > | `resources/` từ điển câu hỏi | Question preprocessing |
+>
+> **Cập nhật 2026-11-12 ([ADR 0004](../adr/0004_metric_query_ir_answer_path.md)):** thêm gói `query/` (đường trả lời: metric query → compiler → đáp án hoặc abstain), phụ thuộc `contracts, core, storage, semantic`, chủ là nhóm Tích hợp. `linking/` nay phụ thuộc `semantic` thay cho `business_data`: entity linking chạy trên distinct values của gold.
 
 ## Ranh giới công việc
 
