@@ -125,7 +125,7 @@ def _sha(path: Path) -> str | None:
 
 
 def main(argv: Sequence[str] | None = None) -> Path:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description="Run the answer path on a train split and score it.")
     _ = parser.add_argument("--split", type=Path)
     _ = parser.add_argument("--model", default="oracle", help="'oracle' or a model name of models/manifest.toml")
     _ = parser.add_argument("--labels", type=Path, help="labelling run of ticket 09 (labels.jsonl)")
@@ -139,6 +139,12 @@ def main(argv: Sequence[str] | None = None) -> Path:
     _ = parser.add_argument("--few-shot-k", type=int, default=4)
     _ = parser.add_argument("--max-candidates", type=int, default=20)
     _ = parser.add_argument("--out", type=Path, default=OUT_DIR)
+    _ = parser.add_argument("--models-dir", type=Path, default=ROOT / "models",
+                            help="folder holding manifest.toml and the weights folders")
+    _ = parser.add_argument("--weights", type=Path,
+                            help="weights folder of --model anywhere (e.g. /kaggle/input/...); manifest from --models-dir")
+    _ = parser.add_argument("--skip-weight-hash", action="store_true",
+                            help="dev only: do not hash the weights (manifest sha256 not filled yet)")
     args = parser.parse_args(argv)
 
     from datamate.query import Calendar, ContextParams, FewShotPool
@@ -161,10 +167,16 @@ def main(argv: Sequence[str] | None = None) -> Path:
         from datamate.engines import load_manifest, verify_selection
         from datamate.engines.vllm_engine import VllmJsonModel
 
-        manifest = load_manifest(ROOT / "models" / "manifest.toml")
+        manifest = load_manifest(args.models_dir / "manifest.toml")
         entry = manifest.models[args.model]
+        weights_root = args.models_dir
+        if args.weights is not None:          # licence, release date and size are still checked
+            weights_root = args.weights.resolve().parent
+            entry = dataclasses.replace(entry, path=args.weights.resolve().name)
+            manifest = dataclasses.replace(manifest, models={**manifest.models, entry.name: entry})
         manifest = dataclasses.replace(manifest, select={entry.role: entry.name})
-        (entry, weights), = verify_selection(manifest, [entry.role], ROOT / "models").values()
+        (entry, weights), = verify_selection(manifest, [entry.role], weights_root,
+                                             check_hash=not args.skip_weight_hash).values()
         model = VllmJsonModel(weights)
         model_record = entry.record()
         count_tokens = model.count_tokens
@@ -228,7 +240,9 @@ def main(argv: Sequence[str] | None = None) -> Path:
                    "calibrator": str(args.calibrator) if args.calibrator else None,
                    "catalog_sha256": {n: _sha(RESOURCES / "semantic" / n)
                                       for n in ("metrics.yaml", "gold.yaml", "vocabulary.yaml")},
-                   "holdout": list(HOLDOUT)}
+                   "holdout": list(HOLDOUT),
+                   "split_record": (json.loads((split / "SPLIT.json").read_text(encoding="utf-8"))
+                                    if (split / "SPLIT.json").exists() else None)}
     with (run_dir / "questions.jsonl").open("w", encoding="utf-8") as fh:
         for r in rows:
             _ = fh.write(json.dumps(r, ensure_ascii=False) + "\n")

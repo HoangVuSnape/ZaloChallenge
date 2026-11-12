@@ -121,7 +121,8 @@ def verify_selection(manifest: Manifest, roles: list[str], models_dir: Path, *, 
         entry = manifest.selected(role)
         if entry.status == "rejected":
             raise ManifestError(f"{entry.name}: status is rejected")
-        if not entry.revision or not entry.sha256:
+        # check_hash=False is the dev harness on unpinned weights; predict.sh always checks.
+        if check_hash and (not entry.revision or not entry.sha256):
             raise ManifestError(f"{entry.name}: revision and sha256 must be filled before it can run")
         if entry.release_date >= RELEASE_CUTOFF:
             raise ManifestError(f"{entry.name}: released {entry.release_date}, not before {RELEASE_CUTOFF}")
