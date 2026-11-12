@@ -89,12 +89,15 @@ def run(data_dir: Path, result_dir: Path, model: ConstrainedModel, *, settings: 
         started: float | None = None, pool: FewShotPool | None = None, calibrator: Calibrator | None = None,
         model_record: Mapping[str, Any] | None = None, catalogs: Catalogs | None = None,
         questions: Sequence[Mapping[str, Any]] | None = None,
-        on_shop: Callable[[str, SmeGold | None, Sequence[Mapping[str, Any]]], None] | None = None) -> dict[str, Any]:
+        on_shop: Callable[[str, SmeGold | None, Sequence[Mapping[str, Any]]], None] | None = None,
+        on_answer: Callable[[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]], None] | None = None
+        ) -> dict[str, Any]:
     """Answer every question of the split; returns the run summary also written to ``logs/run.json``.
 
     ``started`` is the ``time.monotonic()`` of process start (the deadline counts model loading).
     ``questions`` overrides the split's ``questions.jsonl`` (dev harness subsets); ``on_shop`` is called
     once per shop after its gold is built (``None`` if the build failed), before its questions.
+    ``on_answer(question, submission, log)`` is called after each answer is written (dev traces).
     """
     settings = settings or RunSettings()
     started = time.monotonic() if started is None else started
@@ -132,7 +135,11 @@ def run(data_dir: Path, result_dir: Path, model: ConstrainedModel, *, settings: 
             for i, q in enumerate(qs):
                 if gold is None or remaining() < settings.reserve_s:
                     sub, log = _abstain(q, failure or "deadline: time budget reserved", model_record)
+                    log["stage"] = "gold_build" if gold is None and failure and not failure.startswith("deadline") \
+                        else "deadline"
                     writer.write(sub, log)
+                    if on_answer is not None:
+                        on_answer(q, sub, log)
                     continue
                 result = answer_question(
                     str(q["id"]), str(q["question"]), dt.date.fromisoformat(str(q["as_of_date"])), gold, rulebook,
@@ -146,12 +153,15 @@ def run(data_dir: Path, result_dir: Path, model: ConstrainedModel, *, settings: 
                     if not keep:
                         log["answer_raw"] = sub
                         log["reason"] = f"low_confidence: P(correct)={p:.3f}"
+                        log["stage"] = "calibrator"
                         sub = {"id": q["id"], "type": "abstain"}
                 if i == 0:
                     log["shop_build_ms"] = build_ms
                     log["elapsed_ms"] = int(log["elapsed_ms"]) + build_ms   # the shop's data reads count here
                 log.update(business_id=biz, answer=sub, model=model_record)
                 writer.write(sub, log)
+                if on_answer is not None:
+                    on_answer(q, sub, log)
     finally:
         writer.close()
         summary["answers"] = writer.counts

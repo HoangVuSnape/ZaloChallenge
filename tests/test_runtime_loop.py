@@ -89,6 +89,8 @@ class TestRunLoop(RunCase):
         self.assertEqual(subs[1], {"id": "q2", "type": "abstain"})
         self.assertEqual(subs[2], {"id": "q3", "type": "number", "answer": 1001})
         self.assertIn("RuntimeError", logs[1]["reason"])
+        self.assertEqual([log["stage"] for log in logs], ["ok", "model_call", "ok"])
+        self.assertEqual(set(logs[0]["timings_ms"]), {"linking", "context", "model", "execute"})
         for sub, log in zip(subs, logs, strict=True):
             self.assertLessEqual(LOG_KEYS, set(log))
             self.assertEqual(log["answer"], sub)
@@ -107,6 +109,7 @@ class TestRunLoop(RunCase):
         self.assertEqual([s["id"] for s in subs], ["q1", "q3", "q2"])
         self.assertEqual([s["type"] for s in subs], ["abstain", "abstain", "number"])
         self.assertTrue(logs[0]["reason"].startswith("gold_build_failed: ValueError"))
+        self.assertEqual([log["stage"] for log in logs], ["gold_build", "gold_build", "ok"])
 
     def test_close_to_the_deadline_every_remaining_question_abstains(self):
         clock = [0.0]

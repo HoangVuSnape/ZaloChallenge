@@ -60,6 +60,10 @@ class RemoteError(RuntimeError):
     pass
 
 
+def _ms(started: float) -> int:
+    return int(round((time.perf_counter() - started) * 1000))
+
+
 class RemoteJsonModel:
     """``generate`` / ``generate_many`` / ``count_tokens`` over HTTP; one POST per prompt."""
 
@@ -70,6 +74,8 @@ class RemoteJsonModel:
         self._api_key = api_key
         self._url = settings.base_url.rstrip("/") + "/chat/completions"
         self.requests = 0
+        # Every HTTP exchange (status, retries, latency, raw response; never the API key), for traces.
+        self.exchanges: list[dict[str, Any]] = []
 
     # -- request ---------------------------------------------------------------------------------
     def body(self, prompt: str, schema: Mapping[str, Any]) -> dict[str, Any]:
@@ -94,18 +100,27 @@ class RemoteJsonModel:
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
         last: Exception | None = None
+        tries: list[dict[str, Any]] = []
+        exchange: dict[str, Any] = {"url": self._url, "tries": tries}
+        self.exchanges.append(exchange)
         for attempt in range(self.settings.retries + 1):
             request = urllib.request.Request(self._url, data=data, headers=headers, method="POST")
+            started = time.perf_counter()
             try:
                 with urllib.request.urlopen(request, timeout=self.settings.timeout_s) as response:
                     self.requests += 1
-                    return json.loads(response.read().decode("utf-8"))
+                    raw = response.read().decode("utf-8")
+                    tries.append({"status": response.status, "latency_ms": _ms(started)})
+                    exchange["response"] = json.loads(raw)
+                    return exchange["response"]
             except urllib.error.HTTPError as err:
-                detail = err.read().decode("utf-8", "replace")[:500]
+                detail = err.read().decode("utf-8", "replace")[:2000]
+                tries.append({"status": err.code, "latency_ms": _ms(started), "error": detail})
                 if err.code not in (408, 429, 500, 502, 503, 504):
                     raise RemoteError(f"HTTP {err.code} from {self._url}: {detail}") from err
                 last = RemoteError(f"HTTP {err.code}: {detail}")
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as err:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as err:
+                tries.append({"status": None, "latency_ms": _ms(started), "error": f"{type(err).__name__}: {err}"})
                 last = err
             time.sleep(min(2 ** attempt, 10))
         raise RemoteError(f"no answer from {self._url} after {self.settings.retries + 1} tries: {last}")

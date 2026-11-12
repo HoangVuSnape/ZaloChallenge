@@ -74,12 +74,31 @@ def _ambiguous(filters: tuple[Filter, ...], candidates: list[EntityCandidate], p
     return None
 
 
+# Which step of the answer path a failure comes from, by its reason kind (log["stage"]). Any other kind is
+# an execution failure. "ok" = an executed answer, "unanswerable" = established data absence.
+STAGE_OF_KIND: dict[str, str] = {
+    "entity_not_linked": "linking", "ambiguous_entity": "linking",
+    "model_error": "model_call",
+    "invalid_query": "model_output", "invalid_time_label": "model_output", "measure_unavailable": "model_output",
+    "rule_changed": "rulebook", "rule_missing": "rulebook", "unsupported_answer_type": "rulebook",
+    "absence_unverified": "absence", "absence_not_established": "absence",
+}
+
+
+def stage_of(kind: str | None) -> str:
+    return STAGE_OF_KIND.get(kind or "", "execute")
+
+
 class BatchModel(Protocol):
     """Optional richer interface (``engines.VllmJsonModel``): several prompts in one call, with log-probs."""
 
     def generate_many(self, prompts: Sequence[str], schemas: Sequence[Mapping[str, Any]]) -> Sequence[Any]:
         """Objects with ``text`` and ``mean_logprob`` (float or None), one per prompt."""
         ...
+
+
+class _ModelError(RuntimeError):
+    """The model call itself failed (no output to parse)."""
 
 
 @dataclass(slots=True)
@@ -174,6 +193,15 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
                            "signals": None}
     attempts: list[_Attempt] = []
     agreement = 0.0
+    timings: dict[str, int] = {}
+    clock = time.perf_counter()
+
+    def lap(step: str) -> None:
+        nonlocal clock
+        now = time.perf_counter()
+        timings[step] = timings.get(step, 0) + int(round((now - clock) * 1000))
+        clock = now
+
     try:
         prompts: list[str] = []
         setups: list[tuple[list[EntityCandidate], QuestionContext]] = []
@@ -182,8 +210,10 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
             # Odd variants read the raw question when a normalised one differs; few-shot order rotates.
             text = question if two_texts and v % 2 else (normalized_question or question)
             candidates = gold.entity_index().candidates(text, link_params)
+            lap("linking")
             ctx = build_context(text, as_of_date, gold, rulebook, candidates, pool=pool, business_id=business_id,
                                 params=context_params, variant=v // 2 if two_texts else v)
+            lap("context")
             if v == 0:
                 log["entity_candidates"] = [{"dimension": c.dimension, "value": c.value, "score": c.score,
                                              "provenance": c.provenance} for c in candidates]
@@ -192,13 +222,22 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
                 continue                       # greedy decoding: the same prompt gives the same output
             prompts.append(ctx.prompt)
             setups.append((candidates, ctx))
-        outputs = _generate(model, prompts, [ctx.schema for _, ctx in setups])
+        try:
+            outputs = _generate(model, prompts, [ctx.schema for _, ctx in setups])
+        except Exception as err:  # noqa: BLE001 - endpoint down, timeout, engine error: abstain this question
+            lap("model")
+            raise _ModelError(f"{type(err).__name__}: {err}") from err
+        lap("model")
         for v, ((candidates, ctx), (raw, logprob)) in enumerate(zip(setups, outputs, strict=True)):
             attempt = _Attempt(v, raw, mean_logprob=logprob)
             _run(attempt, gold, candidates, ctx.allowed, list(ctx.available), list(ctx.absent), link_params,
                  as_of_date, rulebook, calendar)
             attempts.append(attempt)
+        lap("execute")
         winner, agreement = _vote(attempts)
+    except _ModelError as err:
+        winner = _Attempt(0, None, result=Failure("model_error", str(err)))
+        attempts = [winner]
     except Exception as err:  # noqa: BLE001 - one question must never stop the run
         winner = _Attempt(0, None, result=Failure("error", f"{type(err).__name__}: {err}"))
         attempts = attempts or [winner]
@@ -230,6 +269,14 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
     log["signals"] = {"k": max(1, k), "variants": len(attempts), "agreement": round(agreement, 4),
                       "link_score": winner.link_score, "mean_logprob": winner.mean_logprob,
                       "answer_type": answer.type, "regex_agrees": shape == 1.0, "regex_disagrees": shape == 0.0}
+    if isinstance(result, Executed):
+        log["stage"] = "ok"
+    elif result.data_absence:
+        log["stage"] = "unanswerable"
+    else:
+        log["stage"] = stage_of(result.kind)
+    log["reason_kind"] = None if isinstance(result, Executed) else result.kind
+    log["timings_ms"] = timings
     log["answer"] = answer.submission(qid)
     log["elapsed_ms"] = int(round((time.perf_counter() - started) * 1000))
     return AnswerResult(answer, log)

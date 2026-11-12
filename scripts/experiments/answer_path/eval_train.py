@@ -17,8 +17,10 @@ compiler and formatter), ``--model <manifest name>`` loads that model with vLLM.
     python -m scripts.experiments.answer_path.eval_train --model qwen3-14b --labels <run> --k 3
 
 Outputs go to ``data/derived/answer_path_eval/<run>/``: ``result/`` (submission and logs as predict.sh
-writes them), ``metrics.json``, ``questions.jsonl`` (per-question scoring, input of fit_calibrator) and
-``fingerprint.json``.
+writes them), ``metrics.json``, ``questions.jsonl`` (per-question scoring, input of fit_calibrator),
+``fingerprint.json``, ``traces/<id>.json`` (every step of one question: candidates, prompt, schema, raw
+model output and HTTP exchanges, metric query, SQL, result, reference, ``failed_at``), ``stage_report.json``
+(how many questions failed at each step, with their ids) and ``progress.log``.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from scripts.experiments.answer_path.trace import RecordingModel, Tracer
 from scripts.experiments.answer_path.label_train_queries import (
     HOLDOUT,
     ROOT,
@@ -213,6 +216,26 @@ def main(argv: Sequence[str] | None = None) -> Path:
 
     run_dir = args.out / f"{dt.datetime.now(dt.UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
     result_dir = run_dir / "result"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    progress = (run_dir / "progress.log").open("a", encoding="utf-8")
+
+    def say(line: str) -> None:
+        print(line, flush=True)
+        _ = progress.write(line + "\n")
+        progress.flush()
+
+    say(f"run {run_dir.name}: {len(questions)} questions of {split}, model {model_record.get('name')}")
+    recorder = RecordingModel(model)
+    tracer = Tracer(run_dir / "traces", refs, score, recorder, labels)
+    done = [0]
+
+    def on_answer(q: Mapping[str, Any], sub: Mapping[str, Any], log: Mapping[str, Any]) -> None:
+        tracer(q, sub, log)
+        done[0] += 1
+        row = tracer.rows[-1]
+        if row["failed_at"] != "ok" or done[0] % 25 == 0:
+            say(f"  {done[0]}/{len(questions)} {row['id']} {row['failed_at']}"
+                f"{' (' + str(row['reason_kind']) + ')' if row['reason_kind'] else ''}")
     rulebook = (split / "rulebook.md").read_text(encoding="utf-8")
     calendar = Calendar.from_csv_text((split / "calendar.csv").read_text(encoding="utf-8"))
     compiler_ok: dict[str, bool] = {}
@@ -235,13 +258,19 @@ def main(argv: Sequence[str] | None = None) -> Path:
     def on_shop(biz: str, gold: Any, qs: Sequence[Mapping[str, Any]]) -> None:
         shops_seen.append(biz)
         state = "gold ok" if gold is not None else "gold FAILED (its questions abstain)"
-        print(f"[{len(shops_seen)}/{n_shops}] {biz}: {len(qs)} questions, {state}, "
-              f"{time.monotonic() - started:.0f}s elapsed", flush=True)
+        say(f"[{len(shops_seen)}/{n_shops}] {biz}: {len(qs)} questions, {state}, "
+            f"{time.monotonic() - started:.0f}s elapsed")
         if labels:
             check_compiler(biz, gold, qs)
 
-    summary = run(split, result_dir, model, settings=settings, started=started, pool=pool, calibrator=calibrator,
-                  model_record=model_record, questions=questions, on_shop=on_shop)
+    try:
+        summary = run(split, result_dir, recorder, settings=settings, started=started, pool=pool,
+                      calibrator=calibrator, model_record=model_record, questions=questions, on_shop=on_shop,
+                      on_answer=on_answer)
+    finally:     # a stopped run still leaves the report of what it finished
+        stage_report = tracer.report()
+        (run_dir / "stage_report.json").write_text(json.dumps(stage_report, ensure_ascii=False, indent=2),
+                                                   encoding="utf-8")
 
     logs = {r["id"]: r for r in _jsonl(result_dir / "logs" / LOG_FILE)}
     rows: list[dict[str, Any]] = []
@@ -259,7 +288,8 @@ def main(argv: Sequence[str] | None = None) -> Path:
             "query_match": (_canonical(log.get("metric_query")) in gold_queries) if gold_queries else None,
             "compiler_ok": compiler_ok.get(q["id"]),
             "elapsed_ms": log.get("elapsed_ms") or 0, "signals": log.get("signals"),
-            "calibrated_p": log.get("calibrated_p"),
+            "calibrated_p": log.get("calibrated_p"), "stage": log.get("stage"),
+            "timings_ms": log.get("timings_ms"),
         })
 
     metrics = {"all": summarize(rows), "non_holdout": summarize([r for r in rows if not r["holdout"]]),
@@ -277,10 +307,16 @@ def main(argv: Sequence[str] | None = None) -> Path:
     with (run_dir / "questions.jsonl").open("w", encoding="utf-8") as fh:
         for r in rows:
             _ = fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    failed = {k: v["count"] for k, v in stage_report["failed_at"].items()}
+    metrics["failed_at"] = failed
+    metrics["mean_ms_per_step"] = stage_report["mean_ms_per_step"]
     (run_dir / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
     (run_dir / "fingerprint.json").write_text(json.dumps(fingerprint, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps(metrics["all"], ensure_ascii=False, indent=2))
-    print(f"-> {run_dir}")
+    overview: dict[str, Any] = dict(summarize(rows))
+    overview |= {"failed_at": failed, "mean_ms_per_step": stage_report["mean_ms_per_step"]}
+    say(json.dumps(overview, ensure_ascii=False, indent=2))
+    say(f"-> {run_dir}")
+    progress.close()
     return run_dir
 
 

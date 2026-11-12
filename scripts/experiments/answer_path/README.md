@@ -50,10 +50,33 @@ Các tuỳ chọn hay dùng:
 Mỗi request: một message `user` (prompt ~2 000 token), `temperature 0`, `seed 0`, `chat_template_kwargs.enable_thinking=false`, kèm schema. Lỗi mạng và các mã 408/429/5xx được thử lại tối đa 3 lần; lỗi khác thì câu đó abstain và câu sau vẫn chạy.
 
 **Output** nằm ở `data/derived/answer_path_eval/<run>/`:
-- `metrics.json`: PA, số đúng/sai/abstain, abstain theo lý do, giây/câu. Dùng phần `all`; phần `holdout` là holdout cũ của Phase 1.
-- `questions.jsonl`: điểm từng câu.
-- `result/submission.jsonl` và `result/logs/question_logs.jsonl`: đáp án và log từng câu (prompt, `thinking`, metric query, SQL, kết quả).
-- `fingerprint.json`: model, endpoint, tham số, split.
+
+| File | Nội dung |
+|---|---|
+| `stage_report.json` | **Xem file này trước.** Đếm số câu theo `failed_at` (kèm danh sách id), theo `reason_kind` và theo kiểu đáp án; thời gian trung bình mỗi bước (`linking`, `context`, `model`, `execute`). Vẫn được ghi kể cả khi run bị dừng giữa chừng |
+| `traces/<id>.json` | Toàn bộ một câu: câu hỏi, `failed_at`, đáp án nộp và đáp án chuẩn; ứng viên entity; context (token, phần bị cắt, few-shot); **prompt, schema và output thô của model**, kèm các lượt HTTP (status, số lần thử lại, response thô); `thinking`; metric query; khoảng thời gian; SQL; kết quả thô; tín hiệu calibrator; thời gian từng bước |
+| `metrics.json` | PA, số đúng/sai/abstain, abstain theo lý do, giây/câu, `failed_at`. Dùng phần `all`; phần `holdout` là holdout cũ của Phase 1 |
+| `progress.log` | Tiến độ theo shop, và mọi câu không đúng ngay khi vừa chạy xong |
+| `questions.jsonl` | Một dòng mỗi câu: điểm, `stage`, `timings_ms` (đầu vào của `fit_calibrator`) |
+| `result/` | `submission.jsonl` và `logs/question_logs.jsonl`, đúng như `predict.sh` ghi |
+| `fingerprint.json` | Model, endpoint, tham số, split, sha256 của catalog |
+
+**`failed_at`: câu hỏng ở bước nào**
+
+| Giá trị | Nghĩa | Xem trong trace |
+|---|---|---|
+| `ok` | Đúng | |
+| `wrong_answer` | Có đáp án nhưng sai | `metric_query` (model chọn sai measure/filter/thời gian?), `execute.sql` và `output` (gold hay luật sai?) |
+| `wrong_unanswerable` | Trả `unanswerable` sai, hoặc ngược lại | `metric_query`, `reason` |
+| `linking` | Entity không link được hoặc mơ hồ | `steps.linking.candidates` |
+| `model_call` | Request lên model lỗi (mạng, timeout, HTTP) | `steps.model.calls[].http` |
+| `model_output` | Model trả JSON / query / mốc thời gian không hợp lệ | `steps.model.calls[].output`, `reason` |
+| `rulebook` | Luật trong rulebook bị đổi hoặc thiếu | `reason` |
+| `absence` | Chưa xác lập được là dữ liệu thiếu | `reason` |
+| `execute` | SQL lỗi, kết quả rỗng, ngoài khoảng dữ liệu... | `execute.sql`, `reason` |
+| `gold_build` | Không dựng được gold của shop | `reason` |
+| `calibrator` | Calibrator chặn vì P(đúng) thấp | `steps.calibrator`, `answer_before_calibrator` |
+| `deadline` | Hết thời gian | |
 
 ## 3. Chạy thử không cần model
 
