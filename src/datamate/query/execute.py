@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -10,12 +11,32 @@ from typing import Any
 import duckdb
 
 from datamate.linking import EntityIndex, EntitySource
-from datamate.query.compiler import CompileError, compile_query, time_column, time_dimension
-from datamate.query.formatter import FormatError, check_format_rule, format_value
-from datamate.query.metric_query import MetricQuery, QueryError, parse_metric_query
-from datamate.query.time_labels import Calendar, DateRange, TimeLabelError, resolve_time_label
+from datamate.query.compiler import ALIAS, CompileError, compile_query, filter_sql, time_column, time_dimension
+from datamate.query.formatter import (
+    PERCENT_CHANGE,
+    RATIO,
+    FormatError,
+    check_compare_rule,
+    check_format_rule,
+    format_value,
+)
+from datamate.query.metric_query import (
+    ADDITIVE_AGGS,
+    NUMERIC_COMPARE_OPS,
+    MetricQuery,
+    QueryError,
+    parse_metric_query,
+)
+from datamate.query.time_labels import (
+    Calendar,
+    DateRange,
+    TimeLabelError,
+    resolve_compared_period,
+    resolve_time_label,
+)
 from datamate.semantic.gold import GoldAvailability, GoldSpec, load_gold
 from datamate.semantic.metadata import (
+    AnswerFormat,
     Measure,
     MetricCatalog,
     RuleStatus,
@@ -23,6 +44,8 @@ from datamate.semantic.metadata import (
     load_metrics,
     load_vocabulary,
 )
+
+COUNT = AnswerFormat("number", 0, "half_even")
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,10 +131,12 @@ class Failure:
 
 
 def _rule_failure(metrics: MetricCatalog, measure: Measure, query: MetricQuery, rulebook: str) -> Failure | None:
-    used = {f"measure.{measure.name}", *(f"predicate.{p}" for p in measure.filters)}
-    for term in (measure.numerator, measure.denominator):
-        if term is not None:
-            used.update(f"predicate.{p}" for p in term.filters)
+    used: set[str] = set()
+    for m in (measure, *(metrics.measures[v.measure] for v in query.value_filters)):
+        used.update({f"measure.{m.name}", *(f"predicate.{p}" for p in m.filters)})
+        for term in (m.numerator, m.denominator):
+            if term is not None:
+                used.update(f"predicate.{p}" for p in term.filters)
     used.update(f"dimension.{f.dimension}" for f in query.filters)
     if query.group_by is not None:
         if query.group_by.dimension:
@@ -124,10 +149,42 @@ def _rule_failure(metrics: MetricCatalog, measure: Measure, query: MetricQuery, 
     return None
 
 
+def _unreachable_filter(gold: SmeGold, measure: Measure, query: MetricQuery) -> Failure | None:
+    """A filter on another cube's dimension that reaches no row of the measure's cube at all is a broken
+    link (e.g. sales lines without the product code the master table is keyed on), not a true 0."""
+    metrics = gold.catalogs.metrics
+    members = (*query.filters, *((query.compare.member,) if query.compare and query.compare.member else ()))
+    for f in members:
+        if metrics.dimensions[f.dimension].cube == measure.cube:
+            continue
+        try:
+            sql = f"SELECT 1 FROM {measure.cube} AS {ALIAS} WHERE {filter_sql(metrics, measure, f)} LIMIT 1"
+            if not gold.con.execute(sql).fetchall():
+                return Failure("filter_unreachable", f"{f.dimension} = {f.value!r} matches no row of {measure.cube}",
+                               sql)
+        except CompileError as err:
+            return Failure("invalid_query", str(err))
+        except duckdb.Error as err:
+            return Failure("sql_error", str(err))
+    return None
+
+
 def _data_span(con: duckdb.DuckDBPyConnection, cube: str, column: str, as_of: dt.date) -> tuple[str | None, str | None]:
     row = con.execute(f"SELECT MIN({column}), MAX({column}) FROM {cube} WHERE {column} <= ?",
                       [as_of.isoformat()]).fetchone()
     return (None, None) if row is None else (row[0], row[1])
+
+
+def _span_failure(gold: SmeGold, measure: Measure, rng: DateRange, as_of: dt.date) -> Failure | None:
+    """Rulebook §7: a period entirely outside the shop's data is not 0."""
+    column = time_column(gold.catalogs.metrics, measure.cube)
+    assert column is not None
+    first, last = _data_span(gold.con, measure.cube, column, as_of)
+    if first is None or last is None:
+        return Failure("empty", f"{measure.cube} has no row up to {as_of}", time_range=rng)
+    if rng.end.isoformat() < first or (rng.start is not None and rng.start.isoformat() > last):
+        return Failure("out_of_data_range", f"{rng.to_dict()} is outside data {first}..{last}", time_range=rng)
+    return None
 
 
 def _grouped_answer(query: MetricQuery, rows: list[tuple[Any, ...]], rulebook: str) -> tuple[str, Any]:
@@ -138,6 +195,175 @@ def _grouped_answer(query: MetricQuery, rows: list[tuple[Any, ...]], rulebook: s
     atype = "date" if query.group_by is not None and query.group_by.time_grain else "string"
     check_format_rule(atype, rulebook)
     return atype, labels[0]
+
+
+@dataclass(frozen=True, slots=True)
+class _Scalar:
+    value: float
+    sql: str
+
+
+def _scalar(gold: SmeGold, query: MetricQuery, rng: DateRange | None, as_of: dt.date) -> _Scalar | Failure:
+    """Raw value of ``query`` compiled as output ``value`` (also each side of compare / share_of_total)."""
+    metrics = gold.catalogs.metrics
+    measure = metrics.measures[query.measure]
+    plain = dataclasses.replace(query, output="value", group_by=None, k=None, compare=None, having=None, trend=None)
+    sql: str | None = None
+    try:
+        sql = compile_query(metrics, plain, rng, as_of)
+        rows = gold.con.execute(sql).fetchall()
+    except CompileError as err:
+        return Failure("invalid_query", str(err), time_range=rng)
+    except duckdb.Error as err:
+        return Failure("sql_error", str(err), sql, rng)
+    raw = rows[0][0] if rows else None
+    if raw is None:
+        # SUM/COUNT over no row in a period that overlaps the data is a meaningful 0 (rulebook §7);
+        # a ratio with an empty denominator has no value.
+        if measure.agg.value not in ADDITIVE_AGGS:
+            return Failure("empty", f"{measure.name} has no value for {rng.to_dict() if rng else 'all data'}",
+                           sql, rng)
+        raw = 0
+    return _Scalar(float(raw), sql)
+
+
+def _compare(gold: SmeGold, query: MetricQuery, rng: DateRange | None, as_of: dt.date, rulebook: str,
+             calendar: Calendar | None) -> Executed | Failure:
+    """Two sides: the asked one (the query itself) and the compared one (another period or member)."""
+    metrics = gold.catalogs.metrics
+    measure = metrics.measures[query.measure]
+    cmp = query.compare
+    assert cmp is not None
+    other, other_rng = query, rng
+    labels: tuple[str, str] = ("", "")
+    if cmp.member is not None:
+        dim = metrics.dimensions[cmp.member.dimension]
+        asked = next(f for f in query.filters if f.dimension == dim.name)
+        other = dataclasses.replace(query, filters=tuple(cmp.member if f is asked else f for f in query.filters))
+        labels = (asked.value, cmp.member.value)
+        # Rulebook §2 "So ca chiều với ca sáng: mốc là ca sáng": the baseline member is the compared side.
+        if dim.compare_base is not None and cmp.op in NUMERIC_COMPARE_OPS and asked.value == dim.compare_base:
+            query, other, labels = other, query, (labels[1], labels[0])
+        labels = (dim.labels.get(labels[0], labels[0]), dim.labels.get(labels[1], labels[1]))
+    else:
+        assert query.time is not None and rng is not None
+        try:
+            other_rng = resolve_compared_period(query.time, rng, cmp, as_of, rulebook, calendar)
+        except TimeLabelError as err:
+            return Failure(err.kind, err.detail, time_range=rng)
+        if failure := _span_failure(gold, measure, other_rng, as_of):
+            return Failure(failure.kind, f"compared period: {failure.detail}", time_range=rng)
+    a = _scalar(gold, query, rng, as_of)
+    if isinstance(a, Failure):
+        return a
+    b = _scalar(gold, other, other_rng, as_of)
+    if isinstance(b, Failure):
+        return b
+    sql = f"{a.sql};\n{b.sql}"
+    raw = {"asked": a.value, "compared": b.value,
+           "compared_range": other_rng.to_dict() if other_rng else None, "labels": list(labels)}
+    try:
+        check_compare_rule(cmp.op, rulebook)
+        match cmp.op:
+            case "difference":
+                value = format_value(a.value - b.value, measure.answer, rulebook)
+                return Executed(measure.answer.type, value, sql, raw, rng)
+            case "pct_change" | "ratio":
+                if b.value == 0:
+                    return Failure("zero_base", f"compared side is 0, {cmp.op} is undefined", sql, rng)
+                if cmp.op == "pct_change":
+                    value = format_value((a.value - b.value) / b.value, PERCENT_CHANGE, rulebook)
+                    return Executed("percent", value, sql, raw, rng)
+                return Executed("number", format_value(a.value / b.value, RATIO, rulebook), sql, raw, rng)
+            case "is_higher":
+                check_format_rule("boolean", rulebook)
+                return Executed("boolean", a.value > b.value, sql, raw, rng)
+            case _:  # which_higher
+                check_format_rule("string", rulebook)
+                if a.value == b.value:
+                    return Failure("tie", f"both sides equal {a.value}", sql, rng)
+                return Executed("string", labels[0] if a.value > b.value else labels[1], sql, raw, rng)
+    except FormatError as err:
+        return Failure(err.kind, err.detail, sql, rng)
+
+
+def _share(gold: SmeGold, query: MetricQuery, rng: DateRange | None, as_of: dt.date,
+           rulebook: str) -> Executed | Failure:
+    """Numerator: the filtered query; denominator: the whole shop, same measure and period."""
+    num = _scalar(gold, query, rng, as_of)
+    if isinstance(num, Failure):
+        return num
+    den = _scalar(gold, dataclasses.replace(query, filters=(), value_filters=()), rng, as_of)
+    if isinstance(den, Failure):
+        return den
+    sql = f"{num.sql};\n{den.sql}"
+    if den.value == 0:
+        return Failure("zero_base", "the period's total is 0", sql, rng)
+    try:
+        value = format_value(num.value / den.value, PERCENT_CHANGE, rulebook)
+    except FormatError as err:
+        return Failure(err.kind, err.detail, sql, rng)
+    return Executed("percent", value, sql, {"part": num.value, "total": den.value}, rng)
+
+
+def _series_labels(grain: str, rng: DateRange) -> list[str] | None:
+    """Every period label of ``grain`` tiling ``rng`` exactly, or None when ``rng`` cuts a period."""
+    assert rng.start is not None
+    one_day = dt.timedelta(days=1)
+    if grain == "day":
+        return [(rng.start + i * one_day).isoformat() for i in range((rng.end - rng.start).days + 1)]
+    if grain == "week_mon":
+        if rng.start.weekday() != 0 or rng.end.weekday() != 6:
+            return None
+        return [(rng.start + 7 * i * one_day).isoformat() for i in range(((rng.end - rng.start).days + 1) // 7)]
+    if rng.start.day != 1 or (rng.end + one_day).day != 1:
+        return None
+    out: list[str] = []
+    day = rng.start
+    while day <= rng.end:
+        out.append(day.strftime("%Y-%m"))
+        day = dt.date(day.year + (day.month == 12), day.month % 12 + 1, 1)
+    return out
+
+
+def _monotonic(query: MetricQuery, rows: list[tuple[Any, ...]], rng: DateRange | None, as_of: dt.date,
+               sql: str, rulebook: str) -> Executed | Failure:
+    """Strictly increasing / decreasing over every period of the range; a missing period abstains."""
+    assert query.group_by is not None and query.group_by.time_grain is not None
+    if rng is None or rng.start is None:
+        return Failure("invalid_query", "is_monotonic needs a bounded period", sql, rng)
+    if rng.end > as_of:
+        return Failure("partial_period", f"series ends after today {as_of}", sql, rng)
+    expected = _series_labels(query.group_by.time_grain, rng)
+    if expected is None or len(expected) < 2:
+        return Failure("invalid_query", f"{rng.to_dict()} is not two or more whole {query.group_by.time_grain}s",
+                       sql, rng)
+    labels = [str(r[0]) for r in rows]
+    if labels != expected:
+        return Failure("incomplete_series", f"periods with a value {labels} != {expected}", sql, rng)
+    values = [float(r[1]) for r in rows]
+    pairs = list(zip(values, values[1:]))
+    ok = all(b > a for a, b in pairs) if query.trend == "increasing" else all(b < a for a, b in pairs)
+    try:
+        check_format_rule("boolean", rulebook)
+    except FormatError as err:
+        return Failure(err.kind, err.detail, sql, rng)
+    return Executed("boolean", ok, sql, [list(r) for r in rows], rng)
+
+
+def _having(query: MetricQuery, rows: list[tuple[Any, ...]], rng: DateRange | None, sql: str,
+            rulebook: str) -> Executed | Failure:
+    assert query.having is not None
+    hits, members = (int(rows[0][0]), int(rows[0][1])) if rows else (0, 0)
+    raw = {"hits": hits, "members": members}
+    try:
+        if query.having.as_share:
+            if members == 0:
+                return Failure("zero_base", "no member has a value in the period", sql, rng)
+            return Executed("percent", format_value(hits / members, PERCENT_CHANGE, rulebook), sql, raw, rng)
+        return Executed("number", format_value(float(hits), COUNT, rulebook), sql, raw, rng)
+    except FormatError as err:
+        return Failure(err.kind, err.detail, sql, rng)
 
 
 def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, as_of_date: dt.date, rulebook: str,
@@ -152,23 +378,33 @@ def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, 
     except QueryError as err:
         return Failure(err.kind, err.detail)
     measure = metrics.measures[query.measure]
-    if failure := _rule_failure(metrics, measure, query, rulebook):
+    if failure := _rule_failure(metrics, measure, query, rulebook) or _unreachable_filter(gold, measure, query):
         return failure
 
     rng: DateRange | None = None
     if query.time is not None:
-        column = time_column(metrics, measure.cube)
-        if column is None:
+        if time_column(metrics, measure.cube) is None:
             return Failure("invalid_query", f"measure {measure.name!r} takes no time label")
         try:
             rng = resolve_time_label(query.time, as_of_date, rulebook, calendar)
         except TimeLabelError as err:
             return Failure(err.kind, err.detail)
-        first, last = _data_span(gold.con, measure.cube, column, as_of_date)
-        if first is None or last is None:
-            return Failure("empty", f"{measure.cube} has no row up to {as_of_date}", time_range=rng)
-        if rng.end.isoformat() < first or (rng.start is not None and rng.start.isoformat() > last):
-            return Failure("out_of_data_range", f"{rng.to_dict()} is outside data {first}..{last}", time_range=rng)
+        if failure := _span_failure(gold, measure, rng, as_of_date):
+            return failure
+
+    if query.output == "compare":
+        return _compare(gold, query, rng, as_of_date, rulebook, calendar)
+    if query.output == "share_of_total":
+        return _share(gold, query, rng, as_of_date, rulebook)
+    if query.output == "value":
+        scalar = _scalar(gold, query, rng, as_of_date)
+        if isinstance(scalar, Failure):
+            return scalar
+        try:
+            value = format_value(scalar.value, measure.answer, rulebook)
+        except FormatError as err:
+            return Failure(err.kind, err.detail, scalar.sql, rng)
+        return Executed(measure.answer.type, value, scalar.sql, scalar.value, rng)
 
     try:
         sql = compile_query(metrics, query, rng, as_of_date)
@@ -178,26 +414,14 @@ def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, 
         rows = gold.con.execute(sql).fetchall()
     except duckdb.Error as err:
         return Failure("sql_error", str(err), sql, rng)
-
-    if query.group_by is not None:
-        if not rows:
-            return Failure("empty", f"no group has a value for {rng.to_dict() if rng else 'all data'}", sql, rng)
-        try:
-            atype, value = _grouped_answer(query, rows, rulebook)
-        except FormatError as err:
-            return Failure(err.kind, err.detail, sql, rng)
-        return Executed(atype, value, sql, [list(r[:2]) for r in rows], rng)
-
-    raw = rows[0][0] if rows else None
-    if raw is None:
-        # SUM/COUNT over no row in a period that overlaps the data is a meaningful 0 (rulebook §7);
-        # a ratio with an empty denominator has no value.
-        if measure.agg.value in {"sum", "count", "count_distinct"}:
-            raw = 0
-        else:
-            return Failure("empty", f"{measure.name} has no value for {rng.to_dict() if rng else 'all data'}", sql, rng)
+    if query.output == "having_count":
+        return _having(query, rows, rng, sql, rulebook)
+    if query.output == "is_monotonic":
+        return _monotonic(query, rows, rng, as_of_date, sql, rulebook)
+    if not rows:
+        return Failure("empty", f"no group has a value for {rng.to_dict() if rng else 'all data'}", sql, rng)
     try:
-        value = format_value(float(raw), measure.answer, rulebook)
+        atype, value = _grouped_answer(query, rows, rulebook)
     except FormatError as err:
         return Failure(err.kind, err.detail, sql, rng)
-    return Executed(measure.answer.type, value, sql, raw, rng)
+    return Executed(atype, value, sql, [list(r[:2]) for r in rows], rng)

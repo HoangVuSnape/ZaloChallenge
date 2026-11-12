@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
-from datamate.query.metric_query import Filter, GroupBy, MetricQuery
+from datamate.query.metric_query import Filter, GroupBy, MetricQuery, ValueFilter
 from datamate.query.time_labels import DateRange
 from datamate.semantic.metadata import Aggregation, AggTerm, Dimension, Measure, MetricCatalog
 
@@ -85,7 +85,7 @@ def _via_key(catalog: MetricCatalog, measure: Measure, dim: Dimension) -> str:
     return key
 
 
-def _filter_sql(catalog: MetricCatalog, measure: Measure, f: Filter) -> str:
+def filter_sql(catalog: MetricCatalog, measure: Measure, f: Filter) -> str:
     dim = catalog.dimensions[f.dimension]
     columns = [dim.column, *([dim.code] if dim.code else [])]
     match = " OR ".join(f"{c} = {_str_lit(f.value)}" for c in columns)
@@ -120,16 +120,42 @@ def group_key(catalog: MetricCatalog, measure: Measure, group: GroupBy) -> Group
     return GroupKey(label, label, False)
 
 
-def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | None, as_of: dt.date) -> str:
-    """SELECT for ``query``: one row ``value``, or ranked rows ``label, value`` for grouped outputs."""
-    measure = catalog.measures[query.measure]
+def _value_filter_sql(catalog: MetricCatalog, measure: Measure, vf: ValueFilter, as_of: dt.date) -> str:
+    """Keep lines of orders whose order-level total of ``vf.measure`` passes the threshold."""
+    cube = catalog.cubes[measure.cube]
+    if cube.order_key is None:
+        raise CompileError(f"{cube.name} has no order key for an order-level value filter")
+    m = catalog.measures[vf.measure]
+    assert m.expr is not None
+    where = _predicates(catalog, m.filters, as_of)
+    cond = f" WHERE {' AND '.join(where)}" if where else ""
+    key = cube.order_key
+    return (f"{ALIAS}.{key} IN (SELECT {key} FROM {cube.name}{cond} GROUP BY {key} "
+            f"HAVING {_agg(m.agg, m.expr)} {vf.op} {vf.value!r})")
+
+
+def _where(catalog: MetricCatalog, query: MetricQuery, measure: Measure, rng: DateRange | None,
+           as_of: dt.date) -> list[str]:
     where = _predicates(catalog, measure.filters, as_of)
-    where += [_filter_sql(catalog, measure, f) for f in query.filters]
+    where += [filter_sql(catalog, measure, f) for f in query.filters]
+    where += [_value_filter_sql(catalog, measure, v, as_of) for v in query.value_filters]
     if rng is not None:
         column = time_column(catalog, measure.cube)
         if column is None:
             raise CompileError(f"measure {measure.name!r} has no time dimension")
         where.append(time_filter(column, rng))
+    return where
+
+
+def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | None, as_of: dt.date) -> str:
+    """SELECT for ``query``.
+
+    ``value`` (and the sides of ``compare`` / ``share_of_total``, compiled as ``value``): one row ``value``.
+    ``top_k`` / ``argmax`` / ``argmin``: ranked rows ``label, value, tie``. ``having_count``: one row
+    ``hits, members``. ``is_monotonic``: rows ``label, value`` in time order.
+    """
+    measure = catalog.measures[query.measure]
+    where = _where(catalog, query, measure, rng, as_of)
     value = measure_value(catalog, measure, as_of)
     source = f"{measure.cube} AS {ALIAS}"
     if query.group_by is None:
@@ -137,11 +163,18 @@ def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | N
         return f"{sql} WHERE {' AND '.join(where)}" if where else sql
     g = group_key(catalog, measure, query.group_by)
     where.append(f"{g.key} IS NOT NULL")
+    groups = (f"SELECT {g.key} AS label, {value} AS value, {g.tie} AS tie FROM {source} "
+              f"WHERE {' AND '.join(where)} GROUP BY 1 HAVING {value} IS NOT NULL")
+    if query.output == "having_count":
+        assert query.having is not None
+        threshold = query.having.threshold / 100 if measure.answer.type == "percent" else query.having.threshold
+        return (f"SELECT COUNT(*) FILTER (WHERE value {query.having.op} {threshold!r}) AS hits, "
+                f"COUNT(*) AS members FROM ({groups})")
+    if query.output == "is_monotonic":
+        return f"SELECT label, value FROM ({groups}) ORDER BY label ASC"
     direction = "ASC" if query.output == "argmin" else "DESC"
     limit = query.k if query.output == "top_k" else 1
-    return (f"SELECT {g.key} AS label, {value} AS value, {g.tie} AS tie FROM {source} "
-            f"WHERE {' AND '.join(where)} GROUP BY 1 HAVING {value} IS NOT NULL "
-            f"ORDER BY value {direction}, tie ASC, label ASC LIMIT {limit}")
+    return f"{groups} ORDER BY value {direction}, tie ASC, label ASC LIMIT {limit}"
 
 
 def compile_measure(catalog: MetricCatalog, measure: Measure, rng: DateRange | None, as_of: dt.date) -> str:

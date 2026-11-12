@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 
 from datamate.core.text import fold
-from datamate.query.metric_query import TimeLabel
+from datamate.query.metric_query import Compare, TimeLabel
 from datamate.semantic.metadata import rulebook_rows
 
 _WEEKDAYS = {"thu hai": 0, "thu ba": 1, "thu tu": 2, "thu nam": 3, "thu sau": 4, "thu bay": 5, "chu nhat": 6}
@@ -230,3 +230,27 @@ def resolve_time_label(label: TimeLabel, as_of: dt.date, rulebook: str, calendar
             return DateRange(min(days), max(days))
         case _:
             raise TimeLabelError("invalid_time_label", f"unknown time kind {k!r}")
+
+
+def resolve_compared_period(asked: TimeLabel, asked_range: DateRange, against: Compare, as_of: dt.date,
+                            rulebook: str, calendar: Calendar | None = None) -> DateRange:
+    """Range of the compared period of a period comparison (rulebook §2).
+
+    "Tháng này" against "tháng trước" takes the same number of days of last month (day 1 to the same
+    day number, or last month's end). ``preceding`` takes as many days right before the asked period.
+    """
+    one_day = dt.timedelta(days=1)
+    if against.preceding:
+        if asked_range.start is None:
+            raise TimeLabelError("invalid_time_label", f"{asked.kind}: an open period has no preceding period")
+        length = asked_range.end - asked_range.start
+        end = asked_range.start - one_day
+        return DateRange(end - length, end)
+    if against.time is None:
+        raise TimeLabelError("invalid_time_label", "comparison has no compared period")
+    rng = resolve_time_label(against.time, as_of, rulebook, calendar)
+    if asked.kind == "this_month" and against.time.kind == "last_month":
+        row = _row(rulebook_rows(rulebook), ROW_THIS_MONTH, "this_month vs last_month")
+        _expect(row, ("so voi thang truoc", "cung so ngay", "ngay trung so voi hom nay"), "this_month vs last_month")
+        return DateRange(rng.start, min(rng.end, rng.end.replace(day=min(as_of.day, rng.end.day))))
+    return rng

@@ -95,7 +95,8 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
             log["thinking"] = decoded["reasoning"]
         query = parse_metric_query(decoded, gold.catalogs.metrics, available, allowed)
         log["metric_query"] = query.to_dict()
-        result = _ambiguous(query.filters, candidates, link_params) or execute_metric_query(
+        linked = (*query.filters, *((query.compare.member,) if query.compare and query.compare.member else ()))
+        result = _ambiguous(linked, candidates, link_params) or execute_metric_query(
             query, gold, as_of_date, rulebook, calendar)
     except QueryError as err:
         result = Failure(err.kind, err.detail)

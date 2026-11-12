@@ -18,7 +18,16 @@ FORMAT_RULES: dict[str, RuleRef] = {
     "string": RuleRef("9", "string", ("ten nhu trong du lieu",)),
     "list": RuleRef("9", "list", ("mang json", "co thu tu")),
     "date": RuleRef("9", "date", ("yyyy mm dd", "yyyy mm")),
+    "boolean": RuleRef("9", "boolean", ("true", "false")),
 }
+# Rulebook §1 rows a comparison relies on (sign and direction of the result).
+COMPARE_RULES: dict[str, RuleRef] = {
+    "pct_change": RuleRef("1", "Phần trăm thay đổi, tăng trưởng", ("so voi ky truoc", "giam thi ra so am")),
+    "difference": RuleRef("1", "Chênh lệch, hơn / kém, tăng / giảm bao nhiêu (số, không phải %)",
+                          ("ky hoi ky so", "it hon ra so am")),
+}
+PERCENT_CHANGE = AnswerFormat("percent", 2, "half_even")   # §9: percents keep 2 decimals
+RATIO = AnswerFormat("number", 2, "half_even")
 DEFAULT_ROUND = 2   # rulebook §9: other numbers and percents keep 2 decimals unless a rule says otherwise
 _MODES = {"half_up": ROUND_HALF_UP, "half_even": ROUND_HALF_EVEN}
 
@@ -39,6 +48,18 @@ def check_format_rule(answer_type: str, rulebook: str) -> None:
         raise FormatError("rule_missing", f"rulebook §9 has no {answer_type!r} row")
     if missing := [p for p in ref.expect if p not in row]:
         raise FormatError("rule_changed", f"rulebook §9 {answer_type!r} row no longer says {missing}")
+
+
+def check_compare_rule(op: str, rulebook: str) -> None:
+    """Hard abstain when the §1 row defining a comparison's sign is missing or reads differently."""
+    ref = COMPARE_RULES.get(op)
+    if ref is None:
+        return
+    row = rulebook_rows(rulebook).get(fold(ref.anchor))
+    if row is None:
+        raise FormatError("rule_missing", f"rulebook §{ref.section} has no row {ref.anchor!r}")
+    if missing := [p for p in ref.expect if p not in row]:
+        raise FormatError("rule_changed", f"rulebook row {ref.anchor!r} no longer says {missing}")
 
 
 def format_value(value: float, fmt: AnswerFormat, rulebook: str) -> int | float:

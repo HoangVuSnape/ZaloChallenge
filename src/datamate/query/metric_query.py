@@ -14,8 +14,25 @@ from typing import Any
 
 from datamate.semantic.metadata import MetricCatalog
 
-OUTPUTS = ("value", "top_k", "argmax", "argmin")
+OUTPUTS = ("value", "top_k", "argmax", "argmin", "compare", "share_of_total", "having_count", "is_monotonic")
 GROUP_TIME_GRAINS = ("day", "week_mon", "month")
+COMPARE_OPS = ("difference", "pct_change", "ratio", "which_higher", "is_higher")
+NUMERIC_COMPARE_OPS = frozenset({"difference", "pct_change", "ratio"})
+HAVING_OPS = (">=", ">", "=")
+VALUE_FILTER_OPS = (">=", ">", "<=", "<", "=")
+TRENDS = ("increasing", "decreasing")
+ADDITIVE_AGGS = frozenset({"sum", "count", "count_distinct"})
+# "preceding": the same number of days right before the asked period (rulebook §2 "so với trước Tết").
+# Only for periods whose length is not a calendar unit; "tháng trước" is a month label, not this.
+PRECEDING = "preceding"
+PRECEDING_BASES = frozenset({"day", "range", "last_n_days", "holiday"})
+# Optional fields each output requires; every other one of them must be null.
+_OPTIONAL_FIELDS = ("group_by", "k", "compare", "having", "trend")
+_OUTPUT_NEEDS: dict[str, frozenset[str]] = {
+    "value": frozenset(), "top_k": frozenset({"group_by", "k"}), "argmax": frozenset({"group_by"}),
+    "argmin": frozenset({"group_by"}), "compare": frozenset({"compare"}), "share_of_total": frozenset(),
+    "having_count": frozenset({"group_by", "having"}), "is_monotonic": frozenset({"group_by", "trend"}),
+}
 
 # Time label kinds -> (required fields, optional fields). Absolute kinds come first; the relative
 # ones are resolved against ``as_of_date`` with the rulebook's §2 definitions (see ``time_labels``).
@@ -90,6 +107,47 @@ class GroupBy:
 
 
 @dataclass(frozen=True, slots=True)
+class Compare:
+    """Second side of a comparison: another period (``time`` or ``preceding``) or another ``member``."""
+
+    op: str
+    time: TimeLabel | None = None
+    preceding: bool = False
+    member: Filter | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        if self.member is not None:
+            against: dict[str, Any] = {"dimension": self.member.dimension, "value": self.member.value}
+        elif self.preceding:
+            against = {"kind": PRECEDING}
+        else:
+            against = self.time.to_dict() if self.time else {}
+        return {"op": self.op, "against": against}
+
+
+@dataclass(frozen=True, slots=True)
+class Having:
+    op: str
+    threshold: float
+    as_share: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"op": self.op, "threshold": self.threshold, "as_share": self.as_share}
+
+
+@dataclass(frozen=True, slots=True)
+class ValueFilter:
+    """Order-level filter: the order's total of ``measure`` compared with ``value``."""
+
+    measure: str
+    op: str
+    value: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"measure": self.measure, "op": self.op, "value": self.value}
+
+
+@dataclass(frozen=True, slots=True)
 class MetricQuery:
     reasoning: str
     measure: str
@@ -98,13 +156,20 @@ class MetricQuery:
     filters: tuple[Filter, ...] = ()
     group_by: GroupBy | None = None
     k: int | None = None
+    compare: Compare | None = None
+    having: Having | None = None
+    trend: str | None = None
+    value_filters: tuple[ValueFilter, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {"reasoning": self.reasoning, "measure": self.measure,
                 "filters": [{"dimension": f.dimension, "value": f.value} for f in self.filters],
+                "value_filters": [v.to_dict() for v in self.value_filters],
                 "time": self.time.to_dict() if self.time else None,
                 "group_by": self.group_by.to_dict() if self.group_by else None,
-                "output": self.output, "k": self.k}
+                "output": self.output, "k": self.k,
+                "compare": self.compare.to_dict() if self.compare else None,
+                "having": self.having.to_dict() if self.having else None, "trend": self.trend}
 
 
 def _time_label(value: object) -> TimeLabel:
@@ -155,7 +220,7 @@ def _filters(value: object, dimension_values: Mapping[str, Iterable[str]]) -> tu
         if not isinstance(item, Mapping) or set(item) != {"dimension", "value"}:  # pyright: ignore[reportUnknownArgumentType]
             raise QueryError("invalid_query", "each filter is {dimension, value}")
         dim, val = item["dimension"], item["value"]  # pyright: ignore[reportUnknownVariableType]
-        if dim not in dimension_values:
+        if not isinstance(dim, str) or dim not in dimension_values:
             raise QueryError("invalid_query", f"unknown or unavailable dimension {dim!r}")
         if not isinstance(val, str) or val not in set(dimension_values[dim]):
             raise QueryError("entity_not_linked", f"{val!r} is not a linked value of {dim!r}")
@@ -178,6 +243,108 @@ def _group_by(value: object, dimension_values: Mapping[str, Iterable[str]]) -> G
     raise QueryError("invalid_query", f"group_by must name a dimension or a time grain {GROUP_TIME_GRAINS}")
 
 
+def _number(value: object, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or value != value:
+        raise QueryError("invalid_query", f"{where} must be a number, got {value!r}")
+    return float(value)
+
+
+def _object(value: object, keys: set[str], where: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping) or set(value) != keys:  # pyright: ignore[reportUnknownArgumentType]
+        raise QueryError("invalid_query", f"{where} is {{{', '.join(sorted(keys))}}}")
+    return value  # pyright: ignore[reportUnknownVariableType]
+
+
+def _compare(value: object, dimension_values: Mapping[str, Iterable[str]]) -> Compare | None:
+    if value is None:
+        return None
+    raw = _object(value, {"op", "against"}, "compare")
+    op = raw["op"]
+    if op not in COMPARE_OPS:
+        raise QueryError("invalid_query", f"unknown compare op {op!r}")
+    against = raw["against"]
+    if isinstance(against, Mapping) and "dimension" in against:
+        member = _filters([against], dimension_values)[0]
+        return Compare(op, member=member)
+    if isinstance(against, Mapping) and against.get("kind") == PRECEDING:
+        if set(against) != {"kind"}:  # pyright: ignore[reportUnknownArgumentType]
+            raise QueryError("invalid_time_label", f"{PRECEDING} takes no other field")
+        return Compare(op, preceding=True)
+    return Compare(op, time=_time_label(against))
+
+
+def _having(value: object) -> Having | None:
+    if value is None:
+        return None
+    raw = _object(value, {"op", "threshold", "as_share"}, "having")
+    if raw["op"] not in HAVING_OPS:
+        raise QueryError("invalid_query", f"having op must be one of {HAVING_OPS}, got {raw['op']!r}")
+    threshold = _number(raw["threshold"], "having.threshold")
+    # Members with no row in the period are not counted, so a threshold that a zero would pass is unsafe.
+    if threshold < 0 or (threshold == 0 and raw["op"] != ">"):
+        raise QueryError("invalid_query", f"having {raw['op']} {threshold} would need members without data")
+    if not isinstance(raw["as_share"], bool):
+        raise QueryError("invalid_query", "having.as_share must be a boolean")
+    return Having(raw["op"], threshold, raw["as_share"])
+
+
+def _value_filters(value: object, catalog: MetricCatalog, available: set[str], cube: str) -> tuple[ValueFilter, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise QueryError("invalid_query", "value_filters must be a list")
+    out: list[ValueFilter] = []
+    for item in value:  # pyright: ignore[reportUnknownVariableType]
+        raw = _object(item, {"measure", "op", "value"}, "each value filter")
+        name = raw["measure"]
+        if name not in catalog.measures or name not in available:
+            raise QueryError("invalid_query", f"value filter measure {name!r} is unknown or has no data")
+        m = catalog.measures[name]
+        if m.cube != cube or m.agg.value not in ADDITIVE_AGGS:
+            raise QueryError("invalid_query", f"value filter measure {name!r} is not an additive measure of {cube}")
+        if raw["op"] not in VALUE_FILTER_OPS:
+            raise QueryError("invalid_query", f"value filter op must be one of {VALUE_FILTER_OPS}")
+        out.append(ValueFilter(name, raw["op"], _number(raw["value"], "value filter value")))
+    return tuple(out)
+
+
+def _check_combination(q: MetricQuery, catalog: MetricCatalog) -> None:
+    """Reject operator combinations the compiler does not define."""
+    needs = _OUTPUT_NEEDS[q.output]
+    for name in _OPTIONAL_FIELDS:
+        present = getattr(q, name) is not None
+        if name in needs and not present:
+            raise QueryError("invalid_query", f"output {q.output!r} needs {name}")
+        if name not in needs and present:
+            raise QueryError("invalid_query", f"output {q.output!r} takes no {name}")
+    if q.output == "top_k" and (isinstance(q.k, bool) or not isinstance(q.k, int) or not 1 <= q.k <= 100):
+        raise QueryError("invalid_query", f"top_k needs an integer k in 1..100, got {q.k!r}")
+    additive = catalog.measures[q.measure].agg.value in ADDITIVE_AGGS
+    if q.output == "share_of_total":
+        if not q.filters and not q.value_filters:
+            raise QueryError("invalid_query", "share_of_total needs a filter or value filter for its numerator")
+        if not additive:
+            raise QueryError("invalid_query", f"share_of_total needs an additive measure, not {q.measure!r}")
+    if q.output == "is_monotonic":
+        if q.group_by is None or q.group_by.time_grain is None:
+            raise QueryError("invalid_query", "is_monotonic needs group_by.time_grain")
+        if q.time is None:
+            raise QueryError("invalid_query", "is_monotonic needs a time label covering the series")
+    if q.compare is not None:
+        c = q.compare
+        if c.member is None and q.time is None:
+            raise QueryError("invalid_query", "comparing periods needs the asked period in time")
+        if c.preceding and (q.time is None or q.time.kind not in PRECEDING_BASES):
+            raise QueryError("invalid_query", f"{PRECEDING} needs an asked period of kind {sorted(PRECEDING_BASES)}")
+        if c.op == "which_higher" and c.member is None:
+            raise QueryError("invalid_query", "which_higher compares two members of a dimension")
+        if c.member is not None:
+            asked = [f for f in q.filters if f.dimension == c.member.dimension]
+            if len(asked) != 1 or asked[0].value == c.member.value:
+                raise QueryError("invalid_query", f"compare needs one filter on {c.member.dimension!r} "
+                                                  "with a different value than the compared member")
+
+
 def parse_metric_query(value: object, catalog: MetricCatalog, available: Iterable[str],
                        dimension_values: Mapping[str, Iterable[str]] | None = None) -> MetricQuery:
     """Validate a decoded model output against the catalog and what this SME can serve.
@@ -189,7 +356,8 @@ def parse_metric_query(value: object, catalog: MetricCatalog, available: Iterabl
         raise QueryError("invalid_query", f"metric query must be an object, got {type(value).__name__}")
     raw: Mapping[str, Any] = value  # pyright: ignore[reportUnknownVariableType]
     dims: Mapping[str, Iterable[str]] = dimension_values or {}
-    allowed = {"reasoning", "measure", "time", "output", "filters", "group_by", "k"}
+    allowed = {"reasoning", "measure", "time", "output", "filters", "group_by", "k",
+               "compare", "having", "trend", "value_filters"}
     if extra := set(raw) - allowed:
         raise QueryError("invalid_query", f"unexpected fields {sorted(extra)}")
     for key in ("reasoning", "measure", "output"):
@@ -198,25 +366,23 @@ def parse_metric_query(value: object, catalog: MetricCatalog, available: Iterabl
     measure: str = raw["measure"]
     if measure not in catalog.measures:
         raise QueryError("invalid_query", f"unknown measure {measure!r}")
-    if measure not in set(available):
+    available = set(available)
+    if measure not in available:
         raise QueryError("measure_unavailable", f"measure {measure!r} has no data in this shop")
     output: str = raw["output"]
     if output not in OUTPUTS:
         raise QueryError("invalid_query", f"unknown output {output!r}")
-    group_by = _group_by(raw.get("group_by"), dims)
-    k = raw.get("k")
-    if output == "value" and (group_by is not None or k is not None):
-        raise QueryError("invalid_query", "output 'value' takes no group_by and no k")
-    if output != "value" and group_by is None:
-        raise QueryError("invalid_query", f"output {output!r} needs group_by")
-    if output == "top_k":
-        if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 100:
-            raise QueryError("invalid_query", f"top_k needs an integer k in 1..100, got {k!r}")
-    elif k is not None:
-        raise QueryError("invalid_query", f"output {output!r} takes no k")
+    trend = raw.get("trend")
+    if trend is not None and trend not in TRENDS:
+        raise QueryError("invalid_query", f"trend must be one of {TRENDS}, got {trend!r}")
     time = raw.get("time")
-    return MetricQuery(raw["reasoning"], measure, None if time is None else _time_label(time), output,
-                       _filters(raw.get("filters"), dims), group_by, k)
+    query = MetricQuery(
+        raw["reasoning"], measure, None if time is None else _time_label(time), output,
+        _filters(raw.get("filters"), dims), _group_by(raw.get("group_by"), dims), raw.get("k"),
+        _compare(raw.get("compare"), dims), _having(raw.get("having")), trend,
+        _value_filters(raw.get("value_filters"), catalog, available, catalog.measures[measure].cube))
+    _check_combination(query, catalog)
+    return query
 
 
 def metric_query_schema(available: Iterable[str], dimension_values: Mapping[str, Iterable[str]] | None = None,
@@ -243,6 +409,18 @@ def metric_query_schema(available: Iterable[str], dimension_values: Mapping[str,
         props.update({f: props_of[f] for f in sorted(required | optional)})
         variants.append({"type": "object", "properties": props, "required": ["kind", *sorted(required)],
                          "additionalProperties": False})
+    preceding = {"type": "object", "properties": {"kind": {"const": PRECEDING}}, "required": ["kind"],
+                 "additionalProperties": False}
+    compare = {"type": "object", "properties": {"op": {"enum": list(COMPARE_OPS)},
+                                                "against": {"anyOf": [*variants, preceding, *filter_items]}},
+               "required": ["op", "against"], "additionalProperties": False}
+    having = {"type": "object", "properties": {"op": {"enum": list(HAVING_OPS)}, "threshold": {"type": "number"},
+                                               "as_share": {"type": "boolean"}},
+              "required": ["op", "threshold", "as_share"], "additionalProperties": False}
+    value_filter = {"type": "object", "properties": {"measure": {"enum": measures},
+                                                     "op": {"enum": list(VALUE_FILTER_OPS)},
+                                                     "value": {"type": "number"}},
+                    "required": ["measure", "op", "value"], "additionalProperties": False}
     return {
         "type": "object",
         "properties": {
@@ -254,7 +432,12 @@ def metric_query_schema(available: Iterable[str], dimension_values: Mapping[str,
             "group_by": {"anyOf": group_items},
             "output": {"enum": list(OUTPUTS)},
             "k": {"anyOf": [{"type": "null"}, {"type": "integer", "minimum": 1, "maximum": 100}]},
+            "value_filters": {"type": "array", "items": value_filter},
+            "compare": {"anyOf": [{"type": "null"}, compare]},
+            "having": {"anyOf": [{"type": "null"}, having]},
+            "trend": {"anyOf": [{"type": "null"}, {"enum": list(TRENDS)}]},
         },
-        "required": ["reasoning", "measure", "filters", "time", "group_by", "output", "k"],
+        "required": ["reasoning", "measure", "filters", "value_filters", "time", "group_by", "output", "k",
+                     "compare", "having", "trend"],
         "additionalProperties": False,
     }

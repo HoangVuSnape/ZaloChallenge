@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Mapping
@@ -297,6 +297,7 @@ class Cube:
     grain: str
     columns: frozenset[str]
     key: str | None = None      # column identifying one row of a master cube; other cubes filter through it
+    order_key: str | None = None  # order id column of a line-grain cube: order-level value filters group by it
 
 
 @dataclass(frozen=True, slots=True)
@@ -315,6 +316,8 @@ class Dimension:
     grains: tuple[str, ...]
     rule: RuleRef | None
     code: str | None = None     # code column of the same entity: verbatim linking and rulebook §9 tie-break
+    compare_base: str | None = None   # member the rulebook makes the baseline when two members are compared
+    labels: Mapping[str, str] = field(default_factory=dict[str, str])  # answer text of derived member codes
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,15 +405,17 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
     for name, raw in _mapping(data["cubes"], "cubes").items():
         where = f"cubes.{name}"
         body = _mapping(raw, where)
-        _keys(body, where, {"grain", "columns"}, {"key"})
+        _keys(body, where, {"grain", "columns"}, {"key", "order_key"})
         grain = _str(body["grain"], where)
         if grain not in vocabulary.grains:
             raise MetadataError(f"{where}.grain: unknown grain {grain!r}")
         columns = frozenset(_str_list(body["columns"], f"{where}.columns"))
-        key = _str(body["key"], f"{where}.key") if "key" in body else None
-        if key is not None and key not in columns:
-            raise MetadataError(f"{where}.key: {key!r} is not a column of the cube")
-        cubes[name] = Cube(name, grain, columns, key)
+        keys: dict[str, str | None] = {}
+        for part in ("key", "order_key"):
+            keys[part] = _str(body[part], f"{where}.{part}") if part in body else None
+            if keys[part] is not None and keys[part] not in columns:
+                raise MetadataError(f"{where}.{part}: {keys[part]!r} is not a column of the cube")
+        cubes[name] = Cube(name, grain, columns, keys["key"], keys["order_key"])
     all_columns = frozenset().union(*(c.columns for c in cubes.values()))
 
     def concepts(value: object, where: str) -> tuple[str, ...]:
@@ -449,7 +454,7 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
     for name, raw in _mapping(data["dimensions"], "dimensions").items():
         where = f"dimensions.{name}"
         body = _mapping(raw, where)
-        _keys(body, where, {"cube", "column", "requires"}, {"grains", "rule", "code"})
+        _keys(body, where, {"cube", "column", "requires"}, {"grains", "rule", "code", "compare_base", "labels"})
         cube = cube_of(body["cube"], f"{where}.cube")
         column = _str(body["column"], f"{where}.column")
         _check_columns(column, cube, f"{where}.column")
@@ -459,8 +464,11 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
         code = _str(body["code"], f"{where}.code") if "code" in body else None
         if code is not None:
             _check_columns(code, cube, f"{where}.code")
+        labels = {_str(k, f"{where}.labels"): _str(v, f"{where}.labels.{k}")
+                  for k, v in _mapping(body.get("labels") or {}, f"{where}.labels").items()}
+        base = _str(body["compare_base"], f"{where}.compare_base") if "compare_base" in body else None
         dimensions[name] = Dimension(name, cube.name, column, concepts(body["requires"], f"{where}.requires"),
-                                     grains, _rule(body.get("rule"), f"{where}.rule"), code)
+                                     grains, _rule(body.get("rule"), f"{where}.rule"), code, base, labels)
 
     measures: dict[str, Measure] = {}
     for name, raw in _mapping(data["measures"], "measures").items():

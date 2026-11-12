@@ -14,6 +14,7 @@ version: 1
 cubes:
   cube_sales:
     grain: order_line
+    order_key: ma_don_hang
     columns: [ma_don_hang, ngay_dat, thang, nam, ca_ban_hang, ma_san_pham, ten_san_pham, don_vi,
               so_luong, so_luong_co_ban, don_gia, thanh_tien, gia_von, lai_gop, ten_khach_hang,
               phuong_thuc_thanh_toan, trang_thai, trang_thai_chuan, trang_thai_don,
@@ -50,7 +51,9 @@ dimensions:
     cube: cube_sales
     column: ca_ban_hang
     requires: [order_datetime]
-    rule: {section: "2", anchor: "Ca sáng, ca chiều", expect: ["06 00 13 59", "14 00 21 59"]}
+    compare_base: sang
+    labels: {sang: "Ca sáng", chieu: "Ca chiều"}
+    rule: {section: "2", anchor: "Ca sáng, ca chiều", expect: ["06 00 13 59", "14 00 21 59", "moc la ca sang"]}
   mat_hang:
     cube: cube_sales
     column: ten_san_pham

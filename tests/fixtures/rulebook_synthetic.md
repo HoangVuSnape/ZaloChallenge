@@ -10,6 +10,8 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 | Số đơn | chỉ đếm đơn không huỷ không trả |
 | Doanh thu một đơn | tổng thành tiền các dòng hàng; không trừ giảm giá trên cả đơn, không cộng thuế VAT |
 | Tỉ lệ đơn huỷ trong kỳ | đơn huỷ chia mọi đơn đặt trong kỳ, mọi trạng thái |
+| Phần trăm thay đổi, tăng trưởng | so với kỳ trước; giảm thì ra số âm |
+| Chênh lệch, hơn / kém, tăng / giảm bao nhiêu (số, không phải %) | kỳ hỏi − kỳ so: ít hơn ra số âm |
 
 ## 2. Thời gian
 | Cách nói | Nghĩa |
@@ -18,9 +20,10 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 | Đến hết ngày X, tính đến hôm nay | tính mọi phát sinh từ đầu dữ liệu đến hết ngày đó |
 | N ngày gần nhất | N ngày liền nhau kể cả hôm nay |
 | Tuần | bắt đầu thứ Hai. Tuần này: từ thứ Hai đến hết hôm nay. Tuần trước: cả tuần liền trước |
-| Tháng này | từ ngày 1 đến hết hôm nay |
+| Tháng này | từ ngày 1 đến hết hôm nay. So với tháng trước thì lấy cùng số ngày: từ ngày 1 đến hết ngày trùng số với hôm nay; tháng trước không có ngày đó thì đến hết tháng trước |
 | Từ đầu năm, từ đầu năm tới nay | từ 01/01 năm nay đến hết hôm nay |
 | Tháng M, quý Q không ghi năm | của năm nay nếu không sau hôm nay; sau hôm nay thì của năm trước |
+| Ca sáng, ca chiều | theo giờ tạo đơn: ca sáng 06:00–13:59, ca chiều 14:00–21:59. So ca chiều với ca sáng: mốc là ca sáng |
 | Tết năm Y, dịp Tết, mùa Tết | từ ngày dương của 23 tháng Chạp (năm âm Y − 1) đến hết mùng 10 tháng Giêng (năm âm Y) |
 
 ## 3. Xếp hạng
@@ -43,6 +46,7 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 | number | JSON number, không đơn vị. Tiền là số nguyên VND |
 | percent | JSON number là số phần trăm, không kèm ký hiệu % |
 | date | `"YYYY-MM-DD"`; câu hỏi theo tháng: `"YYYY-MM"` |
+| boolean | `true` / `false` |
 | string | tên như trong dữ liệu, đủ dấu |
 | list | mảng JSON, có thứ tự |
 
