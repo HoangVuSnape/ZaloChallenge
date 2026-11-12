@@ -17,11 +17,12 @@ cubes:
     order_key: ma_don_hang
     columns: [ma_don_hang, ngay_dat, thang, nam, ca_ban_hang, ma_san_pham, ten_san_pham, don_vi,
               so_luong, so_luong_co_ban, don_gia, thanh_tien, gia_von, lai_gop, ten_khach_hang,
-              phuong_thuc_thanh_toan, trang_thai, trang_thai_chuan, trang_thai_don,
-              is_valid_revenue, doanh_thu_chuan]
+              ma_khach_hang, khach_hang, phuong_thuc_thanh_toan, trang_thai, trang_thai_chuan, trang_thai_don,
+              is_valid_revenue, doanh_thu_chuan, ten_khach_hang_chuan]
   cube_products:
     grain: product
     key: ma_san_pham
+    name_key: ten_san_pham    # sales lines without a product code join the product list on the name
     columns: [ma_san_pham, ten_san_pham, nhom_hang, don_vi_co_ban, gia_von, gia_ban]
   cube_customers:
     grain: customer
@@ -39,6 +40,13 @@ predicates:
   as_of:
     sql: "ngay_dat <= :as_of_date"
     rule: {section: "2", anchor: "Ngày X, hôm nay, hôm qua"}
+  is_service_fee:
+    sql: "REGEXP_MATCHES(LOWER(STRIP_ACCENTS(TRIM(ten_san_pham))), '^phi phuc vu')"
+    rule: {section: "3", anchor: "Mặt hàng", expect: ["phi phuc vu", "khong xep hang", "khong dem", "doanh thu"]}
+  is_walk_in:
+    # walk-in spellings seen on orders: "Khách lẻ", "khach le", "lẻ", "KL", "khách vãng lai"
+    sql: "REGEXP_MATCHES(LOWER(STRIP_ACCENTS(TRIM(ten_khach_hang))), '^((khach )?(le|vang lai)|kl)$')"
+    rule: {section: "3", anchor: "Xác định khách", expect: ["khach le", "khong dem"]}
 
 dimensions:
   thoi_gian:
@@ -58,13 +66,20 @@ dimensions:
     cube: cube_sales
     column: ten_san_pham
     code: ma_san_pham
+    exclude: [is_service_fee]
     requires: [product_name]
     rule: {section: "3", anchor: "Mặt hàng"}
   khach_hang:
+    # One member per customer code, or per spelling of the name when the shop keeps no codes (khach_hang
+    # is computed in gold_cubes.customer_sql); answers name it by its most used spelling.
     cube: cube_sales
     column: ten_khach_hang
+    member: khach_hang
+    display: ten_khach_hang_chuan
+    code: ma_khach_hang
+    exclude: [is_walk_in]
     requires: [customer_name]
-    rule: {section: "3", anchor: "Xác định khách"}
+    rule: {section: "3", anchor: "Xác định khách", expect: ["ma khach", "chi khac cach viet", "khach le"]}
   hinh_thuc_thanh_toan:
     cube: cube_sales
     column: phuong_thuc_thanh_toan

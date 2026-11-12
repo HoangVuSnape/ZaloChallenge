@@ -29,9 +29,9 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 ## 3. Xếp hạng
 | Luật | Mặc định |
 |---|---|
-| Mặt hàng | món, hàng, sản phẩm cùng nghĩa với mặt hàng |
+| Mặt hàng | món, hàng, sản phẩm cùng nghĩa với mặt hàng. Dòng Phí phục vụ không phải mặt hàng: không xếp hạng, không đếm. Vẫn tính vào doanh thu |
 | Nhóm hàng | theo cột nhóm hàng, đúng tên nhóm câu hỏi nêu |
-| Xác định khách | theo mã khách, không có mã thì theo tên ghi trên đơn |
+| Xác định khách | Shop có mã khách: mỗi mã khách là một khách; đơn không ghi mã (khách lẻ) không phải khách, không đếm và không xếp hạng. Shop không có mã khách: theo tên ghi trên đơn, hai tên chỉ khác cách viết là cùng một khách; đơn khách lẻ không tính |
 | Bán chạy | theo số lượng quy về đơn vị cơ bản; bỏ đơn huỷ, trả |
 | Giá trị trung bình một đơn | làm tròn về đồng, nửa đồng làm tròn lên |
 

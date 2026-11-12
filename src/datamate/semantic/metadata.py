@@ -273,7 +273,7 @@ TIME_GRAINS = frozenset({"day", "week_mon", "month", "quarter", "year"})
 _SQL_WORDS = frozenset({
     "and", "or", "not", "in", "is", "null", "case", "when", "then", "else", "end", "coalesce",
     "sum", "count", "distinct", "avg", "min", "max", "round", "cast", "as", "double", "varchar",
-    "true", "false", "like", "between",
+    "true", "false", "like", "between", "lower", "trim", "strip_accents", "regexp_matches",
 })
 _IDENT = re.compile(r"(?<![:'\w])([a-z_][a-z0-9_]*)\b")
 _STRING_LITERAL = re.compile(r"'[^']*'")
@@ -298,6 +298,7 @@ class Cube:
     columns: frozenset[str]
     key: str | None = None      # column identifying one row of a master cube; other cubes filter through it
     order_key: str | None = None  # order id column of a line-grain cube: order-level value filters group by it
+    name_key: str | None = None   # name column of a master cube; fact rows without ``key`` join on it instead
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,6 +319,13 @@ class Dimension:
     code: str | None = None     # code column of the same entity: verbatim linking and rulebook §9 tie-break
     compare_base: str | None = None   # member the rulebook makes the baseline when two members are compared
     labels: Mapping[str, str] = field(default_factory=dict[str, str])  # answer text of derived member codes
+    member: str | None = None   # column identifying one member when it is not ``column``
+    display: str | None = None  # column holding one answer label per member (default: ``column``)
+    exclude: tuple[str, ...] = ()   # predicates marking rows that are not members (not ranked, not counted)
+
+    @property
+    def member_column(self) -> str:
+        return self.member or self.column
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,17 +413,19 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
     for name, raw in _mapping(data["cubes"], "cubes").items():
         where = f"cubes.{name}"
         body = _mapping(raw, where)
-        _keys(body, where, {"grain", "columns"}, {"key", "order_key"})
+        _keys(body, where, {"grain", "columns"}, {"key", "order_key", "name_key"})
         grain = _str(body["grain"], where)
         if grain not in vocabulary.grains:
             raise MetadataError(f"{where}.grain: unknown grain {grain!r}")
         columns = frozenset(_str_list(body["columns"], f"{where}.columns"))
         keys: dict[str, str | None] = {}
-        for part in ("key", "order_key"):
+        for part in ("key", "order_key", "name_key"):
             keys[part] = _str(body[part], f"{where}.{part}") if part in body else None
             if keys[part] is not None and keys[part] not in columns:
                 raise MetadataError(f"{where}.{part}: {keys[part]!r} is not a column of the cube")
-        cubes[name] = Cube(name, grain, columns, keys["key"], keys["order_key"])
+        if keys["name_key"] is not None and keys["key"] is None:
+            raise MetadataError(f"{where}.name_key: needs a key")
+        cubes[name] = Cube(name, grain, columns, keys["key"], keys["order_key"], keys["name_key"])
     all_columns = frozenset().union(*(c.columns for c in cubes.values()))
 
     def concepts(value: object, where: str) -> tuple[str, ...]:
@@ -454,7 +464,8 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
     for name, raw in _mapping(data["dimensions"], "dimensions").items():
         where = f"dimensions.{name}"
         body = _mapping(raw, where)
-        _keys(body, where, {"cube", "column", "requires"}, {"grains", "rule", "code", "compare_base", "labels"})
+        _keys(body, where, {"cube", "column", "requires"},
+              {"grains", "rule", "code", "compare_base", "labels", "member", "display", "exclude"})
         cube = cube_of(body["cube"], f"{where}.cube")
         column = _str(body["column"], f"{where}.column")
         _check_columns(column, cube, f"{where}.column")
@@ -467,8 +478,15 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
         labels = {_str(k, f"{where}.labels"): _str(v, f"{where}.labels.{k}")
                   for k, v in _mapping(body.get("labels") or {}, f"{where}.labels").items()}
         base = _str(body["compare_base"], f"{where}.compare_base") if "compare_base" in body else None
+        member = _str(body["member"], f"{where}.member") if "member" in body else None
+        if member is not None:
+            _check_columns(member, cube, f"{where}.member")
+        display = _str(body["display"], f"{where}.display") if "display" in body else None
+        if display is not None:
+            _check_columns(display, cube, f"{where}.display")
         dimensions[name] = Dimension(name, cube.name, column, concepts(body["requires"], f"{where}.requires"),
-                                     grains, _rule(body.get("rule"), f"{where}.rule"), code, base, labels)
+                                     grains, _rule(body.get("rule"), f"{where}.rule"), code, base, labels,
+                                     member, display, filters(body.get("exclude"), f"{where}.exclude", cube))
 
     measures: dict[str, Measure] = {}
     for name, raw in _mapping(data["measures"], "measures").items():

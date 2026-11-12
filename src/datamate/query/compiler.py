@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datamate.query.metric_query import Filter, GroupBy, MetricQuery, ValueFilter
 from datamate.query.time_labels import DateRange
 from datamate.semantic.metadata import Aggregation, AggTerm, Dimension, Measure, MetricCatalog
+from datamate.semantic.vn_sql import fold_sql
 
 AS_OF_PARAM = ":as_of_date"
 ALIAS = "m"
@@ -85,19 +86,44 @@ def _via_key(catalog: MetricCatalog, measure: Measure, dim: Dimension) -> str:
     return key
 
 
+def _name_key(catalog: MetricCatalog, measure: Measure, dim: Dimension) -> str | None:
+    """Name column joining fact rows that lack the master key (e.g. sales lines without a product code)."""
+    name = catalog.cubes[dim.cube].name_key
+    return name if name is not None and name in catalog.cubes[measure.cube].columns else None
+
+
+def _norm(expr: str) -> str:
+    """Names that differ only in case, accents or spacing join (sales lines vs the product list)."""
+    return fold_sql(expr)
+
+
 def filter_sql(catalog: MetricCatalog, measure: Measure, f: Filter) -> str:
     dim = catalog.dimensions[f.dimension]
     columns = [dim.column, *([dim.code] if dim.code else [])]
     match = " OR ".join(f"{c} = {_str_lit(f.value)}" for c in columns)
     if dim.cube == measure.cube:
-        return f"({match})"
+        if dim.member is None:
+            return f"({match})"
+        # every row of the member the value names (e.g. all spellings of one customer)
+        return (f"{ALIAS}.{dim.member} IN (SELECT {dim.member} FROM {dim.cube} "
+                f"WHERE ({match}) AND {dim.member} IS NOT NULL)")
     key = _via_key(catalog, measure, dim)
-    return f"{ALIAS}.{key} IN (SELECT {key} FROM {dim.cube} WHERE {match})"
+    sql = f"{ALIAS}.{key} IN (SELECT {key} FROM {dim.cube} WHERE {match})"
+    if name := _name_key(catalog, measure, dim):
+        sql = (f"({sql} OR ({ALIAS}.{key} IS NULL AND {_norm(f'{ALIAS}.{name}')} IN "
+               f"(SELECT {_norm(name)} FROM {dim.cube} WHERE {match})))")
+    return sql
+
+
+def exclusions(catalog: MetricCatalog, dim: Dimension, as_of: dt.date) -> list[str]:
+    """WHERE terms dropping the rows the rulebook says are not members of ``dim`` (not ranked, not counted)."""
+    return [f"NOT COALESCE({p}, FALSE)" for p in _predicates(catalog, dim.exclude, as_of)]
 
 
 @dataclass(frozen=True, slots=True)
 class GroupKey:
-    key: str            # SQL for the group label (name or date text)
+    key: str            # SQL grouped by: one value per member
+    label: str          # SQL for the answer label of a group (an aggregate when ``key`` is not the label)
     tie: str            # SQL for the rulebook §9 tie-break (code, else the label itself)
     date_format: bool   # label is a date / month
 
@@ -110,14 +136,20 @@ def group_key(catalog: MetricCatalog, measure: Measure, group: GroupBy) -> Group
         day = f"CAST({tdim.column} AS DATE)"
         key = {"day": f"STRFTIME({day}, '%Y-%m-%d')", "month": f"STRFTIME({day}, '%Y-%m')",
                "week_mon": f"STRFTIME(DATE_TRUNC('week', {day}), '%Y-%m-%d')"}[group.time_grain]
-        return GroupKey(key, key, True)
+        return GroupKey(key, key, key, True)
     assert group.dimension is not None
     dim = catalog.dimensions[group.dimension]
     if dim.cube == measure.cube:
-        return GroupKey(dim.column, f"MIN({dim.code})" if dim.code else dim.column, False)
+        if dim.member is not None:
+            label = f"MIN({dim.display or dim.column})"    # one deterministic label per member
+            return GroupKey(dim.member, label, f"MIN({dim.code})" if dim.code else label, False)
+        return GroupKey(dim.column, dim.column, f"MIN({dim.code})" if dim.code else dim.column, False)
     key = _via_key(catalog, measure, dim)
-    label = f"(SELECT ANY_VALUE({dim.cube}.{dim.column}) FROM {dim.cube} WHERE {dim.cube}.{key} = {ALIAS}.{key})"
-    return GroupKey(label, label, False)
+    label = f"(SELECT MIN({dim.cube}.{dim.column}) FROM {dim.cube} WHERE {dim.cube}.{key} = {ALIAS}.{key})"
+    if name := _name_key(catalog, measure, dim):
+        label = (f"COALESCE({label}, (SELECT MIN({dim.cube}.{dim.column}) FROM {dim.cube} WHERE {ALIAS}.{key} IS NULL"
+                 f" AND {_norm(f'{dim.cube}.{name}')} = {_norm(f'{ALIAS}.{name}')}))")
+    return GroupKey(label, label, label, False)
 
 
 def _value_filter_sql(catalog: MetricCatalog, measure: Measure, vf: ValueFilter, as_of: dt.date) -> str:
@@ -163,8 +195,10 @@ def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | N
         return f"{sql} WHERE {' AND '.join(where)}" if where else sql
     g = group_key(catalog, measure, query.group_by)
     where.append(f"{g.key} IS NOT NULL")
-    groups = (f"SELECT {g.key} AS label, {value} AS value, {g.tie} AS tie FROM {source} "
-              f"WHERE {' AND '.join(where)} GROUP BY 1 HAVING {value} IS NOT NULL")
+    if query.group_by.dimension:
+        where += exclusions(catalog, catalog.dimensions[query.group_by.dimension], as_of)
+    groups = (f"SELECT {g.label} AS label, {value} AS value, {g.tie} AS tie FROM {source} "
+              f"WHERE {' AND '.join(where)} GROUP BY {g.key} HAVING {value} IS NOT NULL")
     if query.output == "having_count":
         assert query.having is not None
         threshold = query.having.threshold / 100 if measure.answer.type == "percent" else query.having.threshold

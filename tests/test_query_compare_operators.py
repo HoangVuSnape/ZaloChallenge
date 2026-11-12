@@ -183,8 +183,10 @@ class TestShareOfTotal(Case):
         self.expect(mq(output="share_of_total", filters=[CHIEU]), "percent", 18.75)
 
     def test_group_filter_that_reaches_no_sale_abstains_instead_of_zero(self):
-        # Sales lines without product codes cannot reach the product master's groups: not a true 0 %.
-        no_codes = sme_gold([ORDERS, LINES, "UPDATE gold_order_line SET product_key = NULL", PRODUCTS],
+        # Sales lines with neither a product code nor a name of the product list cannot reach the master's
+        # groups: not a true 0 %. (Lines without a code but with a listed name join on the name, ticket 16.)
+        unlinked = "UPDATE gold_order_line SET product_key = NULL, product_name = product_name || ' (lẻ)'"
+        no_codes = sme_gold([ORDERS, LINES, unlinked, PRODUCTS],
                             {"gold_order", "gold_order_line", "gold_product"})
         trà = {"dimension": "nhom_hang", "value": "Trà"}
         for raw in (mq(output="share_of_total", filters=[trà]), mq(filters=[trà])):

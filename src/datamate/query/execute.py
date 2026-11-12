@@ -141,6 +141,7 @@ def _rule_failure(metrics: MetricCatalog, measure: Measure, query: MetricQuery, 
     if query.group_by is not None:
         if query.group_by.dimension:
             used.add(f"dimension.{query.group_by.dimension}")
+            used.update(f"predicate.{p}" for p in metrics.dimensions[query.group_by.dimension].exclude)
         elif query.group_by.time_grain == "week_mon" and (tdim := time_dimension(metrics, measure.cube)):
             used.add(f"dimension.{tdim.name}")    # weeks start on the weekday the rulebook names
     for key, check in sorted(check_rules(metrics, rulebook).items()):

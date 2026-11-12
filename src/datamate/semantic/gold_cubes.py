@@ -16,21 +16,47 @@ import duckdb
 
 from datamate.semantic.gold import GoldAvailability
 from datamate.semantic.metadata import MetricCatalog
+from datamate.semantic.vn_sql import fold_sql
 
 REVENUE_PREDICATE = "counts_as_revenue"
 
 CUBE_SALES_COLUMNS = (
     "ma_don_hang", "ngay_dat", "thang", "nam", "ca_ban_hang", "ma_san_pham", "ten_san_pham", "don_vi",
     "so_luong", "so_luong_co_ban", "don_gia", "thanh_tien", "gia_von", "lai_gop", "ten_khach_hang",
-    "phuong_thuc_thanh_toan", "trang_thai", "trang_thai_chuan", "trang_thai_don", "is_valid_revenue",
-    "doanh_thu_chuan",
+    "ma_khach_hang", "khach_hang", "phuong_thuc_thanh_toan", "trang_thai", "trang_thai_chuan", "trang_thai_don",
+    "is_valid_revenue", "doanh_thu_chuan", "ten_khach_hang_chuan",
 )
 
 
-def cube_sales_sql(has_lines: bool, counts_as_revenue: str) -> str:
+def spelling_key_sql(expr: str) -> str:
+    """Rulebook §3 "Xác định khách": two names that differ only in how they are written (case, accents,
+    spacing, punctuation) are one customer; a different letter or digit is another. NULL for an empty name.
+
+    Folding is what the train answers use: "Tạ Ngọc Hoàng" and "Ta Ngoc Hoang" are one customer.
+    """
+    return f"NULLIF({fold_sql(expr)}, '')"
+
+
+def customer_sql(has_customer_key: bool) -> str:
+    """Customer identity of an order (rulebook §3 "Xác định khách").
+
+    A shop that keeps customer codes: each code is one customer, an order without a code is a walk-in
+    (NULL, not a customer). A shop without codes: the spelling key of the name on the order. Walk-in
+    names (``Khách lẻ``...) are dropped by the dimension's ``exclude`` predicate in ``metrics.yaml``.
+    """
+    by_name = spelling_key_sql("o.customer_name")
+    if not has_customer_key:
+        return by_name
+    return (f"CASE WHEN (SELECT COUNT(customer_key) FROM gold_order) > 0 "
+            f"THEN CAST(o.customer_key AS VARCHAR) ELSE {by_name} END")
+
+
+def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bool = True) -> str:
     """SELECT producing ``CUBE_SALES_COLUMNS`` from ``gold_order`` (and ``gold_order_line`` if built).
 
     ``counts_as_revenue`` is a SQL predicate over the cube's own columns (``trang_thai_don``...).
+    ``has_customer_key``: ``gold_order`` has the ``customer_key`` column (gold always does; hand-made
+    test tables may not).
     """
     if has_lines:
         source = "gold_order o LEFT JOIN gold_order_line l ON l.order_id = o.order_id"
@@ -73,23 +99,35 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str) -> str:
             {line["gia_von"]} AS gia_von,
             {line["thanh_tien"]} - {line["so_luong"]} * {line["gia_von"]} AS lai_gop,
             o.customer_name AS ten_khach_hang,
+            {"CAST(o.customer_key AS VARCHAR)" if has_customer_key else "NULL"} AS ma_khach_hang,
+            {customer_sql(has_customer_key)} AS khach_hang,
             o.payment_method AS phuong_thuc_thanh_toan,
             o.status_raw AS trang_thai,
             o.status AS trang_thai_chuan,
             o.status AS trang_thai_don
         FROM {source}"""
+    # One display name per customer: the spelling on most of its orders, ties to the smallest (deterministic).
     return f"""
-        SELECT *,
+        WITH b AS ({base}),
+        names AS (
+            SELECT khach_hang, FIRST(ten_khach_hang ORDER BY n DESC, ten_khach_hang) AS ten_khach_hang_chuan
+            FROM (SELECT khach_hang, ten_khach_hang, COUNT(DISTINCT ma_don_hang) AS n FROM b
+                  WHERE khach_hang IS NOT NULL AND ten_khach_hang IS NOT NULL GROUP BY ALL)
+            GROUP BY khach_hang)
+        SELECT b.*,
             COALESCE({counts_as_revenue}, FALSE) AS is_valid_revenue,
-            CASE WHEN COALESCE({counts_as_revenue}, FALSE) THEN thanh_tien ELSE 0.0 END AS doanh_thu_chuan
-        FROM ({base})"""
+            CASE WHEN COALESCE({counts_as_revenue}, FALSE) THEN thanh_tien ELSE 0.0 END AS doanh_thu_chuan,
+            names.ten_khach_hang_chuan
+        FROM b LEFT JOIN names ON names.khach_hang = b.khach_hang"""
 
 
 def build_cube_sales(con: duckdb.DuckDBPyConnection, avail: GoldAvailability, metrics: MetricCatalog) -> bool:
     """Create the ``cube_sales`` view when ``gold_order`` exists; returns whether it was created."""
     if "gold_order" not in avail.tables:
         return False
-    sql = cube_sales_sql("gold_order_line" in avail.tables, metrics.predicates[REVENUE_PREDICATE].sql)
+    order_columns = {r[0] for r in con.execute("DESCRIBE gold_order").fetchall()}
+    sql = cube_sales_sql("gold_order_line" in avail.tables, metrics.predicates[REVENUE_PREDICATE].sql,
+                         "customer_key" in order_columns)
     _ = con.execute(f"CREATE OR REPLACE VIEW cube_sales AS {sql}")
     return True
 
