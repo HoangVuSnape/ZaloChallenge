@@ -39,11 +39,11 @@ grains:
     requires_any: [[product_key, stock_on_hand], [product_name, stock_on_hand]]
   product:
     description: product catalogue
-    requires_any: [[product_key, product_name], [product_name, product_group]]
+    requires_any: [[product_key, product_name], [product_name, product_group], [product_key, entity_name]]
     forbids: [order_id, purchase_id]
   customer:
     description: customer list
-    requires_any: [[customer_key, customer_name], [customer_name, phone]]
+    requires_any: [[customer_key, customer_name], [customer_name, phone], [customer_key, entity_name]]
     forbids: [order_id]
   unit_conversion:
     description: big unit -> base unit factors
@@ -371,6 +371,8 @@ conventions:
   total_row: '^(cong|tong|tong cong|cong ngay|tong ngay|cong thang|tong thang|tong so|total|grand total|sum)( .*)?$'
   # Lines that are not goods (folded product name); gold flags them, metrics decide what to drop.
   non_item_line: '^(voucher|dung \d+ diem|tich diem|phi ship|phi giao hang|phi van chuyen|phi phuc vu)'
+  # The name written for an unsaved customer ("Khách lẻ nếu không lưu"): not a customer (§3).
+  walk_in_customer: '^(khach le|khach vang lai)$'
   status_evidence:                 # where an order's cancelled / returned state is recorded
     column: '^trang thai don'
     note_text: 'khong co cot trang thai rieng|ghi chu cua don ghi khach tra lai|don khach tra lai hang ghi o day'

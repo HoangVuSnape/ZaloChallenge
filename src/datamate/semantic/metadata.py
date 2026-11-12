@@ -238,7 +238,7 @@ def load_vocabulary(path: Path | None = None) -> Vocabulary:
         raise MetadataError("default_order_status must not also have a pattern")
 
     conv = _mapping(data["conventions"], "conventions")
-    optional = ("returns_table", "non_item_line", "total_row")
+    optional = ("returns_table", "non_item_line", "total_row", "walk_in_customer")
     _keys(conv, "conventions", {"data_end_date", "status_evidence"}, {*optional, "repeated_header_share"})
     conventions = {k: _regex(_str(conv[k], f"conventions.{k}"), f"conventions.{k}")
                    for k in ("data_end_date", *optional) if k in conv}

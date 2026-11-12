@@ -1,4 +1,4 @@
-"""``cube_sales`` as a view on the gold sales tables (ADR 0003, migration step 1).
+"""``cube_sales``, ``cube_products``, ``cube_customers`` as views on gold (ADR 0003, migration step 1, ticket 08).
 
 The cube keeps the columns ``metrics.yaml`` declares for ``cube_sales`` so existing metrics read it
 unchanged, but every value now comes from ``gold_order`` / ``gold_order_line``: the binding, the
@@ -92,3 +92,31 @@ def build_cube_sales(con: duckdb.DuckDBPyConnection, avail: GoldAvailability, me
     sql = cube_sales_sql("gold_order_line" in avail.tables, metrics.predicates[REVENUE_PREDICATE].sql)
     _ = con.execute(f"CREATE OR REPLACE VIEW cube_sales AS {sql}")
     return True
+
+
+# Master cubes: metrics.yaml column -> gold column. One row per product / customer key.
+CUBE_PRODUCTS_COLUMNS = {
+    "ma_san_pham": "product_key", "ten_san_pham": "product_name", "nhom_hang": "product_group",
+    "don_vi_co_ban": "base_unit", "gia_von": "cost_per_base_unit", "gia_ban": "current_price",
+}
+CUBE_CUSTOMERS_COLUMNS = {"ma_khach_hang": "customer_key", "ten_khach_hang": "customer_name"}
+MASTER_CUBES = {
+    "cube_products": ("gold_product", CUBE_PRODUCTS_COLUMNS),
+    "cube_customers": ("gold_customer", CUBE_CUSTOMERS_COLUMNS),
+}
+
+
+def build_master_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) -> set[str]:
+    """Create ``cube_products`` / ``cube_customers`` views on the gold master tables that exist.
+
+    A gold column the binding could not fill is already a typed NULL, so the cube shows no value
+    rather than a wrong one; metrics check ``requires`` against the binding before reading it.
+    """
+    built: set[str] = set()
+    for cube, (table, columns) in MASTER_CUBES.items():
+        if table not in avail.tables:
+            continue
+        select = ", ".join(f"{gold} AS {name}" for name, gold in columns.items())
+        _ = con.execute(f"CREATE OR REPLACE VIEW {cube} AS SELECT {select} FROM {table}")
+        built.add(cube)
+    return built

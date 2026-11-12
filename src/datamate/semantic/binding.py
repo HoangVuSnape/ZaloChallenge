@@ -56,6 +56,11 @@ _IGNORED_COLUMNS = re.compile(r"^(col_\d+|_source_sheet|_inferred_month|_file|_s
 _PART_NO = re.compile(r"_(\d{1,2}|(19|20)\d\d)(?=_|$)")   # export_1, export_2, sales_2026
 
 
+# Concepts gold_product / gold_customer take from the sales tables when there is no catalogue: the
+# gold_order_line / gold_order columns with the same meaning (entity_name is not a customer there).
+DERIVED_PRODUCT_CONCEPTS = frozenset({"product_key", "product_name", "entity_name"})
+DERIVED_CUSTOMER_CONCEPTS = frozenset({"customer_key", "customer_name", "customer_group"})
+
 # Silver provenance column holding the year of the sheet, for dates written without one.
 SHEET_YEAR = "_sheet_year"
 
@@ -148,6 +153,8 @@ class GoldBinding:
     header_source: str | None = None
     header_coverage: float | None = None
     returns_sources: list[str] = field(default_factory=lambda: [])
+    product_source: str | None = None      # product catalogue; None: gold_product comes from the lines
+    customer_source: str | None = None     # customer list; None: gold_customer comes from the orders
     status_evidence: tuple[str, ...] = ()
     unit_factors: dict[tuple[str, str], float] = field(default_factory=lambda: {})   # (folded product, folded unit)
     notes: list[str] = field(default_factory=lambda: [])
@@ -166,12 +173,23 @@ class GoldBinding:
             order_bound |= set(line.concepts) & order_concepts
         if order_bound:
             result["gold_order"] = frozenset(order_bound)
+        # Master data: the catalogue / customer list when the shop keeps one, else what the sales
+        # tables carry (built from gold_order_line / gold_order, see gold_builder).
+        if self.product_source:
+            result["gold_product"] = frozenset(self.sources[self.product_source].concepts)
+        elif line is not None:
+            result["gold_product"] = frozenset(set(line.concepts) & DERIVED_PRODUCT_CONCEPTS)
+        if self.customer_source:
+            result["gold_customer"] = frozenset(self.sources[self.customer_source].concepts)
+        elif order_bound:
+            result["gold_customer"] = frozenset(order_bound & DERIVED_CUSTOMER_CONCEPTS)
         return result
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "line_source": self.line_source, "header_source": self.header_source,
             "header_coverage": self.header_coverage, "returns_sources": self.returns_sources,
+            "product_source": self.product_source, "customer_source": self.customer_source,
             "status_evidence": list(self.status_evidence),
             "unit_factors": {f"{p} | {u}": f for (p, u), f in self.unit_factors.items()},
             "notes": self.notes,
@@ -441,6 +459,22 @@ def choose_sources(con: duckdb.DuckDBPyConnection, binding: GoldBinding, vocab: 
         s.name for s in sources.values()
         if s.name not in (binding.line_source, binding.header_source) and "order_id" in s.concepts and is_returns(s)
     ]
+
+    used = {binding.line_source, binding.header_source, *binding.returns_sources}
+    for grain, attr in (("product", "product_source"), ("customer", "customer_source")):
+        if grain not in vocab.grains:
+            continue
+        table = gold.tables[f"gold_{grain}"]
+        wanted = {s for c in table.columns.values() for s in c.sources}
+        # A price history or stock report also names every product; the list itself comes first.
+        other = [vocab.grains[g] for g in NOT_ORDER_HEADER if g != grain and g in vocab.grains]
+        lists = [s for s in sources.values() if s.name not in used and s.satisfies(vocab.grains[grain])]
+        lists.sort(key=lambda s: (not any(s.satisfies(g) for g in other), s.readme_described,
+                                  len(wanted & set(s.concepts)), s.rows), reverse=True)
+        if lists:
+            setattr(binding, attr, lists[0].name)
+            if len(lists) > 1:
+                binding.notes.append(f"other {grain} lists: {[s.name for s in lists[1:]]}")
 
 
 def bind_sme(con: duckdb.DuckDBPyConnection, tables: Mapping[str, CleanedTable], loaded: Mapping[str, str],

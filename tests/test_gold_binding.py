@@ -82,7 +82,7 @@ class TestFlatExport(unittest.TestCase):
         })
 
     def test_both_tables_available(self):
-        self.assertEqual(self.avail.tables, {"gold_order", "gold_order_line"})
+        self.assertEqual(self.avail.tables, {"gold_order", "gold_order_line", "gold_product", "gold_customer"})
         self.assertEqual(self.binding.line_source, "ban_hang")
         self.assertIsNone(self.binding.header_source)
 

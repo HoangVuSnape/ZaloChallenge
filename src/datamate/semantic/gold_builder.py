@@ -21,7 +21,7 @@ from datamate.semantic.gold import ColumnSource, GoldAvailability, GoldColumn, G
 from datamate.semantic.metadata import Vocabulary
 from datamate.semantic.vn_sql import date_sql, fold_sql, number_sql, register_vn_functions
 
-BUILT_TABLES = ("gold_order_line", "gold_order")
+BUILT_TABLES = ("gold_order_line", "gold_order", "gold_product", "gold_customer")
 _DATETIME_FORMATS = "['%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%d/%m/%Y']"
 
 
@@ -340,9 +340,73 @@ def _order_view(binding: GoldBinding, line: SilverSource | None, header: SilverS
             "WHERE ids.k IS NOT NULL")
 
 
+# Master tables: (sales table they fall back to, its order for "first seen", key column, name column).
+MASTER_TABLES = {
+    "gold_product": ("gold_order_line", "order_date_hint, order_id, line_no", "product_key", "product_name"),
+    "gold_customer": ("gold_order", "order_date, order_id", "customer_key", "customer_name"),
+}
+# Concept -> column of the sales table a master table falls back to.
+_DERIVED_COLUMN = {"product_key": "product_key", "product_name": "product_name", "entity_name": "product_name",
+                   "customer_key": "customer_key", "customer_name": "customer_name", "customer_group": "customer_group"}
+
+
+def _master_sql(table: str, binding: GoldBinding, spec: GoldSpec, avail: GoldAvailability,
+                built: set[str], vocab: Vocabulary) -> str | None:
+    """``gold_product`` / ``gold_customer``: one row per key, first-seen values, from the shop's own
+    list when it keeps one, else from the sales tables (products sold, customers named on orders).
+
+    A key that is a real code is kept verbatim; a key taken from a name is matched ignoring case and
+    spacing only (§3: names that differ in letters are different). Rows whose name is a non-item line
+    (``non_item_line``) or a walk-in placeholder (``walk_in_customer``) are not products / customers.
+    """
+    fallback, fallback_order, key_col, name_col = MASTER_TABLES[table]
+    cols = _Columns(spec, table, avail)
+    list_name = binding.product_source if table == "gold_product" else binding.customer_source
+    if list_name is not None:
+        s = binding.sources[list_name]
+
+        def expr(column: GoldColumn, source: ColumnSource) -> str | None:
+            c = s.col(source.name) if source.kind == "from" else None
+            return cast_sql(q(c), column.type, s.mark(source.name), q(SHEET_YEAR)) if c is not None else None
+
+        rows, order = data_rows_sql(s, _total_row(vocab)), "_src, _ord"
+    else:
+        if table == "gold_product":
+            # First seen = earliest order; lines can exist without gold_order (no parsable date).
+            dated = "gold_order" in built
+            fallback = ("(SELECT l.*, o.order_date AS order_date_hint FROM gold_order_line l "
+                        "LEFT JOIN gold_order o USING (order_id))" if dated else
+                        "(SELECT *, CAST(NULL AS DATE) AS order_date_hint FROM gold_order_line)")
+
+        def expr(column: GoldColumn, source: ColumnSource) -> str | None:
+            c = _DERIVED_COLUMN.get(source.name) if source.kind == "from" else None
+            return cast_sql(q(c), column.type) if c is not None else None
+
+        rows, order = f"SELECT * FROM {fallback}", fallback_order
+    key_source = avail.columns.get(f"{table}.{key_col}")
+    if key_source is None:
+        return None
+    key = q(key_col)
+    # A code is an identity; a name stands for one only up to case and spacing.
+    norm = key if key_source.name == key_col else f"LOWER(REGEXP_REPLACE(TRIM({key}), '\\s+', ' ', 'g'))"
+    convention = "non_item_line" if table == "gold_product" else "walk_in_customer"
+    pattern = vocab.conventions.get(convention)
+    drop = ""
+    if pattern is not None:
+        drop = " OR ".join(f"COALESCE(REGEXP_MATCHES({fold_sql(q(c))}, '{pattern.pattern}'), FALSE)"
+                           for c in dict.fromkeys((name_col, key_col)))
+        drop = f" AND NOT ({drop})"
+    return (f"SELECT * EXCLUDE (_k, _n, _first) FROM (\n"
+            f"  SELECT *, ROW_NUMBER() OVER (PARTITION BY _k ORDER BY _n) AS _first FROM (\n"
+            f"    SELECT *, {norm} AS _k FROM (\n"
+            f"      SELECT {cols.select(expr)}, ROW_NUMBER() OVER (ORDER BY {order}) AS _n FROM ({rows})))\n"
+            f"  WHERE _k IS NOT NULL{drop})\n"
+            f"WHERE _first = 1")
+
+
 def build_gold(con: duckdb.DuckDBPyConnection, binding: GoldBinding, spec: GoldSpec,
                vocab: Vocabulary) -> GoldAvailability:
-    """Create the gold sales tables the binding supports; returns what is available.
+    """Create the gold sales and master tables the binding supports; returns what is available.
 
     Tables, not views: values go through the Python VN parser once, not on every query.
     """
@@ -361,6 +425,15 @@ def build_gold(con: duckdb.DuckDBPyConnection, binding: GoldBinding, spec: GoldS
     built = {t for t in BUILT_TABLES if t in avail.tables}
     if not lines_built:
         built.discard("gold_order_line")
-    # Only the sales tables are built so far: report the others as unavailable.
+    for table, (needs, *_) in MASTER_TABLES.items():
+        own = binding.product_source if table == "gold_product" else binding.customer_source
+        sql = None
+        if table in built and (own is not None or needs in built):
+            sql = _master_sql(table, binding, spec, avail, built, vocab)
+        if sql is None:
+            built.discard(table)
+            continue
+        _ = con.execute(f"CREATE OR REPLACE TABLE {table} AS {sql}")
+    # Only the sales and master tables are built so far: report the others as unavailable.
     return GoldAvailability({k: v for k, v in avail.columns.items() if k.partition(".")[0] in built},
                             frozenset(built))
