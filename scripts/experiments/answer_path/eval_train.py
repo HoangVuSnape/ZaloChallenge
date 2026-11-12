@@ -1,0 +1,243 @@
+"""Evaluate the answer path on the train split, per layer (answer-path ticket 12).
+
+Development tool. Runs ``datamate.runtime.run`` on train questions (the same loop ``predict.sh`` runs),
+then scores the submission against ``answers.jsonl`` with the ``Evaluation.md`` rules and reports:
+
+- PA (+1 correct, -1 wrong, 0 abstain, over all questions), answer rate, abstains by reason,
+  ``unanswerable`` right and wrong; the same before the calibrator (``answer_raw``) when one is loaded;
+- metric query accuracy against the labels of ticket 09 (same query, ``reasoning`` ignored);
+- compiler accuracy: the labelled queries executed again on today's gold still reproduce the answer;
+- seconds per question (p50, p95, max) and model load time;
+- every figure for all questions, non-holdout and holdout businesses separately.
+
+Models: ``--model oracle`` answers with the labelled query of each question (no GPU; isolates linking,
+compiler and formatter), ``--model <manifest name>`` loads that model with vLLM.
+
+    python -m scripts.experiments.answer_path.eval_train --model oracle --labels data/derived/answer_path_labels/<run>
+    python -m scripts.experiments.answer_path.eval_train --model qwen3-14b --labels <run> --k 3
+
+Outputs go to ``data/derived/answer_path_eval/<run>/``: ``result/`` (submission and logs as predict.sh
+writes them), ``metrics.json``, ``questions.jsonl`` (per-question scoring, input of fit_calibrator) and
+``fingerprint.json``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime as dt
+import hashlib
+import json
+import statistics
+import time
+import uuid
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from scripts.experiments.answer_path.label_train_queries import (
+    HOLDOUT,
+    ROOT,
+    _jsonl,
+    answer_matches,
+    run_candidate,
+    split_dir,
+)
+
+OUT_DIR = ROOT / "data" / "derived" / "answer_path_eval"
+RESOURCES = ROOT / "src" / "datamate" / "resources"
+
+
+def _canonical(query: Mapping[str, Any] | None) -> str | None:
+    if not isinstance(query, Mapping):
+        return None
+    return json.dumps({k: v for k, v in query.items() if k != "reasoning"}, ensure_ascii=False, sort_keys=True)
+
+
+class OracleModel:
+    """Returns the labelled metric query of the question named on the prompt's last line (``Câu hỏi: ...``)."""
+
+    model = "oracle"
+
+    def __init__(self, labels: Mapping[str, Mapping[str, Any]], questions: Iterable[Mapping[str, Any]]) -> None:
+        self._by_text: dict[str, Mapping[str, Any]] = {}
+        for q in questions:
+            record = labels.get(q["id"])
+            if record and record.get("labels"):
+                self._by_text.setdefault(q["question"], record["labels"][0])
+
+    def generate(self, prompt: str, schema: Mapping[str, Any]) -> str:
+        question = prompt.rsplit("Câu hỏi: ", 1)[-1].strip()
+        query = self._by_text.get(question)
+        return json.dumps(query, ensure_ascii=False) if query is not None else "{}"
+
+
+def score(sub: Mapping[str, Any], ref: Mapping[str, Any]) -> int:
+    if sub.get("type") == "abstain":
+        return 0
+    answer = {"type": "unanswerable"} if sub.get("type") == "unanswerable" else \
+        {"type": sub.get("type"), "answer": sub.get("answer")}
+    return 1 if answer_matches(answer, ref) else -1
+
+
+def _pct(values: Sequence[float], q: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(round(q * (len(ordered) - 1))))]
+
+
+def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    n = len(rows)
+    if not n:
+        return {"questions": 0}
+    final = Counter(r["score"] for r in rows)
+    out: dict[str, Any] = {
+        "questions": n,
+        "pa": round((final[1] - final[-1]) / n, 4),
+        "correct": final[1], "wrong": final[-1], "abstain": final[0],
+        "answer_rate": round((final[1] + final[-1]) / n, 4),
+        "abstain_by_reason": dict(Counter(r["reason_kind"] for r in rows if r["score"] == 0 and r["reason_kind"])
+                                  .most_common()),
+        "unanswerable": {"right": sum(r["type"] == "unanswerable" and r["score"] == 1 for r in rows),
+                         "wrong": sum(r["type"] == "unanswerable" and r["score"] == -1 for r in rows)},
+    }
+    if any(r["raw_score"] != r["score"] for r in rows):
+        raw = Counter(r["raw_score"] for r in rows)
+        out["pa_before_calibrator"] = round((raw[1] - raw[-1]) / n, 4)
+    labelled = [r for r in rows if r["query_match"] is not None]
+    if labelled:
+        out["metric_query_accuracy"] = {"labelled": len(labelled),
+                                        "accuracy": round(sum(r["query_match"] for r in labelled) / len(labelled), 4)}
+    compiled = [r for r in rows if r["compiler_ok"] is not None]
+    if compiled:
+        out["compiler_accuracy"] = {"labelled": len(compiled),
+                                    "accuracy": round(sum(r["compiler_ok"] for r in compiled) / len(compiled), 4)}
+    secs = [r["elapsed_ms"] / 1000 for r in rows if r["elapsed_ms"]]
+    out["seconds_per_question"] = {"p50": _pct(secs, 0.5), "p95": _pct(secs, 0.95), "max": max(secs, default=None),
+                                   "mean": round(statistics.fmean(secs), 3) if secs else None}
+    return out
+
+
+def _sha(path: Path) -> str | None:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+
+
+def main(argv: Sequence[str] | None = None) -> Path:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    _ = parser.add_argument("--split", type=Path)
+    _ = parser.add_argument("--model", default="oracle", help="'oracle' or a model name of models/manifest.toml")
+    _ = parser.add_argument("--labels", type=Path, help="labelling run of ticket 09 (labels.jsonl)")
+    _ = parser.add_argument("--few-shot-pool", type=Path, help="few_shot_pool.jsonl (default: the labels run's)")
+    _ = parser.add_argument("--calibrator", type=Path, help="calibrator JSON to apply (soft abstain)")
+    _ = parser.add_argument("--business", nargs="*")
+    _ = parser.add_argument("--limit", type=int)
+    _ = parser.add_argument("--k", type=int, default=1)
+    _ = parser.add_argument("--token-budget", type=int, default=4000)
+    _ = parser.add_argument("--reasoning-max-chars", type=int, default=600)
+    _ = parser.add_argument("--few-shot-k", type=int, default=4)
+    _ = parser.add_argument("--max-candidates", type=int, default=20)
+    _ = parser.add_argument("--out", type=Path, default=OUT_DIR)
+    args = parser.parse_args(argv)
+
+    from datamate.query import Calendar, ContextParams, FewShotPool
+    from datamate.runtime import LOG_FILE, Calibrator, RunSettings, run
+
+    split = split_dir(args.split)
+    refs = {a["id"]: a for a in _jsonl(split / "answers.jsonl")}
+    questions = [q for q in _jsonl(split / "questions.jsonl") if not args.business or q["business_id"] in args.business]
+    questions = questions[: args.limit] if args.limit else questions
+    labels = {r["id"]: r for r in _jsonl(args.labels / "labels.jsonl")} if args.labels else {}
+
+    started = time.monotonic()
+    model_record: dict[str, Any] = {"name": args.model}
+    if args.model == "oracle":
+        if not labels:
+            raise SystemExit("--model oracle needs --labels")
+        model: Any = OracleModel(labels, questions)
+        count_tokens = None
+    else:
+        from datamate.engines import load_manifest, verify_selection
+        from datamate.engines.vllm_engine import VllmJsonModel
+
+        manifest = load_manifest(ROOT / "models" / "manifest.toml")
+        entry = manifest.models[args.model]
+        manifest = dataclasses.replace(manifest, select={entry.role: entry.name})
+        (entry, weights), = verify_selection(manifest, [entry.role], ROOT / "models").values()
+        model = VllmJsonModel(weights)
+        model_record = entry.record()
+        count_tokens = model.count_tokens
+    load_s = round(time.monotonic() - started, 1)
+    model_record["model_load_s"] = load_s
+
+    pool_path = args.few_shot_pool or (args.labels / "few_shot_pool.jsonl" if args.labels else None)
+    pool = FewShotPool.load(pool_path) if pool_path and pool_path.exists() else None
+    calibrator = Calibrator.load(args.calibrator) if args.calibrator else None
+    ctx = ContextParams(token_budget=args.token_budget, reasoning_max_chars=args.reasoning_max_chars,
+                        few_shot_k=args.few_shot_k, max_candidates=args.max_candidates,
+                        **({"count_tokens": count_tokens} if count_tokens else {}))
+    settings = RunSettings(k=args.k, deadline_s=float("inf"), context=ctx)
+
+    run_dir = args.out / f"{dt.datetime.now(dt.UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
+    result_dir = run_dir / "result"
+    rulebook = (split / "rulebook.md").read_text(encoding="utf-8")
+    calendar = Calendar.from_csv_text((split / "calendar.csv").read_text(encoding="utf-8"))
+    compiler_ok: dict[str, bool] = {}
+
+    def check_compiler(biz: str, gold: Any, qs: Sequence[Mapping[str, Any]]) -> None:
+        """Labelled queries executed on today's gold must still reproduce the reference answer."""
+        if gold is None:
+            return
+        for q in qs:
+            record = labels.get(q["id"])
+            if not record or not record.get("labels"):
+                continue
+            outcome = run_candidate(record["labels"][0], gold, dt.date.fromisoformat(q["as_of_date"]), rulebook,
+                                    calendar)
+            compiler_ok[q["id"]] = outcome["answer"] is not None and answer_matches(outcome["answer"], refs[q["id"]])
+
+    summary = run(split, result_dir, model, settings=settings, started=started, pool=pool, calibrator=calibrator,
+                  model_record=model_record, questions=questions, on_shop=check_compiler if labels else None)
+
+    logs = {r["id"]: r for r in _jsonl(result_dir / "logs" / LOG_FILE)}
+    rows: list[dict[str, Any]] = []
+    for q in questions:
+        log = logs.get(q["id"], {})
+        sub = log.get("answer") or {"type": "abstain"}
+        raw = log.get("answer_raw") or sub
+        record = labels.get(q["id"])
+        gold_queries = {_canonical(x) for x in (record or {}).get("labels") or []}
+        reason = log.get("reason")
+        rows.append({
+            "id": q["id"], "business_id": q["business_id"], "holdout": q["business_id"] in HOLDOUT,
+            "type": sub.get("type"), "score": score(sub, refs[q["id"]]), "raw_score": score(raw, refs[q["id"]]),
+            "reason_kind": str(reason).split(":", 1)[0] if reason else None,
+            "query_match": (_canonical(log.get("metric_query")) in gold_queries) if gold_queries else None,
+            "compiler_ok": compiler_ok.get(q["id"]),
+            "elapsed_ms": log.get("elapsed_ms") or 0, "signals": log.get("signals"),
+            "calibrated_p": log.get("calibrated_p"),
+        })
+
+    metrics = {"all": summarize(rows), "non_holdout": summarize([r for r in rows if not r["holdout"]]),
+               "holdout": summarize([r for r in rows if r["holdout"]]), "model_load_s": load_s,
+               "run": {k: summary[k] for k in ("answers", "elapsed_s")}}
+    fingerprint = {"model": model_record, "settings": settings.record(), "split": str(split),
+                   "labels": str(args.labels) if args.labels else None,
+                   "few_shot_pool": str(pool_path) if pool else None,
+                   "calibrator": str(args.calibrator) if args.calibrator else None,
+                   "catalog_sha256": {n: _sha(RESOURCES / "semantic" / n)
+                                      for n in ("metrics.yaml", "gold.yaml", "vocabulary.yaml")},
+                   "holdout": list(HOLDOUT)}
+    with (run_dir / "questions.jsonl").open("w", encoding="utf-8") as fh:
+        for r in rows:
+            _ = fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    (run_dir / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
+    (run_dir / "fingerprint.json").write_text(json.dumps(fingerprint, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps(metrics["all"], ensure_ascii=False, indent=2))
+    print(f"-> {run_dir}")
+    return run_dir
+
+
+if __name__ == "__main__":
+    _ = main()
