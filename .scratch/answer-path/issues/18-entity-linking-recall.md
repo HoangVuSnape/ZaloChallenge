@@ -14,3 +14,4 @@
 ## Comments
 
 - 2026-11-13: thấy khi chạy thử một câu qua toàn pipeline trên gold tổng hợp: "ca phe" link được "cà phê" (0.97), còn "cafe" không ra ứng viên nào, câu abstain.
+- 2026-11-13: dương tính giả trên shop thật (biz_120, seed42/valid): câu "Tổng doanh thu trong ngày hôm nay là bao nhiêu?" cho ứng viên khách `Tô Ngân Thu` (0.76) và `Tống Hạnh Phương` (0.74), dù câu không nhắc khách nào. Schema cho phép filter theo hai giá trị này, nên model có thể lọc nhầm. Cần đo cả precision, không chỉ recall.
