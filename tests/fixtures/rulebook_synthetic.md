@@ -26,6 +26,9 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 ## 3. Xếp hạng
 | Luật | Mặc định |
 |---|---|
+| Mặt hàng | món, hàng, sản phẩm cùng nghĩa với mặt hàng |
+| Nhóm hàng | theo cột nhóm hàng, đúng tên nhóm câu hỏi nêu |
+| Xác định khách | theo mã khách, không có mã thì theo tên ghi trên đơn |
 | Bán chạy | theo số lượng quy về đơn vị cơ bản; bỏ đơn huỷ, trả |
 | Giá trị trung bình một đơn | làm tròn về đồng, nửa đồng làm tròn lên |
 
@@ -39,3 +42,8 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 |---|---|
 | number | JSON number, không đơn vị. Tiền là số nguyên VND |
 | percent | JSON number là số phần trăm, không kèm ký hiệu % |
+| date | `"YYYY-MM-DD"`; câu hỏi theo tháng: `"YYYY-MM"` |
+| string | tên như trong dữ liệu, đủ dấu |
+| list | mảng JSON, có thứ tự |
+
+Bằng nhau ở tiêu chí câu hỏi thì xếp theo mã tăng dần, không có mã thì theo tên.

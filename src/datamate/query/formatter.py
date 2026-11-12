@@ -15,6 +15,9 @@ from datamate.semantic.metadata import AnswerFormat, RuleRef, rulebook_rows
 FORMAT_RULES: dict[str, RuleRef] = {
     "number": RuleRef("9", "number", ("json number", "tien la so nguyen vnd")),
     "percent": RuleRef("9", "percent", ("so phan tram", "khong kem ky hieu")),
+    "string": RuleRef("9", "string", ("ten nhu trong du lieu",)),
+    "list": RuleRef("9", "list", ("mang json", "co thu tu")),
+    "date": RuleRef("9", "date", ("yyyy mm dd", "yyyy mm")),
 }
 DEFAULT_ROUND = 2   # rulebook §9: other numbers and percents keep 2 decimals unless a rule says otherwise
 _MODES = {"half_up": ROUND_HALF_UP, "half_even": ROUND_HALF_EVEN}

@@ -88,8 +88,8 @@ values                    → contracts
 question_preprocessing    → contracts, values
 storage                   → contracts
 business_data             → contracts, values, storage
-linking                   → contracts, values, semantic (gold distinct values, ADR 0004)
-query                     → contracts, core, storage, semantic
+linking                   → contracts, values, core, semantic (gold distinct values, ADR 0004)
+query                     → contracts, core, storage, semantic, linking
 engines                   → contracts (chỉ `runtime` nối vào các gói khác)
 runtime                   → tất cả
 ```
@@ -110,7 +110,7 @@ runtime                   → tất cả
 > | `testing/` (oracle độc lập, gate 44 SME) | Tích hợp |
 > | `resources/` từ điển câu hỏi | Question preprocessing |
 >
-> **Cập nhật 2026-11-12 ([ADR 0004](../adr/0004_metric_query_ir_answer_path.md)):** thêm gói `query/` (đường trả lời: metric query → compiler → đáp án hoặc abstain), phụ thuộc `contracts, core, storage, semantic`, chủ là nhóm Tích hợp. `linking/` nay phụ thuộc `semantic` thay cho `business_data`: entity linking chạy trên distinct values của gold.
+> **Cập nhật 2026-11-12 ([ADR 0004](../adr/0004_metric_query_ir_answer_path.md)):** thêm gói `query/` (đường trả lời: metric query → compiler → đáp án hoặc abstain), phụ thuộc `contracts, core, storage, semantic, linking`, chủ là nhóm Tích hợp. `linking/` nay phụ thuộc `core, semantic` thay cho `business_data`: entity linking chạy trên distinct values của gold.
 
 ## Ranh giới công việc
 

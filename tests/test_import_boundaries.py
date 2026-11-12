@@ -18,13 +18,13 @@ ALLOWED: dict[str, set[str]] = {
     "question_preprocessing": {"contracts", "values"},
     "storage": {"contracts", "core"},
     "business_data": {"contracts", "values", "storage"},
-    "linking": {"contracts", "values", "semantic"},
+    "linking": {"contracts", "values", "core", "semantic"},
     "engines": {"contracts"},
     "core": {"contracts"},
     "ingestion": {"contracts", "core"},
     "semantic": {"contracts", "core", "storage", "ingestion"},
     "testing": {"contracts", "core", "ingestion", "storage", "semantic"},
-    "query": {"contracts", "core", "storage", "semantic"},
+    "query": {"contracts", "core", "storage", "semantic", "linking"},
 }
 SEES_ALL = {"runtime"}
 

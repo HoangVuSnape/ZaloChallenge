@@ -20,9 +20,11 @@ cubes:
               is_valid_revenue, doanh_thu_chuan]
   cube_products:
     grain: product
+    key: ma_san_pham
     columns: [ma_san_pham, ten_san_pham, nhom_hang, don_vi_co_ban, gia_von, gia_ban]
   cube_customers:
     grain: customer
+    key: ma_khach_hang
     columns: [ma_khach_hang, ten_khach_hang]
 
 predicates:
@@ -52,6 +54,7 @@ dimensions:
   mat_hang:
     cube: cube_sales
     column: ten_san_pham
+    code: ma_san_pham
     requires: [product_name]
     rule: {section: "3", anchor: "Mặt hàng"}
   khach_hang:

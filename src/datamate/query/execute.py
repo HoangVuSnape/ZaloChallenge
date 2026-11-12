@@ -9,8 +9,9 @@ from typing import Any
 
 import duckdb
 
-from datamate.query.compiler import compile_measure, time_column
-from datamate.query.formatter import FormatError, format_value
+from datamate.linking import EntityIndex, EntitySource
+from datamate.query.compiler import CompileError, compile_query, time_column, time_dimension
+from datamate.query.formatter import FormatError, check_format_rule, format_value
 from datamate.query.metric_query import MetricQuery, QueryError, parse_metric_query
 from datamate.query.time_labels import Calendar, DateRange, TimeLabelError, resolve_time_label
 from datamate.semantic.gold import GoldAvailability, GoldSpec, load_gold
@@ -42,6 +43,7 @@ class SmeGold:
     con: duckdb.DuckDBPyConnection
     availability: GoldAvailability
     catalogs: Catalogs = field(default_factory=Catalogs.load)
+    _index: EntityIndex | None = field(default=None, init=False, repr=False)
 
     def views(self) -> set[str]:
         rows = self.con.execute("SELECT table_name FROM information_schema.tables").fetchall()
@@ -62,6 +64,27 @@ class SmeGold:
         return [name for name, m in self.catalogs.metrics.measures.items()
                 if m.cube in views and any(set(req) <= covered for req in m.requirement_sets())]
 
+    def available_dimensions(self) -> list[str]:
+        """Entity dimensions (not time) whose cube exists and whose concepts are covered."""
+        views, covered = self.views(), self.covered_concepts()
+        return [name for name, d in self.catalogs.metrics.dimensions.items()
+                if not d.grains and d.cube in views and set(d.requires) <= covered]
+
+    def entity_index(self) -> EntityIndex:
+        if self._index is None:
+            sources: list[EntitySource] = []
+            for name in self.available_dimensions():
+                d = self.catalogs.metrics.dimensions[name]
+                sources.append(EntitySource(name, d.cube, d.column))
+                if d.code:
+                    sources.append(EntitySource(name, d.cube, d.code, is_code=True))
+            self._index = EntityIndex.build(self.con, sources)
+        return self._index
+
+    def dimension_values(self) -> dict[str, set[str]]:
+        index = self.entity_index()
+        return {name: index.values(name) for name in self.available_dimensions()}
+
 
 @dataclass(frozen=True, slots=True)
 class Executed:
@@ -74,7 +97,7 @@ class Executed:
 
 @dataclass(frozen=True, slots=True)
 class Failure:
-    kind: str           # invalid_query, measure_unavailable, invalid_time_label, rule_changed, out_of_data_range...
+    kind: str           # invalid_query, measure_unavailable, entity_not_linked, ambiguous_entity, rule_changed...
     detail: str
     sql: str | None = None
     time_range: DateRange | None = None
@@ -84,11 +107,17 @@ class Failure:
         return f"{self.kind}: {self.detail}"
 
 
-def _rule_failure(metrics: MetricCatalog, measure: Measure, rulebook: str) -> Failure | None:
+def _rule_failure(metrics: MetricCatalog, measure: Measure, query: MetricQuery, rulebook: str) -> Failure | None:
     used = {f"measure.{measure.name}", *(f"predicate.{p}" for p in measure.filters)}
     for term in (measure.numerator, measure.denominator):
         if term is not None:
             used.update(f"predicate.{p}" for p in term.filters)
+    used.update(f"dimension.{f.dimension}" for f in query.filters)
+    if query.group_by is not None:
+        if query.group_by.dimension:
+            used.add(f"dimension.{query.group_by.dimension}")
+        elif query.group_by.time_grain == "week_mon" and (tdim := time_dimension(metrics, measure.cube)):
+            used.add(f"dimension.{tdim.name}")    # weeks start on the weekday the rulebook names
     for key, check in sorted(check_rules(metrics, rulebook).items()):
         if key in used and check.status is not RuleStatus.VERIFIED:
             return Failure(check.status.value, f"{key}: {check.missing_phrases or 'anchor row not found'}")
@@ -101,19 +130,29 @@ def _data_span(con: duckdb.DuckDBPyConnection, cube: str, column: str, as_of: dt
     return (None, None) if row is None else (row[0], row[1])
 
 
+def _grouped_answer(query: MetricQuery, rows: list[tuple[Any, ...]], rulebook: str) -> tuple[str, Any]:
+    labels = [str(r[0]) for r in rows]
+    if query.output == "top_k":
+        check_format_rule("list", rulebook)
+        return "list", labels
+    atype = "date" if query.group_by is not None and query.group_by.time_grain else "string"
+    check_format_rule(atype, rulebook)
+    return atype, labels[0]
+
+
 def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, as_of_date: dt.date, rulebook: str,
                          calendar: Calendar | None = None) -> Executed | Failure:
     """Validate, resolve time, compile, run and format one metric query. Never raises for bad input."""
     metrics = gold.catalogs.metrics
-    if not isinstance(query, MetricQuery):
-        try:
-            query = parse_metric_query(query, metrics, gold.available_measures())
-        except QueryError as err:
-            return Failure(err.kind, err.detail)
-    elif query.measure not in gold.available_measures():
-        return Failure("measure_unavailable", f"measure {query.measure!r} has no data in this shop")
+    try:
+        if not isinstance(query, MetricQuery):
+            query = parse_metric_query(query, metrics, gold.available_measures(), gold.dimension_values())
+        elif query.measure not in gold.available_measures():
+            return Failure("measure_unavailable", f"measure {query.measure!r} has no data in this shop")
+    except QueryError as err:
+        return Failure(err.kind, err.detail)
     measure = metrics.measures[query.measure]
-    if failure := _rule_failure(metrics, measure, rulebook):
+    if failure := _rule_failure(metrics, measure, query, rulebook):
         return failure
 
     rng: DateRange | None = None
@@ -131,12 +170,25 @@ def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, 
         if rng.end.isoformat() < first or (rng.start is not None and rng.start.isoformat() > last):
             return Failure("out_of_data_range", f"{rng.to_dict()} is outside data {first}..{last}", time_range=rng)
 
-    sql = compile_measure(metrics, measure, rng, as_of_date)
     try:
-        row = gold.con.execute(sql).fetchone()
+        sql = compile_query(metrics, query, rng, as_of_date)
+    except CompileError as err:
+        return Failure("invalid_query", str(err), time_range=rng)
+    try:
+        rows = gold.con.execute(sql).fetchall()
     except duckdb.Error as err:
         return Failure("sql_error", str(err), sql, rng)
-    raw = None if row is None else row[0]
+
+    if query.group_by is not None:
+        if not rows:
+            return Failure("empty", f"no group has a value for {rng.to_dict() if rng else 'all data'}", sql, rng)
+        try:
+            atype, value = _grouped_answer(query, rows, rulebook)
+        except FormatError as err:
+            return Failure(err.kind, err.detail, sql, rng)
+        return Executed(atype, value, sql, [list(r[:2]) for r in rows], rng)
+
+    raw = rows[0][0] if rows else None
     if raw is None:
         # SUM/COUNT over no row in a period that overlaps the data is a meaningful 0 (rulebook §7);
         # a ratio with an empty denominator has no value.

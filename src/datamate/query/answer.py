@@ -2,7 +2,7 @@
 
 The model is any object satisfying ``ConstrainedModel``; ``runtime`` wires a real engine in (ADR 0002),
 tests pass a fake. The model emits a metric query constrained by the schema built from this SME's
-available catalog; everything after that is deterministic (``execute_metric_query``).
+available catalog and the question's entity candidates; everything after that is deterministic.
 """
 
 from __future__ import annotations
@@ -14,8 +14,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from datamate.linking import EntityCandidate, LinkParams, ambiguity
 from datamate.query.execute import Executed, Failure, SmeGold, execute_metric_query
-from datamate.query.metric_query import QueryError, metric_query_schema, parse_metric_query
+from datamate.query.metric_query import Filter, QueryError, metric_query_schema, parse_metric_query
 from datamate.query.time_labels import Calendar
 
 
@@ -27,7 +28,7 @@ class ConstrainedModel(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Answer:
-    type: str               # number | percent | ... | abstain | unanswerable
+    type: str               # number | percent | string | list | date | ... | abstain | unanswerable
     value: Any = None
     reason: str | None = None
 
@@ -45,38 +46,57 @@ class AnswerResult:
     log: dict[str, Any]
 
 
-def build_prompt(question: str, as_of_date: dt.date, gold: SmeGold, available: list[str]) -> str:
-    """Minimal context: the available measures with their Vietnamese synonyms (ticket 10 grows this)."""
+def build_prompt(question: str, as_of_date: dt.date, gold: SmeGold, available: list[str],
+                 candidates: list[EntityCandidate]) -> str:
+    """Minimal context: available measures with synonyms and entity candidates (ticket 10 grows this)."""
     measures = gold.catalogs.metrics.measures
     lines = [f"- {name}: {', '.join(measures[name].synonyms)}" for name in available]
+    ents = [f"- {c.dimension} = {c.value} (điểm {c.score})" for c in candidates] or ["- (không có)"]
     return "\n".join([
         "Chuyển câu hỏi thành metric query JSON theo schema.",
         f"Hôm nay (as_of_date): {as_of_date.isoformat()}",
         "Measure có dữ liệu:", *lines,
+        "Entity tìm thấy trong câu hỏi:", *ents,
         f"Câu hỏi: {question}",
     ])
 
 
+def _ambiguous(filters: tuple[Filter, ...], candidates: list[EntityCandidate], params: LinkParams) -> Failure | None:
+    """Hard abstain when a chosen value has a rival of the same dimension too close in score."""
+    for f in filters:
+        chosen = next(c for c in candidates if (c.dimension, c.value) == (f.dimension, f.value))
+        if (rival := ambiguity(chosen, candidates, params)) is not None:
+            return Failure("ambiguous_entity",
+                           f"{f.dimension}: {f.value!r} ({chosen.score}) vs {rival.value!r} ({rival.score})")
+    return None
+
+
 def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold, rulebook: str,
                     calendar: Calendar | None, model: ConstrainedModel, *,
-                    normalized_question: str | None = None) -> AnswerResult:
+                    normalized_question: str | None = None, link_params: LinkParams = LinkParams()) -> AnswerResult:
     """Answer one question; any failure becomes an abstain with its reason in the log."""
     started = time.perf_counter()
     log: dict[str, Any] = {"id": qid, "question": question, "as_of_date": as_of_date.isoformat(),
                            "thinking": None, "metric_query": None, "code": None, "output": None,
-                           "time_range": None, "reason": None}
-    available = gold.available_measures()
+                           "time_range": None, "reason": None, "entity_candidates": []}
     raw_text: str | None = None
     result: Executed | Failure
     try:
-        raw_text = model.generate(build_prompt(normalized_question or question, as_of_date, gold, available),
-                                  metric_query_schema(available))
+        text = normalized_question or question
+        available = gold.available_measures()
+        candidates = gold.entity_index().candidates(text, link_params)
+        log["entity_candidates"] = [{"dimension": c.dimension, "value": c.value, "score": c.score,
+                                     "provenance": c.provenance} for c in candidates]
+        allowed = {d: {c.value for c in candidates if c.dimension == d} for d in gold.available_dimensions()}
+        raw_text = model.generate(build_prompt(text, as_of_date, gold, available, candidates),
+                                  metric_query_schema(available, allowed))
         decoded = json.loads(raw_text)
         if isinstance(decoded, Mapping) and isinstance(decoded.get("reasoning"), str):
             log["thinking"] = decoded["reasoning"]
-        query = parse_metric_query(decoded, gold.catalogs.metrics, available)
+        query = parse_metric_query(decoded, gold.catalogs.metrics, available, allowed)
         log["metric_query"] = query.to_dict()
-        result = execute_metric_query(query, gold, as_of_date, rulebook, calendar)
+        result = _ambiguous(query.filters, candidates, link_params) or execute_metric_query(
+            query, gold, as_of_date, rulebook, calendar)
     except QueryError as err:
         result = Failure(err.kind, err.detail)
     except json.JSONDecodeError as err:

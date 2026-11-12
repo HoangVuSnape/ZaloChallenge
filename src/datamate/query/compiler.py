@@ -1,29 +1,46 @@
-"""Compile a measure and a date range into SQL over the cubes, applying the catalog's rule predicates.
+"""Compile a metric query into SQL over the cubes, applying the catalog's rule predicates.
 
 Every business rule comes from ``metrics.yaml`` (``filters`` on the measure, ``numerator`` /
-``denominator`` terms); nothing here names a status or a column outside the catalog.
+``denominator`` terms); nothing here names a status or a column outside the catalog. A filter or
+group-by on a dimension of another cube goes through that cube's ``key`` column.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import dataclass
 
+from datamate.query.metric_query import Filter, GroupBy, MetricQuery
 from datamate.query.time_labels import DateRange
-from datamate.semantic.metadata import Aggregation, AggTerm, Measure, MetricCatalog
+from datamate.semantic.metadata import Aggregation, AggTerm, Dimension, Measure, MetricCatalog
 
 AS_OF_PARAM = ":as_of_date"
+ALIAS = "m"
+
+
+class CompileError(ValueError):
+    pass
 
 
 def _lit(day: dt.date) -> str:
     return f"'{day.isoformat()}'"
 
 
-def time_column(catalog: MetricCatalog, cube: str) -> str | None:
-    """Column of the cube's time dimension (the dimension with time grains), if any."""
+def _str_lit(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+def time_dimension(catalog: MetricCatalog, cube: str) -> Dimension | None:
+    """The cube's time dimension (the dimension with time grains), if any."""
     for dim in catalog.dimensions.values():
         if dim.cube == cube and dim.grains:
-            return dim.column
+            return dim
     return None
+
+
+def time_column(catalog: MetricCatalog, cube: str) -> str | None:
+    dim = time_dimension(catalog, cube)
+    return dim.column if dim else None
 
 
 def _predicates(catalog: MetricCatalog, names: tuple[str, ...], as_of: dt.date) -> list[str]:
@@ -37,7 +54,7 @@ def _agg(agg: Aggregation, expr: str, where: list[str] | None = None) -> str:
         case Aggregation.SUM | Aggregation.COUNT | Aggregation.AVG | Aggregation.MIN | Aggregation.MAX:
             sql = f"{agg.value.upper()}({expr})"
         case _:
-            raise ValueError(f"aggregation {agg} is not a plain aggregate")
+            raise CompileError(f"aggregation {agg} is not a plain aggregate")
     return f"{sql} FILTER (WHERE {' AND '.join(where)})" if where else sql
 
 
@@ -51,20 +68,82 @@ def time_filter(column: str, rng: DateRange) -> str:
     return f"{column} BETWEEN {_lit(rng.start)} AND {_lit(rng.end)}"
 
 
-def compile_measure(catalog: MetricCatalog, measure: Measure, rng: DateRange | None, as_of: dt.date) -> str:
-    """One-row, one-column SELECT (``value``) for ``measure`` over ``rng``, as of ``as_of``."""
-    where = _predicates(catalog, measure.filters, as_of)
-    if rng is not None:
-        column = time_column(catalog, measure.cube)
-        if column is None:
-            raise ValueError(f"measure {measure.name!r} has no time dimension")
-        where.append(time_filter(column, rng))
+def measure_value(catalog: MetricCatalog, measure: Measure, as_of: dt.date) -> str:
     if measure.agg is Aggregation.RATIO:
         assert measure.numerator is not None and measure.denominator is not None
         num, den = _term(catalog, measure.numerator, as_of), _term(catalog, measure.denominator, as_of)
-        value = f"CAST({num} AS DOUBLE) / NULLIF({den}, 0)"
-    else:
-        assert measure.expr is not None
-        value = _agg(measure.agg, measure.expr)
-    sql = f"SELECT {value} AS value FROM {measure.cube}"
-    return f"{sql} WHERE {' AND '.join(where)}" if where else sql
+        return f"CAST({num} AS DOUBLE) / NULLIF({den}, 0)"
+    assert measure.expr is not None
+    return _agg(measure.agg, measure.expr)
+
+
+def _via_key(catalog: MetricCatalog, measure: Measure, dim: Dimension) -> str:
+    """Key column joining the measure's cube to the dimension's (master) cube."""
+    key = catalog.cubes[dim.cube].key
+    if key is None or key not in catalog.cubes[measure.cube].columns:
+        raise CompileError(f"dimension {dim.name!r} cannot be used with measure {measure.name!r}")
+    return key
+
+
+def _filter_sql(catalog: MetricCatalog, measure: Measure, f: Filter) -> str:
+    dim = catalog.dimensions[f.dimension]
+    columns = [dim.column, *([dim.code] if dim.code else [])]
+    match = " OR ".join(f"{c} = {_str_lit(f.value)}" for c in columns)
+    if dim.cube == measure.cube:
+        return f"({match})"
+    key = _via_key(catalog, measure, dim)
+    return f"{ALIAS}.{key} IN (SELECT {key} FROM {dim.cube} WHERE {match})"
+
+
+@dataclass(frozen=True, slots=True)
+class GroupKey:
+    key: str            # SQL for the group label (name or date text)
+    tie: str            # SQL for the rulebook §9 tie-break (code, else the label itself)
+    date_format: bool   # label is a date / month
+
+
+def group_key(catalog: MetricCatalog, measure: Measure, group: GroupBy) -> GroupKey:
+    if group.time_grain:
+        tdim = time_dimension(catalog, measure.cube)
+        if tdim is None:
+            raise CompileError(f"measure {measure.name!r} has no time dimension to group by")
+        day = f"CAST({tdim.column} AS DATE)"
+        key = {"day": f"STRFTIME({day}, '%Y-%m-%d')", "month": f"STRFTIME({day}, '%Y-%m')",
+               "week_mon": f"STRFTIME(DATE_TRUNC('week', {day}), '%Y-%m-%d')"}[group.time_grain]
+        return GroupKey(key, key, True)
+    assert group.dimension is not None
+    dim = catalog.dimensions[group.dimension]
+    if dim.cube == measure.cube:
+        return GroupKey(dim.column, f"MIN({dim.code})" if dim.code else dim.column, False)
+    key = _via_key(catalog, measure, dim)
+    label = f"(SELECT ANY_VALUE({dim.cube}.{dim.column}) FROM {dim.cube} WHERE {dim.cube}.{key} = {ALIAS}.{key})"
+    return GroupKey(label, label, False)
+
+
+def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | None, as_of: dt.date) -> str:
+    """SELECT for ``query``: one row ``value``, or ranked rows ``label, value`` for grouped outputs."""
+    measure = catalog.measures[query.measure]
+    where = _predicates(catalog, measure.filters, as_of)
+    where += [_filter_sql(catalog, measure, f) for f in query.filters]
+    if rng is not None:
+        column = time_column(catalog, measure.cube)
+        if column is None:
+            raise CompileError(f"measure {measure.name!r} has no time dimension")
+        where.append(time_filter(column, rng))
+    value = measure_value(catalog, measure, as_of)
+    source = f"{measure.cube} AS {ALIAS}"
+    if query.group_by is None:
+        sql = f"SELECT {value} AS value FROM {source}"
+        return f"{sql} WHERE {' AND '.join(where)}" if where else sql
+    g = group_key(catalog, measure, query.group_by)
+    where.append(f"{g.key} IS NOT NULL")
+    direction = "ASC" if query.output == "argmin" else "DESC"
+    limit = query.k if query.output == "top_k" else 1
+    return (f"SELECT {g.key} AS label, {value} AS value, {g.tie} AS tie FROM {source} "
+            f"WHERE {' AND '.join(where)} GROUP BY 1 HAVING {value} IS NOT NULL "
+            f"ORDER BY value {direction}, tie ASC, label ASC LIMIT {limit}")
+
+
+def compile_measure(catalog: MetricCatalog, measure: Measure, rng: DateRange | None, as_of: dt.date) -> str:
+    """One-row, one-column SELECT (``value``) for ``measure`` over ``rng``, as of ``as_of``."""
+    return compile_query(catalog, MetricQuery("", measure.name, None, "value"), rng, as_of)
