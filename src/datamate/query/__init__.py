@@ -4,6 +4,13 @@ Two public seams: ``answer_question`` (with a model) and ``execute_metric_query`
 """
 
 from datamate.query.answer import Answer, AnswerResult, ConstrainedModel, answer_question, check_absence
+from datamate.query.context import (
+    ContextParams,
+    FewShotExample,
+    FewShotPool,
+    QuestionContext,
+    build_context,
+)
 from datamate.query.execute import Catalogs, Executed, Failure, SmeGold, execute_metric_query
 from datamate.query.metric_query import (
     AbsenceClaim,
@@ -24,16 +31,21 @@ __all__ = [
     "Calendar",
     "Catalogs",
     "ConstrainedModel",
+    "ContextParams",
     "DateRange",
     "Executed",
     "Failure",
+    "FewShotExample",
+    "FewShotPool",
     "MetricQuery",
     "QueryError",
+    "QuestionContext",
     "SmeGold",
     "TimeLabel",
     "TimeLabelError",
     "answer_question",
     "answer_schema",
+    "build_context",
     "check_absence",
     "execute_metric_query",
     "metric_query_schema",

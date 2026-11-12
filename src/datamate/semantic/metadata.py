@@ -322,6 +322,8 @@ class Dimension:
     member: str | None = None   # column identifying one member when it is not ``column``
     display: str | None = None  # column holding one answer label per member (default: ``column``)
     exclude: tuple[str, ...] = ()   # predicates marking rows that are not members (not ranked, not counted)
+    description: str = ""       # short Vietnamese meaning shown to the model (answer-path context)
+    synonyms: tuple[str, ...] = ()  # ways questions name the dimension
 
     @property
     def member_column(self) -> str:
@@ -356,6 +358,7 @@ class Measure:
     answer: AnswerFormat
     rule: RuleRef | None
     synonyms: tuple[str, ...]
+    description: str = ""       # short Vietnamese meaning shown to the model (answer-path context)
 
     def requirement_sets(self) -> tuple[tuple[str, ...], ...]:
         """Alternative concept sets, any one of which makes the measure computable."""
@@ -396,6 +399,10 @@ def _agg(value: object, where: str) -> Aggregation:
         return Aggregation(str(value))
     except ValueError as exc:
         raise MetadataError(f"{where}: unknown aggregation {value!r}") from exc
+
+
+def _description(body: Mapping[str, Any], where: str) -> str:
+    return _str(body["description"], f"{where}.description") if "description" in body else ""
 
 
 def _check_columns(sql: str, cube: Cube, where: str) -> None:
@@ -465,7 +472,8 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
         where = f"dimensions.{name}"
         body = _mapping(raw, where)
         _keys(body, where, {"cube", "column", "requires"},
-              {"grains", "rule", "code", "compare_base", "labels", "member", "display", "exclude"})
+              {"grains", "rule", "code", "compare_base", "labels", "member", "display", "exclude", "description",
+               "synonyms"})
         cube = cube_of(body["cube"], f"{where}.cube")
         column = _str(body["column"], f"{where}.column")
         _check_columns(column, cube, f"{where}.column")
@@ -486,14 +494,16 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
             _check_columns(display, cube, f"{where}.display")
         dimensions[name] = Dimension(name, cube.name, column, concepts(body["requires"], f"{where}.requires"),
                                      grains, _rule(body.get("rule"), f"{where}.rule"), code, base, labels,
-                                     member, display, filters(body.get("exclude"), f"{where}.exclude", cube))
+                                     member, display, filters(body.get("exclude"), f"{where}.exclude", cube),
+                                     _description(body, where), _str_list(body.get("synonyms"), f"{where}.synonyms"))
 
     measures: dict[str, Measure] = {}
     for name, raw in _mapping(data["measures"], "measures").items():
         where = f"measures.{name}"
         body = _mapping(raw, where)
         _keys(body, where, {"cube", "agg", "requires", "answer"},
-              {"expr", "numerator", "denominator", "filters", "fallback_requires", "rule", "synonyms"})
+              {"expr", "numerator", "denominator", "filters", "fallback_requires", "rule", "synonyms",
+               "description"})
         cube = cube_of(body["cube"], f"{where}.cube")
         agg = _agg(body["agg"], f"{where}.agg")
         expr: str | None = None
@@ -537,7 +547,7 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
             filters=filters(body.get("filters"), f"{where}.filters", cube),
             requires=concepts(body["requires"], f"{where}.requires"), fallback_requires=fallback,
             answer=AnswerFormat(atype, rnd, rounding), rule=_rule(body.get("rule"), f"{where}.rule"),
-            synonyms=_str_list(body.get("synonyms"), f"{where}.synonyms"),
+            synonyms=_str_list(body.get("synonyms"), f"{where}.synonyms"), description=_description(body, where),
         )
     return MetricCatalog(cubes, predicates, dimensions, measures)
 

@@ -51,12 +51,15 @@ predicates:
 dimensions:
   thoi_gian:
     cube: cube_sales
+    description: "Ngày đặt đơn; nhóm theo ngày, tuần (thứ Hai), tháng."
     column: ngay_dat
     grains: [day, week_mon, month, quarter, year]
     requires: [order_date]
     rule: {section: "2", anchor: "Tuần", expect: ["thu hai"]}
   ca_ban_hang:
     cube: cube_sales
+    description: "Ca bán theo giờ tạo đơn: ca sáng hoặc ca chiều."
+    synonyms: ["ca sáng", "ca chiều", "buổi sáng", "buổi chiều"]
     column: ca_ban_hang
     requires: [order_datetime]
     compare_base: sang
@@ -64,6 +67,8 @@ dimensions:
     rule: {section: "2", anchor: "Ca sáng, ca chiều", expect: ["06 00 13 59", "14 00 21 59", "moc la ca sang"]}
   mat_hang:
     cube: cube_sales
+    description: "Mặt hàng / sản phẩm / món trên dòng bán (không gồm phí phục vụ)."
+    synonyms: ["mặt hàng", "sản phẩm", "sp", "món"]
     column: ten_san_pham
     code: ma_san_pham
     exclude: [is_service_fee]
@@ -73,6 +78,8 @@ dimensions:
     # One member per customer code, or per spelling of the name when the shop keeps no codes (khach_hang
     # is computed in gold_cubes.customer_sql); answers name it by its most used spelling.
     cube: cube_sales
+    description: "Khách hàng có mã hoặc có tên (không gồm khách lẻ)."
+    synonyms: ["khách", "khách hàng", "kh", "người mua"]
     column: ten_khach_hang
     member: khach_hang
     display: ten_khach_hang_chuan
@@ -82,11 +89,15 @@ dimensions:
     rule: {section: "3", anchor: "Xác định khách", expect: ["ma khach", "chi khac cach viet", "khach le"]}
   hinh_thuc_thanh_toan:
     cube: cube_sales
+    description: "Hình thức thanh toán ghi trên đơn."
+    synonyms: ["thanh toán", "tiền mặt", "chuyển khoản", "ck", "thẻ", "ví"]
     column: phuong_thuc_thanh_toan
     requires: [payment_method]
     rule: {section: "1", anchor: "Doanh thu theo hình thức thanh toán", expect: ["ghi tren don"]}
   nhom_hang:
     cube: cube_products
+    description: "Nhóm hàng / danh mục của sản phẩm."
+    synonyms: ["nhóm hàng", "nhóm", "danh mục", "loại hàng"]
     column: nhom_hang
     requires: [product_group]
     rule: {section: "3", anchor: "Nhóm hàng", expect: ["dung ten nhom"]}
@@ -94,6 +105,7 @@ dimensions:
 measures:
   doanh_thu:
     cube: cube_sales
+    description: "Tổng thành tiền các dòng hàng của đơn tính vào doanh thu (không huỷ, không trả)."
     agg: sum
     expr: thanh_tien
     filters: [counts_as_revenue, as_of]
@@ -106,6 +118,7 @@ measures:
 
   so_don:
     cube: cube_sales
+    description: "Số đơn tính vào doanh thu (không huỷ, không trả)."
     agg: count_distinct
     expr: ma_don_hang
     filters: [counts_as_revenue, as_of]
@@ -116,6 +129,7 @@ measures:
 
   so_don_huy:
     cube: cube_sales
+    description: "Số đơn có trạng thái huỷ."
     agg: count_distinct
     expr: ma_don_hang
     filters: [is_cancelled, as_of]
@@ -126,6 +140,7 @@ measures:
 
   ty_le_huy:
     cube: cube_sales
+    description: "Tỉ lệ % đơn huỷ trên mọi đơn đặt trong kỳ."
     agg: ratio
     numerator: {agg: count_distinct, expr: ma_don_hang, filters: [is_cancelled]}
     denominator: {agg: count_distinct, expr: ma_don_hang}
@@ -137,6 +152,7 @@ measures:
 
   so_luong_ban:
     cube: cube_sales
+    description: "Số lượng bán quy về đơn vị cơ bản; dùng cho 'bán chạy'."
     agg: sum
     expr: so_luong_co_ban
     filters: [counts_as_revenue, as_of]
@@ -147,6 +163,7 @@ measures:
 
   lai_gop:
     cube: cube_sales
+    description: "Doanh thu trừ số lượng nhân giá vốn trên dòng bán."
     agg: sum
     expr: "thanh_tien - so_luong * gia_von"
     filters: [counts_as_revenue, as_of]
@@ -157,6 +174,7 @@ measures:
 
   gia_tri_trung_binh_don:
     cube: cube_sales
+    description: "Doanh thu chia số đơn (giá trị trung bình một đơn)."
     agg: ratio
     numerator: {agg: sum, expr: thanh_tien}
     denominator: {agg: count_distinct, expr: ma_don_hang}
@@ -168,6 +186,7 @@ measures:
 
   so_san_pham:
     cube: cube_products
+    description: "Số sản phẩm trong danh mục hàng."
     agg: count_distinct
     expr: ma_san_pham
     requires: [product_key]
@@ -176,6 +195,7 @@ measures:
 
   so_khach_hang:
     cube: cube_customers
+    description: "Số khách hàng trong danh sách khách."
     agg: count_distinct
     expr: ma_khach_hang
     requires: [customer_key]

@@ -132,7 +132,7 @@ class TestAnswerQuestion(unittest.TestCase):
         log = result.log
         self.assertEqual(log["id"], "q1")
         self.assertEqual(log["answer"], {"id": "q1", "type": "number", "answer": 1001})
-        self.assertIsInstance(log["elapsed_ms"], float)
+        self.assertIsInstance(log["elapsed_ms"], int)   # Docker guideline: integer ms
         self.assertEqual(log["thinking"], "doanh thu tháng 3/2025")
         self.assertEqual(log["metric_query"]["measure"], "doanh_thu")
         self.assertIn("FROM cube_sales", log["code"])
