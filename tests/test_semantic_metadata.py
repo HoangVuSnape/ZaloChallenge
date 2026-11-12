@@ -200,19 +200,25 @@ class TestRuleCheck(unittest.TestCase):
 
 
 class TestRulebooksOnDisk(unittest.TestCase):
-    """Every rule anchor resolves in each local split's rulebook (skipped without local data)."""
+    """Rule anchors against each local split's rulebook (skipped without local data).
+
+    A split may omit a rule (``rule_missing``: the measure abstains on that split), but every anchor must
+    resolve in at least one rulebook, so a typo still fails, and no anchor may be ``rule_changed``.
+    """
 
     def test_all_rules_verified(self):
         catalog = load_metrics(load_vocabulary())
-        found = 0
-        for rulebook in sorted(ROOT.glob("data/*/*/rulebook.md")) + sorted(ROOT.glob("data/raw/*/rulebook.md")):
-            found += 1
-            result = check_rules(catalog, rulebook.read_text(encoding="utf-8"))
-            bad = {k: (c.status.value, c.missing_phrases) for k, c in result.items() if c.status is not RuleStatus.VERIFIED}
-            with self.subTest(rulebook=str(rulebook.relative_to(ROOT))):
-                self.assertEqual(bad, {})
-        if not found:
+        paths = sorted(ROOT.glob("data/*/*/rulebook.md")) + sorted(ROOT.glob("data/raw/*/rulebook.md"))
+        if not paths:
             self.skipTest("no local rulebook")
+        results = {str(p.relative_to(ROOT)): check_rules(catalog, p.read_text(encoding="utf-8")) for p in paths}
+        for name, result in results.items():
+            changed = {k: c.missing_phrases for k, c in result.items() if c.status is RuleStatus.CHANGED}
+            with self.subTest(rulebook=name):
+                self.assertEqual(changed, {})
+        never = [k for k in catalog.rule_refs()
+                 if not any(r[k].status is RuleStatus.VERIFIED for r in results.values())]
+        self.assertEqual(never, [], "anchors that resolve in no rulebook (typo?)")
 
 
 if __name__ == "__main__":

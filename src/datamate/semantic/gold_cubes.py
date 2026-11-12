@@ -204,3 +204,48 @@ def build_master_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) 
         _ = con.execute(f"CREATE OR REPLACE VIEW {cube} AS SELECT {select} FROM {table}")
         built.add(cube)
     return built
+
+
+# ---- fact cubes beyond sales (answer-path ticket 15) -----------------------------------------------
+def cube_purchases_sql(has_products: bool) -> str:
+    """One row per goods-receipt line; the product name comes from the product list when there is one.
+
+    ``phieu_huy``: the receipt's status says cancelled (rulebook §5 "bỏ phiếu huỷ"); a receipt without a
+    status is not cancelled.
+    """
+    name = ("COALESCE((SELECT MIN(g.product_name) FROM gold_product g WHERE g.product_key = p.product_key), "
+            "p.product_key)") if has_products else "p.product_key"
+    return f"""
+        SELECT
+            p.purchase_id AS ma_phieu_nhap,
+            STRFTIME(p.purchase_date, '%Y-%m-%d') AS ngay_nhap,
+            p.product_key AS ma_san_pham,
+            {name} AS ten_san_pham,
+            p.supplier AS nha_cung_cap,
+            CAST(p.purchase_quantity AS DOUBLE) AS so_luong_nhap,
+            CAST(COALESCE(p.purchase_base_quantity, p.purchase_quantity) AS DOUBLE) AS so_luong_nhap_co_ban,
+            CAST(p.purchase_unit_price AS DOUBLE) AS don_gia_nhap,
+            CAST(COALESCE(p.purchase_line_amount, p.purchase_quantity * p.purchase_unit_price) AS DOUBLE)
+                AS thanh_tien_nhap,
+            p.purchase_status AS trang_thai_phieu,
+            COALESCE(REGEXP_MATCHES({fold_sql("p.purchase_status")}, '(^| )huy( |$)'), FALSE) AS phieu_huy
+        FROM gold_purchase_line p"""
+
+
+CUBE_DELIVERIES_SQL = """
+        SELECT d.order_id AS ma_don_hang, d.delivery_batch AS dot_giao,
+               STRFTIME(d.delivery_date, '%Y-%m-%d') AS ngay_giao
+        FROM gold_delivery d"""
+
+
+def build_fact_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) -> set[str]:
+    """Create ``cube_purchases`` / ``cube_deliveries`` on the gold tables that exist."""
+    built: set[str] = set()
+    if "gold_purchase_line" in avail.tables:
+        sql = cube_purchases_sql("gold_product" in avail.tables)
+        _ = con.execute(f"CREATE OR REPLACE VIEW cube_purchases AS {sql}")
+        built.add("cube_purchases")
+    if "gold_delivery" in avail.tables:
+        _ = con.execute(f"CREATE OR REPLACE VIEW cube_deliveries AS {CUBE_DELIVERIES_SQL}")
+        built.add("cube_deliveries")
+    return built

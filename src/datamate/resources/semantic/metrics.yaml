@@ -29,6 +29,14 @@ cubes:
     grain: customer
     key: ma_khach_hang
     columns: [ma_khach_hang, ten_khach_hang]
+  cube_purchases:
+    grain: purchase_line
+    order_key: ma_phieu_nhap
+    columns: [ma_phieu_nhap, ngay_nhap, ma_san_pham, ten_san_pham, nha_cung_cap, so_luong_nhap,
+              so_luong_nhap_co_ban, don_gia_nhap, thanh_tien_nhap, trang_thai_phieu, phieu_huy]
+  cube_deliveries:
+    grain: delivery
+    columns: [ma_don_hang, dot_giao, ngay_giao]
 
 predicates:
   counts_as_revenue:
@@ -48,6 +56,15 @@ predicates:
     # walk-in spellings seen on orders: "Khách lẻ", "khach le", "lẻ", "KL", "khách vãng lai"
     sql: "REGEXP_MATCHES(LOWER(STRIP_ACCENTS(TRIM(ten_khach_hang))), '^((khach )?(le|vang lai)|kl)$')"
     rule: {section: "3", anchor: "Xác định khách", expect: ["khach le", "khong dem"]}
+  purchase_not_cancelled:
+    sql: "NOT phieu_huy"
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["ngay phieu", "bo phieu huy"]}
+  purchase_as_of:
+    sql: "ngay_nhap <= :as_of_date"
+    rule: {section: "2", anchor: "Ngày X, hôm nay, hôm qua"}
+  delivery_as_of:
+    sql: "ngay_giao <= :as_of_date"
+    rule: {section: "2", anchor: "Ngày X, hôm nay, hôm qua"}
 
 dimensions:
   thoi_gian:
@@ -146,6 +163,34 @@ dimensions:
     labels: {ke_don: "Thuốc kê đơn", khong_ke_don: "Hàng không kê đơn"}
     requires: [prescription_flag]
     rule: {section: "6", anchor: "Thuốc kê đơn", expect: ["ghi ke don trong danh muc", "theo doanh thu"]}
+
+  # ---- answer-path ticket 15: purchases and deliveries ----
+  thoi_gian_nhap:
+    cube: cube_purchases
+    description: "Ngày phiếu nhập."
+    column: ngay_nhap
+    grains: [day, week_mon, month, quarter, year]
+    requires: [purchase_date]
+  mat_hang_nhap:
+    cube: cube_purchases
+    description: "Mặt hàng trên phiếu nhập (chỉ dùng với measure nhập hàng)."
+    synonyms: ["hàng nhập", "mặt hàng nhập"]
+    column: ten_san_pham
+    code: ma_san_pham
+    requires: [purchase_id]
+  nha_cung_cap:
+    cube: cube_purchases
+    description: "Nhà cung cấp trên phiếu nhập; nhập nhiều nhất xếp theo tiền nhập."
+    synonyms: ["nhà cung cấp", "ncc", "nhà phân phối"]
+    column: nha_cung_cap
+    requires: [supplier]
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["nha cung cap nhap nhieu nhat"]}
+  thoi_gian_giao:
+    cube: cube_deliveries
+    description: "Ngày giao của một đợt giao."
+    column: ngay_giao
+    grains: [day, week_mon, month, quarter, year]
+    requires: [delivery_date]
 
 measures:
   doanh_thu:
@@ -246,3 +291,75 @@ measures:
     requires: [customer_key]
     answer: {type: number, round: 0}
     synonyms: ["bao nhiêu khách", "số khách hàng"]
+
+  # ---- answer-path ticket 15: purchases, deliveries, selling price ----
+  tien_nhap:
+    cube: cube_purchases
+    description: "Tổng tiền các dòng phiếu nhập có ngày phiếu trong kỳ, bỏ phiếu huỷ."
+    agg: sum
+    expr: thanh_tien_nhap
+    filters: [purchase_not_cancelled, purchase_as_of]
+    requires: [purchase_id, purchase_date, purchase_line_amount]
+    fallback_requires: [[purchase_id, purchase_date, purchase_quantity, purchase_unit_price]]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["ngay phieu", "bo phieu huy"]}
+    synonyms: ["tiền nhập", "tiền nhập hàng", "nhập hết bao nhiêu tiền", "chi nhập hàng"]
+
+  gia_nhap_binh_quan:
+    cube: cube_purchases
+    description: "Giá nhập bình quân theo số lượng nhập (tiền nhập chia số lượng nhập, theo đơn vị nhập)."
+    agg: ratio
+    numerator: {agg: sum, expr: thanh_tien_nhap}
+    denominator: {agg: sum, expr: so_luong_nhap}
+    filters: [purchase_not_cancelled, purchase_as_of]
+    requires: [purchase_id, purchase_date, purchase_quantity, purchase_line_amount]
+    fallback_requires: [[purchase_id, purchase_date, purchase_quantity, purchase_unit_price]]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Giá nhập bình quân một mặt hàng trong tháng",
+           expect: ["theo so luong nhap", "bo phieu huy"]}
+    synonyms: ["giá nhập bình quân", "giá nhập trung bình", "giá nhập tb"]
+
+  so_luong_nhap:
+    cube: cube_purchases
+    description: "Số lượng nhập quy về đơn vị cơ bản, bỏ phiếu huỷ."
+    agg: sum
+    expr: so_luong_nhap_co_ban
+    filters: [purchase_not_cancelled, purchase_as_of]
+    requires: [purchase_id, purchase_date, purchase_quantity]
+    answer: {type: number, round: 2}
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["bo phieu huy"]}
+    synonyms: ["nhập bao nhiêu", "số lượng nhập", "nhập về"]
+
+  so_phieu_nhap:
+    cube: cube_purchases
+    description: "Số phiếu nhập trong kỳ, bỏ phiếu huỷ."
+    agg: count_distinct
+    expr: ma_phieu_nhap
+    filters: [purchase_not_cancelled, purchase_as_of]
+    requires: [purchase_id, purchase_date]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["bo phieu huy"]}
+    synonyms: ["số phiếu nhập", "mấy lần nhập", "bao nhiêu phiếu nhập"]
+
+  so_dot_giao:
+    cube: cube_deliveries
+    description: "Số đợt giao có ngày giao trong kỳ; mỗi đợt của mỗi đơn là một đợt."
+    agg: count
+    expr: dot_giao
+    filters: [delivery_as_of]
+    requires: [order_id, delivery_date]
+    answer: {type: number, round: 0}
+    rule: {section: "6", anchor: "Giao nhiều đợt", expect: ["moi dot cua moi don tinh mot dot"]}
+    synonyms: ["số đợt giao", "mấy đợt giao", "giao bao nhiêu đợt", "lần giao"]
+
+  gia_ban_ngay:
+    cube: cube_sales
+    description: "Đơn giá bán cho một đơn vị cơ bản trên dòng bán, trước chiết khấu dòng, kể cả đơn huỷ/trả."
+    agg: avg
+    expr: "don_gia * so_luong / so_luong_co_ban"
+    filters: [as_of]
+    requires: [order_id, order_date, unit_price, quantity]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Giá bán X ngày D",
+           expect: ["mot don vi co ban", "truoc chiet khau dong", "ca dong cua don huy"]}
+    synonyms: ["giá bán", "bán giá bao nhiêu", "đơn giá"]
