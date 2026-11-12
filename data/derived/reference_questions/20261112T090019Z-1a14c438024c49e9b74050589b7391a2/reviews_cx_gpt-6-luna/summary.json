@@ -1,0 +1,22 @@
+{
+  "total_questions": 3000,
+  "reviewed": 3000,
+  "passed": 2909,
+  "failed": 91,
+  "pass_rate_percent": 96.97,
+  "failures_by_category": {
+    "empty_normalized": 11,
+    "missed_typo": 35,
+    "grammar_issue": 12,
+    "meaning_altered": 15,
+    "wrong_abbreviation": 14,
+    "entity_corrupted": 4
+  },
+  "model": "cx/gpt-6-luna",
+  "status": "complete",
+  "elapsed_seconds": 2850.9,
+  "avg_seconds_per_question": 0.95,
+  "throughput_per_minute": 63.1,
+  "started_at": "2026-11-12T10:11:14.316624+00:00",
+  "updated_at": "2026-11-12T10:58:45.221845+00:00"
+}

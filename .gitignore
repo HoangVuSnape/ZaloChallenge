@@ -12,6 +12,7 @@ wheels/
 # Competition data: never commit (Regulations §4.3). Keep only the placeholder.
 /data/*
 !/data/.gitkeep
+!/data/derived/
 
 # Notebooks
 .ipynb_checkpoints/
