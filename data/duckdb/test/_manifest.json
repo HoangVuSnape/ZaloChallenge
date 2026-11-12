@@ -1,0 +1,217 @@
+[
+  {
+    "sme": "dev_001",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_001.duckdb",
+    "silver_tables": 2,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_002",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_002.duckdb",
+    "silver_tables": 18,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_003",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_003.duckdb",
+    "silver_tables": 11,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_004",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_004.duckdb",
+    "silver_tables": 24,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_005",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_005.duckdb",
+    "silver_tables": 23,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_006",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_006.duckdb",
+    "silver_tables": 16,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_007",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_007.duckdb",
+    "silver_tables": 3,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_008",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_008.duckdb",
+    "silver_tables": 4,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_009",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_009.duckdb",
+    "silver_tables": 1,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers"
+    ]
+  },
+  {
+    "sme": "dev_010",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_010.duckdb",
+    "silver_tables": 5,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_011",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_011.duckdb",
+    "silver_tables": 2,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_012",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_012.duckdb",
+    "silver_tables": 15,
+    "gold_tables": [
+      "gold_order"
+    ],
+    "cube_sales": true,
+    "master_cubes": []
+  },
+  {
+    "sme": "dev_013",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_013.duckdb",
+    "silver_tables": 18,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  },
+  {
+    "sme": "dev_014",
+    "path": "E:\\Competitions\\ZaloChallenge\\data\\duckdb\\test\\dev_014.duckdb",
+    "silver_tables": 20,
+    "gold_tables": [
+      "gold_customer",
+      "gold_order",
+      "gold_order_line",
+      "gold_product"
+    ],
+    "cube_sales": true,
+    "master_cubes": [
+      "cube_customers",
+      "cube_products"
+    ]
+  }
+]

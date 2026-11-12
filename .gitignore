@@ -12,6 +12,8 @@ wheels/
 # Competition data: never commit (Regulations §4.3). Keep only the placeholder.
 /data/*
 !/data/.gitkeep
+# Exception: gold DuckDB files built by scripts/experiments/business_data/materialize_gold_duckdb.py.
+!/data/duckdb/
 
 # Notebooks
 .ipynb_checkpoints/
