@@ -24,6 +24,7 @@ from datamate.query.metric_query import (
     parse_absence_claim,
     parse_metric_query,
 )
+from datamate.query.question_shape import type_agrees
 from datamate.query.time_labels import Calendar
 
 
@@ -225,9 +226,10 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
                             "answer": json.loads(key) if (key := a.vote_key()) else None,
                             "reason": a.result.reason if isinstance(a.result, Failure) else None}
                            for a in attempts]
+    shape = type_agrees(question, answer.type)     # regex on the wording; None = no opinion
     log["signals"] = {"k": max(1, k), "variants": len(attempts), "agreement": round(agreement, 4),
                       "link_score": winner.link_score, "mean_logprob": winner.mean_logprob,
-                      "answer_type": answer.type}
+                      "answer_type": answer.type, "regex_agrees": shape == 1.0, "regex_disagrees": shape == 0.0}
     log["answer"] = answer.submission(qid)
     log["elapsed_ms"] = int(round((time.perf_counter() - started) * 1000))
     return AnswerResult(answer, log)

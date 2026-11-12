@@ -156,6 +156,9 @@ class TestSelfConsistency(unittest.TestCase):
         self.assertEqual(model.calls, 1)
         self.assertEqual(result.log["signals"]["variants"], 1)
         self.assertEqual(result.log["thinking"], "r")
+        # the wording asks for a number and the answer is one
+        self.assertEqual((result.log["signals"]["regex_agrees"], result.log["signals"]["regex_disagrees"]),
+                         (True, False))
 
     def test_identical_prompts_are_generated_once(self):
         model = SequenceModel([REVENUE])

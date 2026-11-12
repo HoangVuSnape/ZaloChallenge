@@ -7,9 +7,20 @@
 
 **Blocked by:** 12
 
-**Status:** ready-for-agent
+**Status:** claimed
 
-- [ ] k lần sinh vẫn dùng greedy; đa dạng hoá bằng hoán vị few-shot hoặc biến thể của câu đã chuẩn hoá. Bỏ phiếu theo đáp án thực thi. k là tham số, k=1 nghĩa là tắt.
+- [x] k lần sinh vẫn dùng greedy; đa dạng hoá bằng hoán vị few-shot hoặc biến thể của câu đã chuẩn hoá. Bỏ phiếu theo đáp án thực thi. k là tham số, k=1 nghĩa là tắt.
 - [ ] Calibrator logistic/Platt dùng các tín hiệu: độ đồng thuận, điểm link, log-prob, và regex classifier có đồng ý hay không. Fit trên train, validation chia theo business. Hệ số đóng gói tĩnh.
 - [ ] Ngưỡng P > 0.5. Có biểu đồ hoặc bảng reliability trên holdout.
 - [ ] Harness của ticket 12 báo PA trước và sau khi bật, cùng chi phí giây/câu.
+
+## Comments
+
+- 2026-11-12: code xong, **chưa fit, chưa chạy**.
+  - `answer_question(k=...)`: tối đa k lượt greedy; biến thể lẻ đọc câu thô khi có câu đã chuẩn hoá khác, few-shot xoay vòng thứ tự (`build_context(variant=)`); prompt trùng chỉ sinh một lần. Bỏ phiếu theo kết quả thực thi; `thinking` là list theo thứ tự gọi khi có nhiều lượt; `log["signals"]` = agreement, variants, link_score, mean_logprob, answer_type.
+  - `src/datamate/runtime/calibrator.py`: logistic, hệ số đọc từ JSON tĩnh; không có file thì tắt (không có hệ số giả). Runtime đổi đáp án có P ≤ 0.5 thành abstain, log giữ `answer_raw` và `calibrated_p`.
+  - `scripts/experiments/answer_path/fit_calibrator.py`: IRLS có L2 trên câu đã trả lời của business non-holdout; bảng reliability và PA trước/sau trên holdout.
+  - Tín hiệu "regex classifier đồng ý" chưa có: repo không có bộ phân loại regex nào trong `src/`. Còn mở cùng việc fit thật.
+  - Mặc định `predict.sh` là k=1 cho tới khi harness đo được lợi ích.
+- 2026-11-13: test với model giả (`tests/test_runtime_loop.py`): k=1 tắt, prompt trùng chỉ sinh một lần, bỏ phiếu theo đáp án thực thi (agreement 2/3), lượt hỏng không bầu, biến thể lẻ đọc câu thô; calibrator đổi đáp án P ≤ 0.5 thành abstain và giữ `answer_raw`. Tick mục k lần sinh.
+  - Thêm tín hiệu regex: `src/datamate/query/question_shape.py` đoán answer type từ cách hỏi (không phải fast path, chỉ là tín hiệu). `signals` có `regex_agrees` / `regex_disagrees`; `fit_calibrator.py` dùng cả hai. Đo trên train (chỉ đọc, không fit): phủ 91.3% câu, đúng 93.3% khi có ý kiến. Mục calibrator chưa tick vì chưa fit (cần output model thật).
