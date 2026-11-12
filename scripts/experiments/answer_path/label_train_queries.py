@@ -55,6 +55,7 @@ HOLDOUT_NOTE = ("Phase 1 holdout reused; retired as fresh evaluation (Phase 1 ge
                 "questions; answer-path 16 used biz_117 data).")
 
 FLAG_CATALOG, FLAG_LINK, FLAG_GOLD = "catalog_missing", "link_failed", "gold_suspect"
+FLAG_PROPOSAL = "proposal_error"     # the API call failed: says nothing about the catalog
 LINK_KINDS = frozenset({"entity_not_linked", "ambiguous_entity", "filter_unreachable"})
 
 
@@ -140,6 +141,10 @@ def answer_matches(answer: Mapping[str, Any], reference: Mapping[str, Any]) -> b
 # Proposals
 # ---------------------------------------------------------------------------------------------
 
+class FatalProposalError(RuntimeError):
+    """The API refuses every call (bad key, no credit, forbidden model): stop the run."""
+
+
 class Proposer(Protocol):
     model: str
 
@@ -179,6 +184,14 @@ class OpenRouterProposer:
                 with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
                     data = json.loads(response.read())
                 return str(data["choices"][0]["message"]["content"] or "")
+            except urllib.error.HTTPError as err:
+                if err.code in (401, 402, 403):
+                    raise FatalProposalError(f"HTTP {err.code} {err.reason} for model {self.model}") from err
+                if err.code != 429 and err.code < 500:
+                    raise RuntimeError(f"HTTP {err.code} {err.reason}") from err
+                if attempt == self.retries:
+                    raise RuntimeError(f"OpenRouter failed after {attempt + 1} attempts: {err}") from err
+                time.sleep(2 ** attempt)
             except (urllib.error.URLError, TimeoutError, KeyError, json.JSONDecodeError) as err:
                 if attempt == self.retries:
                     raise RuntimeError(f"OpenRouter failed after {attempt + 1} attempts: {err}") from err
@@ -427,6 +440,8 @@ def main(argv: Sequence[str] | None = None, proposer: Proposer | None = None) ->
                 prompt = prompts[q["id"]]
                 try:
                     text, error = proposer.propose(prompt), None
+                except FatalProposalError:
+                    raise
                 except Exception as err:  # noqa: BLE001 - one failed call must not stop the run
                     text, error = "", f"{type(err).__name__}: {err}"
                 return {"id": q["id"], "model": proposer.model, "prompt": prompt, "response": text, "error": error}
@@ -440,6 +455,8 @@ def main(argv: Sequence[str] | None = None, proposer: Proposer | None = None) ->
                     q, refs[q["id"]], parse_candidates(proposal["response"], args.k),
                     lambda c, as_of=as_of: run_candidate(c, gold, as_of, rulebook, calendar))
                 record["proposal_error"] = proposal.get("error")
+                if record["proposal_error"] and not record["labels"]:
+                    record["flag"] = FLAG_PROPOSAL
                 records.append(record)
                 res_fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
             prop_fh.flush()
