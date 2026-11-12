@@ -34,12 +34,14 @@ from datamate.query.time_labels import (
     resolve_compared_period,
     resolve_time_label,
 )
+from datamate.semantic.absence import DataEvidence
 from datamate.semantic.gold import GoldAvailability, GoldSpec, load_gold
 from datamate.semantic.metadata import (
     AnswerFormat,
     Measure,
     MetricCatalog,
     RuleStatus,
+    Vocabulary,
     check_rules,
     load_metrics,
     load_vocabulary,
@@ -52,20 +54,30 @@ COUNT = AnswerFormat("number", 0, "half_even")
 class Catalogs:
     metrics: MetricCatalog
     gold: GoldSpec
+    vocabulary: Vocabulary | None = None
 
     @classmethod
     def load(cls) -> Catalogs:
         vocab = load_vocabulary()
-        return cls(load_metrics(vocab), load_gold(vocab))
+        return cls(load_metrics(vocab), load_gold(vocab), vocab)
+
+
+# Vocabulary concepts that only structure tables; a question never needs them.
+STRUCTURAL_CONCEPTS = frozenset({"empty_column", "line_no", "purchase_line_no"})
 
 
 @dataclass(slots=True)
 class SmeGold:
-    """One SME's built gold: the DuckDB connection holding gold tables and cubes, and their availability."""
+    """One SME's built gold: the DuckDB connection holding gold tables and cubes, and their availability.
+
+    ``evidence`` (binding and README traces of each concept) lets an absence claim become
+    ``unanswerable``; without it every claim abstains.
+    """
 
     con: duckdb.DuckDBPyConnection
     availability: GoldAvailability
     catalogs: Catalogs = field(default_factory=Catalogs.load)
+    evidence: DataEvidence | None = None
     _index: EntityIndex | None = field(default=None, init=False, repr=False)
 
     def views(self) -> set[str]:
@@ -80,6 +92,14 @@ class SmeGold:
             if column is not None and ref.partition(".")[0] in self.availability.tables:
                 covered.update(column.sources)
         return covered
+
+    def absent_concepts(self) -> list[str]:
+        """Vocabulary concepts this shop's gold does not cover: what an absence claim may name."""
+        vocab = self.catalogs.vocabulary
+        if vocab is None or self.evidence is None:
+            return []       # nothing to check a claim against: do not offer it
+        covered = self.covered_concepts() | (self.evidence.bound if self.evidence else frozenset())
+        return sorted(set(vocab.concepts) - covered - STRUCTURAL_CONCEPTS)
 
     def available_measures(self) -> list[str]:
         """Measures whose cube exists and whose concepts this SME's gold covers (the available catalog)."""
@@ -124,6 +144,7 @@ class Failure:
     detail: str
     sql: str | None = None
     time_range: DateRange | None = None
+    data_absence: bool = False   # rulebook §7: the data cannot answer (unanswerable), not a pipeline doubt
 
     @property
     def reason(self) -> str:
@@ -184,7 +205,11 @@ def _span_failure(gold: SmeGold, measure: Measure, rng: DateRange, as_of: dt.dat
     if first is None or last is None:
         return Failure("empty", f"{measure.cube} has no row up to {as_of}", time_range=rng)
     if rng.end.isoformat() < first or (rng.start is not None and rng.start.isoformat() > last):
-        return Failure("out_of_data_range", f"{rng.to_dict()} is outside data {first}..{last}", time_range=rng)
+        # §7: a period wholly outside the shop's dates is not 0, the question cannot be answered. A period
+        # that starts after today is more likely a misread time label than a question about the future.
+        future = rng.start is not None and rng.start > as_of
+        return Failure("out_of_data_range", f"{rng.to_dict()} is outside data {first}..{last}", time_range=rng,
+                       data_absence=not future)
     return None
 
 
@@ -253,7 +278,8 @@ def _compare(gold: SmeGold, query: MetricQuery, rng: DateRange | None, as_of: dt
         except TimeLabelError as err:
             return Failure(err.kind, err.detail, time_range=rng)
         if failure := _span_failure(gold, measure, other_rng, as_of):
-            return Failure(failure.kind, f"compared period: {failure.detail}", time_range=rng)
+            return Failure(failure.kind, f"compared period: {failure.detail}", time_range=rng,
+                           data_absence=failure.data_absence)
     a = _scalar(gold, query, rng, as_of)
     if isinstance(a, Failure):
         return a

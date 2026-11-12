@@ -15,6 +15,9 @@ from typing import Any
 from datamate.semantic.metadata import MetricCatalog
 
 OUTPUTS = ("value", "top_k", "argmax", "argmin", "compare", "share_of_total", "having_count", "is_monotonic")
+# The model's other answer: the shop does not record what the question needs (rulebook §7). It names
+# the concepts; code decides whether data absence is established (``semantic.absence``).
+UNANSWERABLE = "unanswerable"
 GROUP_TIME_GRAINS = ("day", "week_mon", "month")
 COMPARE_OPS = ("difference", "pct_change", "ratio", "which_higher", "is_higher")
 NUMERIC_COMPARE_OPS = frozenset({"difference", "pct_change", "ratio"})
@@ -170,6 +173,51 @@ class MetricQuery:
                 "output": self.output, "k": self.k,
                 "compare": self.compare.to_dict() if self.compare else None,
                 "having": self.having.to_dict() if self.having else None, "trend": self.trend}
+
+
+@dataclass(frozen=True, slots=True)
+class AbsenceClaim:
+    """Model output ``{"reasoning", "output": "unanswerable", "needs": [concept, ...]}``."""
+
+    reasoning: str
+    needs: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"reasoning": self.reasoning, "output": UNANSWERABLE, "needs": list(self.needs)}
+
+
+def parse_absence_claim(value: object, absent_concepts: Iterable[str]) -> AbsenceClaim | None:
+    """The claim when ``value`` is one (``None`` for a metric query); concepts must be ones this shop lacks."""
+    if not isinstance(value, Mapping) or value.get("output") != UNANSWERABLE:  # pyright: ignore[reportUnknownMemberType]
+        return None
+    raw: Mapping[str, Any] = value  # pyright: ignore[reportUnknownVariableType]
+    if set(raw) != {"reasoning", "output", "needs"}:
+        raise QueryError("invalid_query", "an unanswerable claim is {reasoning, output, needs}")
+    if not isinstance(raw["reasoning"], str):
+        raise QueryError("invalid_query", "reasoning must be a string")
+    needs = raw["needs"]
+    allowed = set(absent_concepts)
+    if not isinstance(needs, list) or not needs:
+        raise QueryError("invalid_query", "needs must be a non-empty list of concepts")
+    for concept in needs:  # pyright: ignore[reportUnknownVariableType]
+        if not isinstance(concept, str) or concept not in allowed:
+            raise QueryError("invalid_query", f"{concept!r} is not a concept this shop lacks")
+    return AbsenceClaim(raw["reasoning"], tuple(dict.fromkeys(needs)))  # pyright: ignore[reportUnknownArgumentType]
+
+
+def answer_schema(available: Iterable[str], dimension_values: Mapping[str, Iterable[str]] | None = None,
+                  absent_concepts: Iterable[str] = (), reasoning_max_chars: int = 600) -> dict[str, Any]:
+    """Schema of the model's output: a metric query, or an absence claim over ``absent_concepts``."""
+    query = metric_query_schema(available, dimension_values, reasoning_max_chars)
+    concepts = sorted(set(absent_concepts))
+    if not concepts:
+        return query
+    claim = {"type": "object",
+             "properties": {"reasoning": {"type": "string", "maxLength": reasoning_max_chars},
+                            "output": {"const": UNANSWERABLE},
+                            "needs": {"type": "array", "minItems": 1, "items": {"enum": concepts}}},
+             "required": ["reasoning", "output", "needs"], "additionalProperties": False}
+    return {"anyOf": [query, claim]}
 
 
 def _time_label(value: object) -> TimeLabel:

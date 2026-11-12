@@ -83,7 +83,7 @@ class TestRelativeTimeLabels(unittest.TestCase):
         self.assertEqual(result.log["time_range"], {"start": "2025-01-22", "end": "2025-02-07"})
         early = ask({"kind": "holiday", "name": "Tết"}, as_of=dt.date(2025, 1, 10))
         self.assertEqual(early.log["time_range"], {"start": "2024-02-02", "end": "2024-02-19"})
-        self.assertEqual(early.answer.type, "abstain")   # Tết 2024 is before the first day of data
+        self.assertEqual(early.answer.type, "unanswerable")   # Tết 2024 is before the first day of data (§7)
 
     def test_week_definition_follows_the_rulebook(self):
         sunday = RULEBOOK.replace("bắt đầu thứ Hai. Tuần này: từ thứ Hai", "bắt đầu Chủ nhật. Tuần này: từ Chủ nhật")
@@ -109,9 +109,7 @@ class TestRelativeTimeLabels(unittest.TestCase):
         cases = {
             "unknown label": ({"kind": "mua_he"}, RULEBOOK, "invalid_time_label"),
             "unknown holiday": ({"kind": "holiday", "name": "Lễ Tình nhân"}, RULEBOOK, "unknown_holiday"),
-            "entirely before data": ({"kind": "year", "year": 2024}, RULEBOOK, "out_of_data_range"),
             "entirely after today": ({"kind": "day", "date": "2025-06-01"}, RULEBOOK, "out_of_data_range"),
-            "month without year after today": ({"kind": "month", "month": 6}, RULEBOOK, "out_of_data_range"),
             "week rule missing": ({"kind": "this_week"}, no_week_row, "rule_missing"),
         }
         for name, (time, rulebook, kind) in cases.items():
@@ -119,6 +117,16 @@ class TestRelativeTimeLabels(unittest.TestCase):
                 result = ask(time, rulebook=rulebook)
                 self.assertEqual(result.answer.submission("q"), {"id": "q", "type": "abstain"})
                 self.assertTrue(result.log["reason"].startswith(kind), result.log["reason"])
+
+    def test_period_entirely_before_the_data_is_unanswerable(self):
+        # Rulebook §7: no data is not 0. A future period stays an abstain (a misread label is likelier).
+        # "Tháng 6" without a year asked on 2025-05-14 is June 2024 (§2), also before the data.
+        for time in ({"kind": "year", "year": 2024}, {"kind": "month", "month": 6}):
+            with self.subTest(time=time):
+                result = ask(time)
+                self.assertEqual(result.answer.type, "unanswerable")
+                self.assertTrue(result.log["reason"].startswith("out_of_data_range"), result.log["reason"])
+                self.assertEqual(result.answer.submission("q")["type"], "unanswerable")
 
 
 if __name__ == "__main__":

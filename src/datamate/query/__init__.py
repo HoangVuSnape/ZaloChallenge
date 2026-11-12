@@ -5,10 +5,20 @@ Two public seams: ``answer_question`` (with a model) and ``execute_metric_query`
 
 from datamate.query.answer import Answer, AnswerResult, ConstrainedModel, answer_question
 from datamate.query.execute import Catalogs, Executed, Failure, SmeGold, execute_metric_query
-from datamate.query.metric_query import MetricQuery, QueryError, TimeLabel, metric_query_schema, parse_metric_query
+from datamate.query.metric_query import (
+    AbsenceClaim,
+    MetricQuery,
+    QueryError,
+    TimeLabel,
+    answer_schema,
+    metric_query_schema,
+    parse_absence_claim,
+    parse_metric_query,
+)
 from datamate.query.time_labels import Calendar, DateRange, TimeLabelError, resolve_time_label
 
 __all__ = [
+    "AbsenceClaim",
     "Answer",
     "AnswerResult",
     "Calendar",
@@ -23,8 +33,10 @@ __all__ = [
     "TimeLabel",
     "TimeLabelError",
     "answer_question",
+    "answer_schema",
     "execute_metric_query",
     "metric_query_schema",
+    "parse_absence_claim",
     "parse_metric_query",
     "resolve_time_label",
 ]

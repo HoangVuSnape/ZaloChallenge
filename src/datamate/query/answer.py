@@ -16,7 +16,14 @@ from typing import Any, Protocol
 
 from datamate.linking import EntityCandidate, LinkParams, ambiguity
 from datamate.query.execute import Executed, Failure, SmeGold, execute_metric_query
-from datamate.query.metric_query import Filter, QueryError, metric_query_schema, parse_metric_query
+from datamate.query.metric_query import (
+    AbsenceClaim,
+    Filter,
+    QueryError,
+    answer_schema,
+    parse_absence_claim,
+    parse_metric_query,
+)
 from datamate.query.time_labels import Calendar
 
 
@@ -47,18 +54,31 @@ class AnswerResult:
 
 
 def build_prompt(question: str, as_of_date: dt.date, gold: SmeGold, available: list[str],
-                 candidates: list[EntityCandidate]) -> str:
+                 candidates: list[EntityCandidate], absent: list[str] | None = None) -> str:
     """Minimal context: available measures with synonyms and entity candidates (ticket 10 grows this)."""
     measures = gold.catalogs.metrics.measures
     lines = [f"- {name}: {', '.join(measures[name].synonyms)}" for name in available]
     ents = [f"- {c.dimension} = {c.value} (điểm {c.score})" for c in candidates] or ["- (không có)"]
-    return "\n".join([
+    parts = [
         "Chuyển câu hỏi thành metric query JSON theo schema.",
         f"Hôm nay (as_of_date): {as_of_date.isoformat()}",
         "Measure có dữ liệu:", *lines,
         "Entity tìm thấy trong câu hỏi:", *ents,
-        f"Câu hỏi: {question}",
-    ])
+    ]
+    if absent:
+        parts += ['Shop không ghi các khái niệm sau; câu hỏi cần chúng thì trả {"output": "unanswerable", '
+                  '"needs": [...]}:', ", ".join(absent)]
+    return "\n".join([*parts, f"Câu hỏi: {question}"])
+
+
+def _absence(claim: AbsenceClaim, gold: SmeGold) -> Failure:
+    """Rulebook §7 data absence, decided by code from the binding and README, never by the model alone."""
+    needs = list(claim.needs)
+    if gold.evidence is None:
+        return Failure("absence_unverified", f"no binding evidence to check {needs}")
+    if (doubt := gold.evidence.absence_failure(needs)) is not None:
+        return Failure("absence_not_established", doubt)
+    return Failure("data_absent", f"the shop does not record {needs}", data_absence=True)
 
 
 def _ambiguous(filters: tuple[Filter, ...], candidates: list[EntityCandidate], params: LinkParams) -> Failure | None:
@@ -88,16 +108,21 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
         log["entity_candidates"] = [{"dimension": c.dimension, "value": c.value, "score": c.score,
                                      "provenance": c.provenance} for c in candidates]
         allowed = {d: {c.value for c in candidates if c.dimension == d} for d in gold.available_dimensions()}
-        raw_text = model.generate(build_prompt(text, as_of_date, gold, available, candidates),
-                                  metric_query_schema(available, allowed))
+        absent = gold.absent_concepts()
+        raw_text = model.generate(build_prompt(text, as_of_date, gold, available, candidates, absent),
+                                  answer_schema(available, allowed, absent))
         decoded = json.loads(raw_text)
         if isinstance(decoded, Mapping) and isinstance(decoded.get("reasoning"), str):
             log["thinking"] = decoded["reasoning"]
-        query = parse_metric_query(decoded, gold.catalogs.metrics, available, allowed)
-        log["metric_query"] = query.to_dict()
-        linked = (*query.filters, *((query.compare.member,) if query.compare and query.compare.member else ()))
-        result = _ambiguous(linked, candidates, link_params) or execute_metric_query(
-            query, gold, as_of_date, rulebook, calendar)
+        if (claim := parse_absence_claim(decoded, absent)) is not None:
+            log["metric_query"] = claim.to_dict()
+            result = _absence(claim, gold)
+        else:
+            query = parse_metric_query(decoded, gold.catalogs.metrics, available, allowed)
+            log["metric_query"] = query.to_dict()
+            linked = (*query.filters, *((query.compare.member,) if query.compare and query.compare.member else ()))
+            result = _ambiguous(linked, candidates, link_params) or execute_metric_query(
+                query, gold, as_of_date, rulebook, calendar)
     except QueryError as err:
         result = Failure(err.kind, err.detail)
     except json.JSONDecodeError as err:
@@ -108,6 +133,9 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
     if isinstance(result, Executed):
         answer = Answer(result.answer_type, result.value)
         log.update(code=result.sql, output=result.raw_output)
+    elif result.data_absence:
+        answer = Answer("unanswerable", reason=result.reason)
+        log.update(code=result.sql, reason=result.reason)
     else:
         answer = Answer("abstain", reason=result.reason)
         log.update(code=result.sql, reason=result.reason)
