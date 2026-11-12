@@ -71,7 +71,7 @@ def build_prompt(question: str, as_of_date: dt.date, gold: SmeGold, available: l
     return "\n".join([*parts, f"Câu hỏi: {question}"])
 
 
-def _absence(claim: AbsenceClaim, gold: SmeGold) -> Failure:
+def check_absence(claim: AbsenceClaim, gold: SmeGold) -> Failure:
     """Rulebook §7 data absence, decided by code from the binding and README, never by the model alone."""
     needs = list(claim.needs)
     if gold.evidence is None:
@@ -116,7 +116,7 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
             log["thinking"] = decoded["reasoning"]
         if (claim := parse_absence_claim(decoded, absent)) is not None:
             log["metric_query"] = claim.to_dict()
-            result = _absence(claim, gold)
+            result = check_absence(claim, gold)
         else:
             query = parse_metric_query(decoded, gold.catalogs.metrics, available, allowed)
             log["metric_query"] = query.to_dict()

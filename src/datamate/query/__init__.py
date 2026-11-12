@@ -3,7 +3,7 @@
 Two public seams: ``answer_question`` (with a model) and ``execute_metric_query`` (deterministic).
 """
 
-from datamate.query.answer import Answer, AnswerResult, ConstrainedModel, answer_question
+from datamate.query.answer import Answer, AnswerResult, ConstrainedModel, answer_question, check_absence
 from datamate.query.execute import Catalogs, Executed, Failure, SmeGold, execute_metric_query
 from datamate.query.metric_query import (
     AbsenceClaim,
@@ -34,6 +34,7 @@ __all__ = [
     "TimeLabelError",
     "answer_question",
     "answer_schema",
+    "check_absence",
     "execute_metric_query",
     "metric_query_schema",
     "parse_absence_claim",
