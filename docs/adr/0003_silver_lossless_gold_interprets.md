@@ -49,7 +49,7 @@ Ngoài ra, từ khoá "dòng tổng" được khai báo ở ba nơi (`cleaner.py
    - Cột không gán được khái niệm thì giữ VARCHAR.
    - Gold được materialize thành bảng.
 5. **Đơn không có mã**: phép suy ra `row_as_order` coi mỗi dòng có ngày và tiền là một đơn, với mã tổng hợp tạo từ provenance. Câu hỏi cần mã đơn thật thì abstain.
-6. **Invariant gate độc lập.** Oracle tự đọc raw và không gọi code của `ingestion`, `semantic` hay `storage`. Có năm bất biến:
+6. **Invariant gate độc lập.** Oracle tự đọc raw và không gọi code của `ingestion`, `semantic` hay `storage`. Có năm bất biến (I6, I7 thêm sau ở ticket 10):
 
    | # | Bất biến | Nội dung |
    |---|---|---|
@@ -58,6 +58,8 @@ Ngoài ra, từ khoá "dòng tổng" được khai báo ở ba nơi (`cleaner.py
    | I3 | Không sót dòng tổng | Phát hiện bằng số học: dòng không có số lượng, tiền bằng tổng nhóm liền trước (≥ 2 dòng) trong cùng sheet |
    | I4 | Bảo toàn tiền | Tổng tiền raw bằng tổng ở gold, và mỗi nhóm khớp với dòng tổng của nó |
    | I5 | Độ lớn hợp lý | Không giá trị tiền nào lớn hơn 1000 lần trung vị của cột |
+   | I6 | Đủ đơn (thêm ở ticket 10) | Mã đơn ở gold bằng hợp mã của header đơn và dòng hàng raw, sau khi bỏ header lặp và dòng tổng ngày (theo nhãn, hoặc dòng không mã, không ngày có tiền bằng tổng các đơn liền trước). Không có cột mã thì số đơn tổng hợp bằng số dòng có ngày |
+   | I7 | Trả hàng (thêm ở ticket 10) | Đơn nằm trong bảng trả hàng có trạng thái `tra_hang` (hoặc `huy`, mạnh hơn) |
 
    - Gate chạy trên 44 SME (train và public) dưới dạng unittest, tự skip khi không có `data/`.
    - Kết quả so với một baseline cờ theo từng SME được commit vào repo. Cờ mới làm test fail.

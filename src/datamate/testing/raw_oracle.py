@@ -272,3 +272,97 @@ def magnitude_outliers(amounts: Sequence[float], factor: float = 1000.0) -> int:
         return 0
     median = statistics.median(positive)
     return sum(1 for a in amounts if a is not None and abs(a) > factor * median)
+
+
+# ---------------------------------------------------------------------------------------------
+# Order-header and returns table classification (gold-cleaning ticket 10)
+# ---------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class OrderColumns:
+    """Raw column names of an order-level source: an invoice list, an order header, a returns list."""
+    order_id: str | None
+    labels: tuple[str, ...] = ()        # other cells a total label can sit in (item names...)
+    order_date: str | None = None
+    amount: str | None = None           # the order's money (total payable / goods amount)
+
+
+@dataclass
+class OracleOrders:
+    tables_read: int = 0
+    tables_unlocated: list[str] = field(default_factory=lambda: [])
+    data_rows: int = 0
+    repeated_headers: int = 0
+    label_totals: int = 0
+    arithmetic_totals: int = 0
+    no_id: int = 0                      # rows without an order code (kept only by row_as_order)
+    orders: int = 0                     # expected orders: distinct codes, or dated rows when no code column
+    order_ids: set[str] = field(default_factory=lambda: set())
+
+
+def classify_orders(tables: Sequence[tuple[str, list[list[Any]]]], cols: OrderColumns,
+                    total_label: re.Pattern[str] | None, repeated_share: float | None) -> OracleOrders:
+    """Walk every raw row of an order-level source and count the orders gold should have.
+
+    Dropped: repeated header rows, rows with a total label in the code or a label cell, and rows
+    without a code whose amount equals the sum of the >= 2 orders above them since the last total
+    and no date (a daily total line without a label). With no code column every remaining dated row is
+    an order.
+    """
+    out = OracleOrders()
+    wanted = [c for c in (cols.order_id, *cols.labels, cols.order_date, cols.amount) if c]
+    for name, rows in tables:
+        found = locate_header(rows, wanted)
+        if found is None:
+            out.tables_unlocated.append(name)
+            continue
+        out.tables_read += 1
+        h, idx = found
+        header = [fold(c) for c in rows[h]]
+        width = len(header)
+
+        def get(row: Sequence[Any], col: str | None) -> Any:
+            if col is None:
+                return None
+            j = idx[col]
+            return row[j] if j < len(row) else None
+
+        group_amount, group_rows = 0.0, 0
+        for row in rows[h + 1:]:
+            cells = list(row) + [None] * (width - len(row))
+            filled = [c for c in cells[:width] if not _is_empty(c)]
+            if not filled:
+                continue
+            out.data_rows += 1
+            same = sum(1 for j, c in enumerate(cells[:width]) if not _is_empty(c) and header[j] and fold(c) == header[j])
+            if repeated_share is not None and same >= 2 and same >= repeated_share * len(filled):
+                out.repeated_headers += 1
+                continue
+            labels = [get(cells, c) for c in (cols.order_id, *cols.labels) if c]
+            if total_label is not None and any(total_label.search(fold(v)) for v in labels if not _is_empty(v)):
+                out.label_totals += 1
+                group_amount, group_rows = 0.0, 0
+                continue
+            oid = cell_text(get(cells, cols.order_id)) if cols.order_id else ""
+            amount = to_number(get(cells, cols.amount)) if cols.amount else None
+            # A dated row is an order even when its amount happens to equal the rows above it.
+            undated = cols.order_date is None or _is_empty(get(cells, cols.order_date))
+            if (not oid and undated and amount is not None and group_rows >= 2
+                    and abs(amount - group_amount) <= max(1.0, 1e-9 * abs(group_amount))):
+                out.arithmetic_totals += 1
+                group_amount, group_rows = 0.0, 0
+                continue
+            if cols.order_id is None:
+                if cols.order_date is None or not _is_empty(get(cells, cols.order_date)):
+                    out.orders += 1
+            elif oid:
+                out.order_ids.add(oid)
+            else:
+                out.no_id += 1
+                continue
+            if amount is not None:
+                group_amount += amount
+                group_rows += 1
+    if cols.order_id is not None:
+        out.orders = len(out.order_ids)
+    return out

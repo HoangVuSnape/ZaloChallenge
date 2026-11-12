@@ -9,12 +9,13 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from datamate.semantic.gold import load_gold
 from datamate.semantic.metadata import load_vocabulary
 from datamate.testing import raw_oracle
 from datamate.testing.gate import INVARIANTS, GateResult, gate_sme, gate_split, regressions
-from datamate.testing.raw_oracle import LineColumns, classify_lines, to_number
+from datamate.testing.raw_oracle import LineColumns, OrderColumns, classify_lines, classify_orders, to_number
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "fixtures" / "invariant_gate_baseline.json"
@@ -87,6 +88,77 @@ class TestGateOnSyntheticSmes(unittest.TestCase):
         r = GateResult("x", {k: 0 for k in INVARIANTS} | {"I1_rows": 3, "I2_codes": 1})
         self.assertEqual(regressions([r], {"x": {"I1_rows": 3}}), {"x": {"I2_codes": (0, 1)}})
         self.assertEqual(regressions([r], {"x": {"I1_rows": 5, "I2_codes": 1}}), {})
+
+
+ORDER_COLS = OrderColumns(order_id="so_hd", order_date="ngay", amount="tong_tien")
+ORDER_HEADER = ["so_hd", "ngay", "tong_tien"]
+
+
+class TestOrderOracle(unittest.TestCase):
+    """Ticket 10: the order header / invoice list, read independently."""
+
+    def test_order_row_classes(self):
+        rows = [ORDER_HEADER,
+                ["HD1", "01/03/2026", 100000],
+                ["HD2", "01/03/2026", 50000],
+                ["Tổng 01/03", None, 150000],              # daily total, labelled in the code cell
+                ["HD3", "02/03/2026", 20000],
+                ORDER_HEADER,                               # header printed again
+                ["HD4", "02/03/2026", 30000],
+                ["", None, 50000],                          # unlabelled daily total: sum of HD3 + HD4
+                ["", "03/03/2026", 7000],                   # no code: not an order
+                ["HD4", "02/03/2026", 30000]]               # same code twice is one order
+        out = classify_orders([("t", rows)], ORDER_COLS, TOTAL, VOCAB.repeated_header_share)
+        self.assertEqual((out.label_totals, out.repeated_headers, out.arithmetic_totals, out.no_id),
+                         (1, 1, 1, 1))
+        self.assertEqual(out.order_ids, {"HD1", "HD2", "HD3", "HD4"})
+        self.assertEqual(out.orders, 4)
+
+    def test_without_code_column_every_dated_row_is_an_order(self):
+        cols = OrderColumns(order_id=None, order_date="ngay", amount="tong_tien")
+        rows = [["ngay", "tong_tien"], ["01/03/2026", 100], ["01/03/2026", 100], [None, "ghi chú"],
+                ["01/03/2026", 200]]                       # dated: an order, though 100 + 100 = 200
+        out = classify_orders([("t", rows)], cols, TOTAL, 0.5)
+        self.assertEqual((out.orders, out.arithmetic_totals), (3, 0))
+
+
+INVOICES = ("so_hd,ngay,tong_tien\nHD1,01/03/2026,100000\nHD2,01/03/2026,50000\nTổng 01/03,,150000\n"
+            "HD3,02/03/2026,20000\n")
+
+
+def gate_files(files: dict[str, str]) -> GateResult:
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / "sme"
+        folder.mkdir()
+        for name, text in files.items():
+            _ = (folder / name).write_text(textwrap.dedent(text), encoding="utf-8")
+        return gate_sme(folder, VOCAB, GOLD)
+
+
+def _keep_every_row(source, total_row):  # stands in for a pipeline that forgot total rows
+    return source.sql()
+
+
+class TestGateOnOrderSources(unittest.TestCase):
+    def test_clean_invoice_list_has_no_flags(self):
+        r = gate_files({"hoa_don.csv": INVOICES})
+        self.assertEqual({k: v for k, v in r.counts.items() if v}, {}, r.detail)
+        self.assertEqual((r.detail["expected_orders"], r.detail["gold_orders"]), (3, 3), r.detail)
+
+    def test_daily_total_kept_as_an_order_is_caught(self):
+        with mock.patch("datamate.semantic.gold_builder.data_rows_sql", _keep_every_row):
+            r = gate_files({"hoa_don.csv": INVOICES})
+        self.assertEqual(r.counts["I6_orders"], 1, r.detail)
+        self.assertEqual(r.detail["invented_orders"], ["Tổng 01/03"])
+
+    def test_returns_list_must_mark_orders_returned(self):
+        files = {"ban.csv": TestGateOnSyntheticSmes.CLEAN, "tra_hang.csv": "ma_don,ngay_tra\nA2,2025-01-05\n"}
+        r = gate_files(files)
+        self.assertEqual((r.counts["I6_orders"], r.counts["I7_returns"]), (0, 0), r.detail)
+        self.assertEqual(r.detail["returns"][0]["in_gold"], 1, r.detail)
+        with mock.patch("datamate.semantic.gold_builder._status_events", lambda *a, **k: []):
+            r = gate_files(files)
+        self.assertEqual(r.counts["I7_returns"], 1, r.detail)
 
 
 class TestLocalSmesAgainstBaseline(unittest.TestCase):
