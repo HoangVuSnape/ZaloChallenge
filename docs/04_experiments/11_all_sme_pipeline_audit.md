@@ -203,6 +203,10 @@ v4 còn 8 câu sai, tất cả đã được giải thích:
 - So với ngân sách 6 giờ cho khoảng 500 câu: với cỡ dữ liệu như public (14 SME), phần chuẩn bị mất khoảng 4 phút, tức khoảng 1% ngân sách. Nếu split private có 30–50 SME cỡ này thì mất 8–15 phút. Mức này hợp lý, nên chưa mở ticket tối ưu.
 - Nếu cần nhanh hơn (chủ yếu để bộ test và audit chạy nhanh hơn, hiện khoảng 35 phút): chỉ gọi UDF cho chuỗi mà `TRY_CAST` không đọc được; dùng chung một bảng giá trị riêng biệt (`DISTINCT`) cho mỗi cột trước khi parse; và cache gold theo SME trong một lần chạy `predict.sh`.
 
+### Audit độ phủ binding (ticket gold-cleaning 11)
+
+- `binding_coverage_audit.py`: 7 shop train thiếu `gold_payment` (biz_106/124/109/123: 19-22 câu công nợ mỗi shop), 6 thiếu `gold_purchase_line`, 10 thiếu `gold_stock_balance`. Không thấy gắn nhầm cột tiền; đồng nhất thức payable chỉ lệch khi shop không có cột giảm giá/ship (biz_127/128/129). Train 340/340, public không thêm cờ. Báo cáo ở `data/derived/binding_coverage/`.
+
 ### Còn lại
 
 - **Public:**
