@@ -37,6 +37,16 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 | Giá trị trung bình một đơn | làm tròn về đồng, nửa đồng làm tròn lên |
 | Nhân viên bán giỏi nhất | theo doanh thu của nhân viên trong kỳ, không theo số đơn |
 
+## 4. Công nợ
+| Luật | Mặc định |
+|---|---|
+| Đơn được tính vào nợ | đơn không huỷ; đơn trả hàng vẫn tính nếu còn nợ |
+| Nợ một đơn tại ngày X | phần chưa trả của tổng đơn, tính các khoản trả đến hết ngày X. Còn nợ = cộng các đơn còn nợ > 0 |
+| Nợ theo khách | xác định khách như §3. Đơn khách lẻ vẫn tính vào tổng nợ, nhưng không có dòng trong bảng nợ theo khách |
+| Đơn COD, đơn bán qua sàn TMĐT | không phải khách nợ, kể cả khi chưa thu được tiền; bỏ khỏi công nợ và tuổi nợ |
+| Tuổi nợ | số ngày tính từ ngày đặt. Đơn đặt hôm nay có tuổi nợ 0 ngày |
+| Nợ thêm, trả nợ, thu nợ trong kỳ | nợ thêm: phần tổng đơn chưa trả ngay trong ngày mua, của đơn đặt trong kỳ. Trả nợ: các khoản trả sau ngày mua có ngày trả trong kỳ. Tiền trả cùng ngày mua là trả lúc mua |
+
 ## 5. Kho, nhập hàng, giá vốn
 | Luật | Mặc định |
 |---|---|
@@ -58,5 +68,6 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 | boolean | `true` / `false` |
 | string | tên như trong dữ liệu, đủ dấu |
 | list | mảng JSON, có thứ tự |
+| table | `{"columns": [...], "rows": [[...], ...]}`, ô số là JSON number |
 
 Bằng nhau ở tiêu chí câu hỏi thì xếp theo mã tăng dần, không có mã thì theo tên.

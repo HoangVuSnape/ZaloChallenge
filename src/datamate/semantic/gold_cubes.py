@@ -268,3 +268,77 @@ def build_fact_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) ->
         _ = con.execute(f"CREATE OR REPLACE VIEW cube_deliveries AS {CUBE_DELIVERIES_SQL}")
         built.add("cube_deliveries")
     return built
+
+
+# ---- công nợ (answer-path 15) ----------------------------------------------------------------
+# Customer and order columns every debt cube carries, read from cube_sales so a customer is the same
+# member there (rulebook §3) and the sales dimensions filter / group debt rows without a join.
+_DEBT_ORDER_COLUMNS = ("khach_hang", "ten_khach_hang", "ma_khach_hang", "ten_khach_hang_chuan",
+                       "phuong_thuc_thanh_toan", "kenh_ban", "trang_thai_don")
+DEBT_STATE_MACRO = "cube_debt_state_at"
+
+
+def _debt_orders_sql() -> str:
+    """One row per order: what the customer owes for the whole order (``phai_tra``), what was paid on the
+    day of purchase (rulebook §4: "tiền trả cùng ngày mua là trả lúc mua") and the rest (``no_them``)."""
+    cols = ", ".join(f"ANY_VALUE(s.{c}) AS {c}" for c in _DEBT_ORDER_COLUMNS)
+    return f"""
+        WITH orders AS (SELECT ma_don_hang, {cols} FROM cube_sales s GROUP BY ma_don_hang),
+        same_day AS (
+            SELECT p.order_id, SUM(p.payment_amount) AS paid
+            FROM gold_payment p JOIN gold_order o ON o.order_id = p.order_id
+            WHERE CAST(p.payment_time AS DATE) <= o.order_date GROUP BY p.order_id)
+        SELECT o.order_id AS ma_don_hang, STRFTIME(o.order_date, '%Y-%m-%d') AS ngay_dat,
+               {", ".join(f"s.{c}" for c in _DEBT_ORDER_COLUMNS)},
+               CAST(o.order_total_payable AS DOUBLE) AS phai_tra,
+               CAST(COALESCE(d.paid, 0) AS DOUBLE) AS tra_trong_ngay,
+               GREATEST(CAST(o.order_total_payable AS DOUBLE) - COALESCE(d.paid, 0), 0) AS no_them
+        FROM gold_order o JOIN orders s ON s.ma_don_hang = o.order_id
+        LEFT JOIN same_day d ON d.order_id = o.order_id
+        WHERE o.order_date IS NOT NULL AND o.order_total_payable IS NOT NULL"""
+
+
+def _debt_payments_sql() -> str:
+    """One row per payment made after the day of purchase (trả nợ / thu nợ, rulebook §4)."""
+    return f"""
+        SELECT p.order_id AS ma_don_hang, STRFTIME(CAST(p.payment_time AS DATE), '%Y-%m-%d') AS ngay_tra,
+               d.ngay_dat, {", ".join(f"d.{c}" for c in _DEBT_ORDER_COLUMNS)},
+               CAST(p.payment_amount AS DOUBLE) AS so_tien
+        FROM gold_payment p JOIN cube_debt d ON d.ma_don_hang = p.order_id
+        WHERE CAST(p.payment_time AS DATE) > CAST(d.ngay_dat AS DATE) AND p.payment_amount IS NOT NULL"""
+
+
+def _debt_state_macro_sql() -> str:
+    """``cube_debt_state_at(day_end)``: each order placed by the end of ``day_end`` with what is still unpaid then
+    (``con_no``, never below 0) and its age in days from the order date (``tuoi_no``, rulebook §4)."""
+    return f"""
+        CREATE OR REPLACE MACRO {DEBT_STATE_MACRO}(day_end) AS TABLE
+        SELECT d.*, GREATEST(d.phai_tra - COALESCE(p.paid, 0), 0) AS con_no,
+               DATE_DIFF('day', CAST(d.ngay_dat AS DATE), CAST(day_end AS DATE)) AS tuoi_no
+        FROM cube_debt d
+        LEFT JOIN (SELECT order_id, SUM(payment_amount) AS paid FROM gold_payment
+                   WHERE CAST(payment_time AS DATE) <= CAST(day_end AS DATE) GROUP BY order_id) p
+               ON p.order_id = d.ma_don_hang
+        WHERE CAST(d.ngay_dat AS DATE) <= CAST(day_end AS DATE)"""
+
+
+def build_debt_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) -> set[str]:
+    """``cube_debt`` (orders), ``cube_debt_payments`` (later payments) and the state cube
+    ``cube_debt_state`` (view at the last data day; queries call ``cube_debt_state_at(at)``).
+
+    Needs the payment book, the amount owed per order and ``cube_sales``; which orders count as debt
+    (not cancelled, not COD or marketplace) is decided by the predicates in ``metrics.yaml``.
+    """
+    if "gold_payment" not in avail.tables or not _has_column(con, avail, "gold_order", "order_total_payable"):
+        return set()
+    if "gold_order.order_total_payable" not in avail.columns:
+        return set()
+    if not con.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'cube_sales'").fetchone()[0]:
+        return set()
+    _ = con.execute(f"CREATE OR REPLACE TABLE cube_debt AS {_debt_orders_sql()}")
+    _ = con.execute(f"CREATE OR REPLACE TABLE cube_debt_payments AS {_debt_payments_sql()}")
+    _ = con.execute(_debt_state_macro_sql())
+    last = "(SELECT MAX(d) FROM (SELECT CAST(MAX(payment_time) AS DATE) AS d FROM gold_payment "
+    last += "UNION ALL SELECT MAX(order_date) FROM gold_order))"
+    _ = con.execute(f"CREATE OR REPLACE VIEW cube_debt_state AS SELECT * FROM {DEBT_STATE_MACRO}({last})")
+    return {"cube_debt", "cube_debt_payments", "cube_debt_state"}

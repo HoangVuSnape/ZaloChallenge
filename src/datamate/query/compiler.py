@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from datamate.query.metric_query import Filter, GroupBy, MetricQuery, ValueFilter
 from datamate.query.time_labels import DateRange
-from datamate.semantic.metadata import Aggregation, AggTerm, Dimension, Measure, MetricCatalog
+from datamate.semantic.metadata import Aggregation, AggTerm, Dimension, Measure, MetricCatalog, sql_columns
 from datamate.semantic.vn_sql import fold_sql
 
 AS_OF_PARAM = ":as_of_date"
@@ -70,12 +70,38 @@ def time_filter(column: str, rng: DateRange) -> str:
 
 
 def measure_value(catalog: MetricCatalog, measure: Measure, as_of: dt.date) -> str:
+    if measure.agg is Aggregation.BUNDLE:
+        raise CompileError(f"{measure.name!r} bundles {list(measure.parts)}: compile each part")
     if measure.agg is Aggregation.RATIO:
         assert measure.numerator is not None and measure.denominator is not None
         num, den = _term(catalog, measure.numerator, as_of), _term(catalog, measure.denominator, as_of)
         return f"CAST({num} AS DOUBLE) / NULLIF({den}, 0)"
     assert measure.expr is not None
     return _agg(measure.agg, measure.expr)
+
+
+def _local(catalog: MetricCatalog, measure: Measure, dim: Dimension) -> bool:
+    """``dim`` is read on the measure's own rows: its cube, or a cube carrying every column of the
+    dimension (the debt cubes copy cube_sales's customer columns, so one customer is one member)."""
+    if dim.cube == measure.cube:
+        return True
+    needed = {dim.column, *(c for c in (dim.member, dim.display, dim.code) if c)}
+    needed |= {c for p in dim.exclude for c in sql_columns(catalog.predicates[p].sql)}
+    return needed <= catalog.cubes[measure.cube].columns
+
+
+def state_day(rng: DateRange | None, as_of: dt.date) -> dt.date:
+    """Day a state cube is read at: the last day of the asked period, else today (rulebook §2
+    "Đến hết ngày X": everything from the start of data to the end of that day)."""
+    return rng.end if rng is not None else as_of
+
+
+def source_sql(catalog: MetricCatalog, measure: Measure, rng: DateRange | None, as_of: dt.date) -> str:
+    """FROM item of the measure's cube: a state cube is its table macro called at ``state_day``."""
+    cube = catalog.cubes[measure.cube]
+    if cube.state:
+        return f"{cube.name}_at(DATE {_lit(state_day(rng, as_of))}) AS {ALIAS}"
+    return f"{cube.name} AS {ALIAS}"
 
 
 def _via_key(catalog: MetricCatalog, measure: Measure, dim: Dimension) -> str:
@@ -101,7 +127,7 @@ def filter_sql(catalog: MetricCatalog, measure: Measure, f: Filter) -> str:
     dim = catalog.dimensions[f.dimension]
     columns = [dim.column, *([dim.code] if dim.code else [])]
     match = " OR ".join(f"{c} = {_str_lit(f.value)}" for c in columns)
-    if dim.cube == measure.cube:
+    if _local(catalog, measure, dim):
         if dim.member is None:
             return f"({match})"
         # every row of the member the value names (e.g. all spellings of one customer)
@@ -139,7 +165,7 @@ def group_key(catalog: MetricCatalog, measure: Measure, group: GroupBy) -> Group
         return GroupKey(key, key, key, True)
     assert group.dimension is not None
     dim = catalog.dimensions[group.dimension]
-    if dim.cube == measure.cube:
+    if _local(catalog, measure, dim):
         if dim.member is not None:
             label = f"MIN({dim.display or dim.column})"    # one deterministic label per member
             return GroupKey(dim.member, label, f"MIN({dim.code})" if dim.code else label, False)
@@ -171,7 +197,7 @@ def _where(catalog: MetricCatalog, query: MetricQuery, measure: Measure, rng: Da
     where = _predicates(catalog, measure.filters, as_of)
     where += [filter_sql(catalog, measure, f) for f in query.filters]
     where += [_value_filter_sql(catalog, measure, v, as_of) for v in query.value_filters]
-    if rng is not None:
+    if rng is not None and not catalog.cubes[measure.cube].state:   # a state cube takes rng as its day
         column = time_column(catalog, measure.cube)
         if column is None:
             raise CompileError(f"measure {measure.name!r} has no time dimension")
@@ -189,7 +215,7 @@ def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | N
     measure = catalog.measures[query.measure]
     where = _where(catalog, query, measure, rng, as_of)
     value = measure_value(catalog, measure, as_of)
-    source = f"{measure.cube} AS {ALIAS}"
+    source = source_sql(catalog, measure, rng, as_of)
     if query.group_by is None:
         sql = f"SELECT {value} AS value FROM {source}"
         return f"{sql} WHERE {' AND '.join(where)}" if where else sql

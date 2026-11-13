@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from datamate.semantic.metadata import MetricCatalog
 
@@ -18,6 +18,11 @@ OUTPUTS = ("value", "top_k", "argmax", "argmin", "compare", "share_of_total", "h
 # The model's other answer: the shop does not record what the question needs (rulebook §7). It names
 # the concepts; code decides whether data absence is established (``semantic.absence``).
 UNANSWERABLE = "unanswerable"
+# Key order of a metric query, also the order guided decoding writes them in. ``output`` comes right after
+# ``reasoning`` in both answer shapes (query and absence claim), so writing the ``output`` key does not
+# commit the model to either: the value it picks (an output kind or ``unanswerable``) does.
+QUERY_KEYS = ("reasoning", "output", "measure", "filters", "value_filters", "time", "group_by", "k",
+              "compare", "having", "trend")
 GROUP_TIME_GRAINS = ("day", "week_mon", "month")
 COMPARE_OPS = ("difference", "pct_change", "ratio", "which_higher", "is_higher")
 NUMERIC_COMPARE_OPS = frozenset({"difference", "pct_change", "ratio"})
@@ -165,12 +170,12 @@ class MetricQuery:
     value_filters: tuple[ValueFilter, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
-        return {"reasoning": self.reasoning, "measure": self.measure,
+        return {"reasoning": self.reasoning, "output": self.output, "measure": self.measure,
                 "filters": [{"dimension": f.dimension, "value": f.value} for f in self.filters],
                 "value_filters": [v.to_dict() for v in self.value_filters],
                 "time": self.time.to_dict() if self.time else None,
                 "group_by": self.group_by.to_dict() if self.group_by else None,
-                "output": self.output, "k": self.k,
+                "k": self.k,
                 "compare": self.compare.to_dict() if self.compare else None,
                 "having": self.having.to_dict() if self.having else None, "trend": self.trend}
 
@@ -203,6 +208,35 @@ def parse_absence_claim(value: object, absent_concepts: Iterable[str]) -> Absenc
         if not isinstance(concept, str) or concept not in allowed:
             raise QueryError("invalid_query", f"{concept!r} is not a concept this shop lacks")
     return AbsenceClaim(raw["reasoning"], tuple(dict.fromkeys(needs)))  # pyright: ignore[reportUnknownArgumentType]
+
+
+# Bounds that vLLM's xgrammar backend does not support. With any of them in a guided-decoding schema, vLLM
+# falls back to the outlines backend, which compiles the schema to an automaton on one CPU thread: the
+# 600-character reasoning bound alone takes minutes, the GPU idles and requests time out. The bounds are
+# re-checked after decoding (parse_metric_query / parse_absence_claim reject what they forbid), so the
+# decoder gets the schema without them; max_tokens still bounds the reasoning.
+XGRAMMAR_UNSUPPORTED = frozenset({
+    "minLength", "maxLength", "pattern", "format",
+    "minItems", "maxItems", "uniqueItems", "contains", "minContains", "maxContains",
+    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+    "minProperties", "maxProperties", "propertyNames", "patternProperties",
+})
+
+
+def decoding_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """``schema`` without the keywords in ``XGRAMMAR_UNSUPPORTED`` (property names are kept, only
+    keywords are dropped), for guided decoding."""
+    def strip(node: Any, *, names: bool = False) -> Any:
+        if isinstance(node, Mapping):
+            items = cast(Mapping[str, Any], node).items()
+            if names:                                  # {"field name": subschema}
+                return {k: strip(v) for k, v in items}
+            return {k: strip(v, names=k in ("properties", "$defs", "definitions")) for k, v in items
+                    if k not in XGRAMMAR_UNSUPPORTED}
+        if isinstance(node, list):
+            return [strip(v) for v in cast(list[Any], node)]
+        return node
+    return cast(dict[str, Any], strip(schema))
 
 
 def answer_schema(available: Iterable[str], dimension_values: Mapping[str, Iterable[str]] | None = None,
@@ -473,19 +507,18 @@ def metric_query_schema(available: Iterable[str], dimension_values: Mapping[str,
         "type": "object",
         "properties": {
             "reasoning": {"type": "string", "maxLength": reasoning_max_chars},
+            "output": {"enum": list(OUTPUTS)},
             "measure": {"enum": measures},
             "filters": ({"type": "array", "items": {"anyOf": filter_items}} if filter_items
                         else {"type": "array", "maxItems": 0}),
             "time": {"anyOf": [{"type": "null"}, *variants]},
             "group_by": {"anyOf": group_items},
-            "output": {"enum": list(OUTPUTS)},
             "k": {"anyOf": [{"type": "null"}, {"type": "integer", "minimum": 1, "maximum": 100}]},
             "value_filters": {"type": "array", "items": value_filter},
             "compare": {"anyOf": [{"type": "null"}, compare]},
             "having": {"anyOf": [{"type": "null"}, having]},
             "trend": {"anyOf": [{"type": "null"}, {"enum": list(TRENDS)}]},
         },
-        "required": ["reasoning", "measure", "filters", "value_filters", "time", "group_by", "output", "k",
-                     "compare", "having", "trend"],
+        "required": list(QUERY_KEYS),
         "additionalProperties": False,
     }

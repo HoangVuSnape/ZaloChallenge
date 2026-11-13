@@ -18,6 +18,7 @@ Standard library only (urllib), so the dev environment needs no new package.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 STRUCTURED_MODES = ("guided_json", "structured_outputs", "response_format", "none")
+_log = logging.getLogger(__name__)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
@@ -148,26 +150,39 @@ class RemoteJsonModel:
         tries: list[dict[str, Any]] = []
         exchange: dict[str, Any] = {"url": self._url, "tries": tries}
         self.exchanges.append(exchange)
-        for attempt in range(self.settings.retries + 1):
+        n_tries = self.settings.retries + 1
+        for attempt in range(n_tries):
             request = urllib.request.Request(self._url, data=data, headers=headers, method="POST")
             started = time.perf_counter()
+            _log.debug("POST %s try %d/%d (%d bytes, timeout %.0f s)", self._url, attempt + 1, n_tries, len(data),
+                       self.settings.timeout_s)
             try:
                 with urllib.request.urlopen(request, timeout=self.settings.timeout_s) as response:
                     self.requests += 1
                     raw = response.read().decode("utf-8")
                     tries.append({"status": response.status, "latency_ms": _ms(started)})
                     exchange["response"] = json.loads(raw)
+                    usage = exchange["response"].get("usage") or {}
+                    _log.info("HTTP %d in %.1f s (prompt %s tok, completion %s tok)", response.status,
+                              _ms(started) / 1000, usage.get("prompt_tokens"), usage.get("completion_tokens"))
                     return exchange["response"]
             except urllib.error.HTTPError as err:
                 detail = err.read().decode("utf-8", "replace")[:2000]
                 tries.append({"status": err.code, "latency_ms": _ms(started), "error": detail})
+                _log.warning("HTTP %d on try %d/%d after %.1f s: %s", err.code, attempt + 1, n_tries,
+                             _ms(started) / 1000, detail[:300])
                 if err.code not in (408, 429, 500, 502, 503, 504):
                     raise RemoteError(f"HTTP {err.code} from {self._url}: {detail}") from err
                 last = RemoteError(f"HTTP {err.code}: {detail}")
             except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as err:
                 tries.append({"status": None, "latency_ms": _ms(started), "error": f"{type(err).__name__}: {err}"})
+                _log.warning("%s on try %d/%d after %.1f s: %s", type(err).__name__, attempt + 1, n_tries,
+                             _ms(started) / 1000, err)
                 last = err
-            time.sleep(min(2 ** attempt, 10))
+            if attempt + 1 < n_tries:
+                wait = min(2 ** attempt, 10)
+                _log.info("retrying in %d s", wait)
+                time.sleep(wait)
         raise RemoteError(f"no answer from {self._url} after {self.settings.retries + 1} tries: {last}")
 
     @staticmethod

@@ -31,7 +31,7 @@ from datamate.core.text import fold
 from datamate.linking import EntityCandidate
 from datamate.query.compiler import time_dimension
 from datamate.query.execute import SmeGold
-from datamate.query.metric_query import GROUP_TIME_GRAINS, UNANSWERABLE, answer_schema
+from datamate.query.metric_query import GROUP_TIME_GRAINS, QUERY_KEYS, UNANSWERABLE, answer_schema
 from datamate.semantic.metadata import MetricCatalog, RuleRef
 
 TRUNCATION_ORDER = ("few_shot", "rulebook", "profile")
@@ -194,7 +194,9 @@ def _example_fits(example: FewShotExample, available: set[str], dims: set[str], 
 
 
 def _example_text(example: FewShotExample, reasoning_max_chars: int) -> str:
-    query = dict(example.query)
+    # Pools labelled before QUERY_KEYS moved ``output`` keep the old key order; show the schema's order.
+    query = {k: example.query[k] for k in QUERY_KEYS if k in example.query}
+    query |= {k: v for k, v in example.query.items() if k not in query}
     if isinstance(query.get("reasoning"), str):
         query["reasoning"] = query["reasoning"][:reasoning_max_chars]
     return f"Câu hỏi: {example.question}\nJSON: {json.dumps(query, ensure_ascii=False, separators=(',', ':'))}"
@@ -271,7 +273,19 @@ INSTRUCTION = (
     "tổng), having_count (đếm thành viên đạt ngưỡng; as_share cho tỉ lệ), is_monotonic (tăng/giảm đều theo "
     "time_grain).\n"
     "- time: thời gian tương đối (hôm qua, tuần trước, tháng này, N ngày gần nhất...) giữ ở dạng nhãn, "
-    "không tự đổi ra ngày."
+    "không tự đổi ra ngày.\n"
+    "- compare hai kỳ: time chỉ là kỳ được hỏi, compare.against là kỳ đem so; hai kỳ không chung ngày nào, "
+    "không gộp cả hai kỳ vào time. Ví dụ: \"tháng 10/2025 so với tháng trước\" → time {kind month, month 10, "
+    "year 2025}, against {kind month, month 9, year 2025}; \"từ đầu tháng này đến nay so với cùng kỳ tháng "
+    "trước\" → time {kind this_month}, against {kind last_month}; \"N ngày từ ngày X so với N ngày ngay trước\" "
+    "→ time {kind range, start X, end X+N-1}, against {kind preceding}; \"Tết năm nay so với Tết năm trước\" "
+    "→ time {kind holiday, name Tết, year Y}, against {kind holiday, name Tết, year Y-1}.\n"
+    "- số còn lại tại một ngày (còn nợ, số khách còn nợ, tuổi nợ \"đến hết ngày X\"): time {kind until, date X}; "
+    "không nêu ngày thì time null (tính đến hôm nay). Nợ thêm, trả nợ, thu nợ trong tháng là số trong kỳ: "
+    "time là kỳ đó.\n"
+    "Dạng JSON (metric query): {\"reasoning\":\"...\",\"output\":\"value\",\"measure\":\"doanh_thu\","
+    "\"filters\":[],\"value_filters\":[],\"time\":{\"kind\":\"month\",\"month\":4,\"year\":2026},"
+    "\"group_by\":null,\"k\":null,\"compare\":null,\"having\":null,\"trend\":null}"
 )
 
 
@@ -350,8 +364,9 @@ def build_context(question: str, as_of_date: dt.date, gold: SmeGold, rulebook: s
             "Catalog của shop (chỉ những gì shop có dữ liệu):", catalog_text(gold, available, dims, shown)]
     tail: list[str] = []
     if absent:
-        tail += ['Shop không ghi các khái niệm sau; câu hỏi cần chúng thì trả {"reasoning": "...", '
-                 '"output": "unanswerable", "needs": [...]}:', ", ".join(absent)]
+        tail += ["Shop không ghi các khái niệm sau. Chỉ khi câu hỏi bắt buộc cần một khái niệm trong danh sách "
+                 "này mới trả output \"unanswerable\" với needs là các khái niệm đó; câu hỏi tính được từ "
+                 "catalog ở trên thì luôn trả metric query:", ", ".join(absent)]
     question_part = f"Câu hỏi: {question}"
     profile: str | None = profile_text(gold, dims)
 

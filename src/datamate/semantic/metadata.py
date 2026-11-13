@@ -263,6 +263,7 @@ class Aggregation(StrEnum):
     MIN = "min"
     MAX = "max"
     RATIO = "ratio"
+    BUNDLE = "bundle"   # several measures answered together as one list, in ``parts`` order
 
 
 ANSWER_TYPES = frozenset({"number", "percent", "string", "boolean", "date", "list", "table"})
@@ -299,6 +300,9 @@ class Cube:
     key: str | None = None      # column identifying one row of a master cube; other cubes filter through it
     order_key: str | None = None  # order id column of a line-grain cube: order-level value filters group by it
     name_key: str | None = None   # name column of a master cube; fact rows without ``key`` join on it instead
+    # A state cube holds what is true at the end of one day (còn nợ đến hết ngày X): it is the table macro
+    # ``<name>_at(at DATE)``; a time label picks ``at`` (its last day) instead of filtering rows.
+    state: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,6 +346,7 @@ class AnswerFormat:
     type: str
     round: int | None
     rounding: str
+    ranked_table: str | None = None   # top_k answers a table (member, this column) instead of a list of members
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,6 +364,7 @@ class Measure:
     rule: RuleRef | None
     synonyms: tuple[str, ...]
     description: str = ""       # short Vietnamese meaning shown to the model (answer-path context)
+    parts: tuple[str, ...] = ()   # BUNDLE: the measures computed, in answer order
 
     def requirement_sets(self) -> tuple[tuple[str, ...], ...]:
         """Alternative concept sets, any one of which makes the measure computable."""
@@ -420,7 +426,7 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
     for name, raw in _mapping(data["cubes"], "cubes").items():
         where = f"cubes.{name}"
         body = _mapping(raw, where)
-        _keys(body, where, {"grain", "columns"}, {"key", "order_key", "name_key"})
+        _keys(body, where, {"grain", "columns"}, {"key", "order_key", "name_key", "state"})
         grain = _str(body["grain"], where)
         if grain not in vocabulary.grains:
             raise MetadataError(f"{where}.grain: unknown grain {grain!r}")
@@ -432,7 +438,10 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
                 raise MetadataError(f"{where}.{part}: {keys[part]!r} is not a column of the cube")
         if keys["name_key"] is not None and keys["key"] is None:
             raise MetadataError(f"{where}.name_key: needs a key")
-        cubes[name] = Cube(name, grain, columns, keys["key"], keys["order_key"], keys["name_key"])
+        state = body.get("state", False)
+        if not isinstance(state, bool):
+            raise MetadataError(f"{where}.state: expected true or false")
+        cubes[name] = Cube(name, grain, columns, keys["key"], keys["order_key"], keys["name_key"], state)
     all_columns = frozenset().union(*(c.columns for c in cubes.values()))
 
     def concepts(value: object, where: str) -> tuple[str, ...]:
@@ -503,12 +512,19 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
         body = _mapping(raw, where)
         _keys(body, where, {"cube", "agg", "requires", "answer"},
               {"expr", "numerator", "denominator", "filters", "fallback_requires", "rule", "synonyms",
-               "description"})
+               "description", "parts"})
         cube = cube_of(body["cube"], f"{where}.cube")
         agg = _agg(body["agg"], f"{where}.agg")
         expr: str | None = None
         numerator = denominator = None
-        if agg is Aggregation.RATIO:
+        parts: tuple[str, ...] = ()
+        if agg is Aggregation.BUNDLE:
+            if "expr" in body or "numerator" in body or "denominator" in body or "parts" not in body:
+                raise MetadataError(f"{where}: bundle needs parts only")
+            parts = _str_list(body["parts"], f"{where}.parts")
+            if len(parts) < 2:
+                raise MetadataError(f"{where}.parts: a bundle has two or more measures")
+        elif agg is Aggregation.RATIO:
             if "expr" in body or "numerator" not in body or "denominator" not in body:
                 raise MetadataError(f"{where}: ratio needs numerator and denominator, not expr")
             terms: list[AggTerm] = []
@@ -529,7 +545,7 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
             expr = _str(body["expr"], f"{where}.expr")
             _check_columns(expr, cube, f"{where}.expr")
         ab = _mapping(body["answer"], f"{where}.answer")
-        _keys(ab, f"{where}.answer", {"type"}, {"round", "rounding"})
+        _keys(ab, f"{where}.answer", {"type"}, {"round", "rounding", "ranked_table"})
         atype = _str(ab["type"], f"{where}.answer.type")
         if atype not in ANSWER_TYPES:
             raise MetadataError(f"{where}.answer.type: unknown {atype!r}")
@@ -546,9 +562,19 @@ def load_metrics(vocabulary: Vocabulary, path: Path | None = None) -> MetricCata
             name=name, cube=cube.name, agg=agg, expr=expr, numerator=numerator, denominator=denominator,
             filters=filters(body.get("filters"), f"{where}.filters", cube),
             requires=concepts(body["requires"], f"{where}.requires"), fallback_requires=fallback,
-            answer=AnswerFormat(atype, rnd, rounding), rule=_rule(body.get("rule"), f"{where}.rule"),
+            answer=AnswerFormat(atype, rnd, rounding,
+                                _str(ab["ranked_table"], f"{where}.answer.ranked_table") if "ranked_table" in ab
+                                else None),
+            rule=_rule(body.get("rule"), f"{where}.rule"),
             synonyms=_str_list(body.get("synonyms"), f"{where}.synonyms"), description=_description(body, where),
+            parts=parts,
         )
+    for name, m in measures.items():
+        for part in m.parts:
+            if part not in measures or measures[part].agg is Aggregation.BUNDLE:
+                raise MetadataError(f"measures.{name}.parts: {part!r} is not a plain measure")
+        if m.parts and m.answer.type != "list":
+            raise MetadataError(f"measures.{name}.answer.type: a bundle answers a list")
     return MetricCatalog(cubes, predicates, dimensions, measures)
 
 

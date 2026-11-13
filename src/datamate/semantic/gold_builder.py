@@ -21,7 +21,7 @@ from datamate.semantic.gold import ColumnSource, GoldAvailability, GoldColumn, G
 from datamate.semantic.metadata import Vocabulary
 from datamate.semantic.vn_sql import date_sql, fold_sql, number_sql, register_vn_functions
 
-BUILT_TABLES = ("gold_order_line", "gold_order", "gold_product", "gold_customer")
+BUILT_TABLES = ("gold_order_line", "gold_order", "gold_product", "gold_customer", "gold_payment")
 _DATETIME_FORMATS = "['%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%d/%m/%Y']"
 
 
@@ -404,6 +404,25 @@ def _master_sql(table: str, binding: GoldBinding, spec: GoldSpec, avail: GoldAva
             f"WHERE _first = 1")
 
 
+def _payment_sql(binding: GoldBinding, spec: GoldSpec, avail: GoldAvailability, vocab: Vocabulary) -> str | None:
+    """``gold_payment``: one row per payment of an order, from the payment book; rows without an order
+    id, a moment or an amount are not payments (totals, blank lines)."""
+    if binding.payment_source is None:
+        return None
+    s = binding.sources[binding.payment_source]
+    cols = _Columns(spec, "gold_payment", avail)
+
+    def expr(column: GoldColumn, source: ColumnSource) -> str | None:
+        if source.kind == "derive" and source.name == "row_number":
+            return "CAST(ROW_NUMBER() OVER (ORDER BY _src, _ord) AS VARCHAR)"
+        c = s.col(source.name) if source.kind == "from" else None
+        return cast_sql(q(c), column.type, s.mark(source.name), q(SHEET_YEAR)) if c is not None else None
+
+    required = " AND ".join(f"{q(c)} IS NOT NULL" for c in spec.tables["gold_payment"].required)
+    return (f"SELECT * FROM (SELECT\n    {cols.select(expr)}\nFROM ({data_rows_sql(s, _total_row(vocab))}))\n"
+            f"WHERE {required}")
+
+
 def build_gold(con: duckdb.DuckDBPyConnection, binding: GoldBinding, spec: GoldSpec,
                vocab: Vocabulary) -> GoldAvailability:
     """Create the gold sales and master tables the binding supports; returns what is available.
@@ -434,6 +453,11 @@ def build_gold(con: duckdb.DuckDBPyConnection, binding: GoldBinding, spec: GoldS
             built.discard(table)
             continue
         _ = con.execute(f"CREATE OR REPLACE TABLE {table} AS {sql}")
+    payments = _payment_sql(binding, spec, avail, vocab) if "gold_payment" in built else None
+    if payments is None:
+        built.discard("gold_payment")
+    else:
+        _ = con.execute(f"CREATE OR REPLACE TABLE gold_payment AS {payments}")
     # Only the sales and master tables are built so far: report the others as unavailable.
     return GoldAvailability({k: v for k, v in avail.columns.items() if k.partition(".")[0] in built},
                             frozenset(built))

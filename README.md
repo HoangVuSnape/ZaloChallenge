@@ -74,6 +74,7 @@ The agent reads `/data/data/<business_id>/` (data files + `README.md`), the spli
 | [`docs/00_reviews/Rule_submission.md`](docs/00_reviews/Rule_submission.md) | Official technical rules (models, offline, compute, reproducibility) |
 | [`docs/00_reviews/Docker_guideline.md`](docs/00_reviews/Docker_guideline.md) | Official Docker guide: image contents, logs, `predict.sh`, scoring command |
 | [`docs/00_reviews/01_open_questions.md`](docs/00_reviews/01_open_questions.md) | Ambiguities and their resolutions |
+| [`docs/06_research/00_datamate_model_scan_brief.md`](docs/06_research/00_datamate_model_scan_brief.md) | Brief cho agent khảo sát model phù hợp với DataMate |
 | [`docs/00_reviews/00_documentation_guidelines.md`](docs/00_reviews/00_documentation_guidelines.md) | How to write docs in this repo |
 | `docs/00_reviews/assets/` | Original official PDFs and images |
 | `data/` | Competition data (git-ignored, see below) |

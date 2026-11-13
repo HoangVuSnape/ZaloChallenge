@@ -123,6 +123,8 @@ class Tracer:
         label = self.labels.get(qid) or {}
         trace = {
             "id": qid, "business_id": question.get("business_id"), "question": question.get("question"),
+            # set when the run read a rewritten text (eval_train --normalized): the original wording
+            "question_raw": question.get("question_raw"),
             "as_of_date": question.get("as_of_date"),
             "failed_at": where, "points": points,
             "submitted": submission, "reference": ref, "answer_before_calibrator": log.get("answer_raw"),

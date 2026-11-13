@@ -66,6 +66,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                             count_tokens=model.count_tokens)
     settings = RunSettings(k=args.k, deadline_s=args.deadline_s, reserve_s=args.reserve_s, context=context)
     pool = FewShotPool.load(args.few_shot_pool) if args.few_shot_pool.exists() else None
+    if pool is None and args.few_shot_k > 0:
+        # Not fatal (a crash scores nothing), but prompts without examples answer far worse.
+        _ = sys.stderr.write(f"datamate: WARNING few-shot pool {args.few_shot_pool} not found; "
+                             "prompts carry no examples\n")
     calibrator = Calibrator.load(args.calibrator) if args.calibrator.exists() else None
     record = {**entry.record(), "model_load_s": load_s,
               "engine": {k: v for k, v in dataclasses.asdict(model.settings).items()}}

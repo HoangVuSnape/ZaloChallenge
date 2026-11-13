@@ -37,6 +37,7 @@ from datamate.query.time_labels import (
 from datamate.semantic.absence import DataEvidence
 from datamate.semantic.gold import GoldAvailability, GoldSpec, load_gold
 from datamate.semantic.metadata import (
+    Aggregation,
     AnswerFormat,
     Measure,
     MetricCatalog,
@@ -104,8 +105,14 @@ class SmeGold:
     def available_measures(self) -> list[str]:
         """Measures whose cube exists and whose concepts this SME's gold covers (the available catalog)."""
         views, covered = self.views(), self.covered_concepts()
-        return [name for name, m in self.catalogs.metrics.measures.items()
-                if m.cube in views and any(set(req) <= covered for req in m.requirement_sets())]
+        measures = self.catalogs.metrics.measures
+
+        def computable(m: Measure) -> bool:
+            if m.parts:
+                return all(computable(measures[p]) for p in m.parts)
+            return m.cube in views and any(set(req) <= covered for req in m.requirement_sets())
+
+        return [name for name, m in measures.items() if computable(m)]
 
     def available_dimensions(self) -> list[str]:
         """Entity dimensions (not time) whose cube exists and whose concepts are covered."""
@@ -197,10 +204,18 @@ def _data_span(con: duckdb.DuckDBPyConnection, cube: str, column: str, as_of: dt
     return (None, None) if row is None else (row[0], row[1])
 
 
+def _overlaps(a: DateRange, b: DateRange) -> bool:
+    a_start = a.start or dt.date.min
+    b_start = b.start or dt.date.min
+    return a_start <= b.end and b_start <= a.end
+
+
 def _span_failure(gold: SmeGold, measure: Measure, rng: DateRange, as_of: dt.date) -> Failure | None:
     """Rulebook §7: a period entirely outside the shop's data is not 0."""
     column = time_column(gold.catalogs.metrics, measure.cube)
     assert column is not None
+    if gold.catalogs.metrics.cubes[measure.cube].state:
+        rng = DateRange(None, rng.end)    # a state is read at the period's last day, from the start of data
     first, last = _data_span(gold.con, measure.cube, column, as_of)
     if first is None or last is None:
         return Failure("empty", f"{measure.cube} has no row up to {as_of}", time_range=rng)
@@ -214,10 +229,20 @@ def _span_failure(gold: SmeGold, measure: Measure, rng: DateRange, as_of: dt.dat
 
 
 def _grouped_answer(query: MetricQuery, rows: list[tuple[Any, ...]], rulebook: str,
-                    display: Mapping[str, str] | None = None) -> tuple[str, Any]:
-    """``display``: the grouped dimension's answer labels for coded members (``size_l`` -> "Size L")."""
+                    display: Mapping[str, str] | None = None, measure: Measure | None = None) -> tuple[str, Any]:
+    """``display``: the grouped dimension's answer labels for coded members (``size_l`` -> "Size L").
+
+    A measure with ``answer.ranked_table`` answers top_k as a table: the grouped dimension, then the value
+    (rulebook §9 ``table``, e.g. columns ``khach_hang``, ``so_tien_no``).
+    """
     display = display or {}
     labels = [display.get(str(r[0]), str(r[0])) for r in rows]
+    if (query.output == "top_k" and measure is not None and measure.answer.ranked_table
+            and query.group_by is not None and query.group_by.dimension):
+        check_format_rule("table", rulebook)
+        values = [format_value(float(r[1]), measure.answer, rulebook) for r in rows]
+        return "table", {"columns": [query.group_by.dimension, measure.answer.ranked_table],
+                         "rows": [[label, value] for label, value in zip(labels, values)]}
     if query.output == "top_k":
         check_format_rule("list", rulebook)
         return "list", labels
@@ -280,6 +305,11 @@ def _compare(gold: SmeGold, query: MetricQuery, rng: DateRange | None, as_of: dt
             other_rng = resolve_compared_period(query.time, rng, cmp, as_of, rulebook, calendar)
         except TimeLabelError as err:
             return Failure(err.kind, err.detail, time_range=rng)
+        if _overlaps(rng, other_rng):
+            # Two periods of one comparison never share a day: an overlap is a mislabelled query
+            # (e.g. the asked period spanning both months), whose number would be wrong.
+            return Failure("invalid_query", f"asked period {rng.to_dict()} overlaps the compared period "
+                           f"{other_rng.to_dict()}", time_range=rng)
         if failure := _span_failure(gold, measure, other_rng, as_of):
             return Failure(failure.kind, f"compared period: {failure.detail}", time_range=rng,
                            data_absence=failure.data_absence)
@@ -396,6 +426,37 @@ def _having(query: MetricQuery, rows: list[tuple[Any, ...]], rng: DateRange | No
         return Failure(err.kind, err.detail, sql, rng)
 
 
+def _bundle(gold: SmeGold, query: MetricQuery, measure: Measure, rng: DateRange | None, as_of: dt.date,
+            rulebook: str) -> Executed | Failure:
+    """A bundle measure (``[nợ thêm, trả nợ]``): every part as a ``value`` over the same filters and
+    period, in ``parts`` order. Only ``value`` makes sense for a list of several measures."""
+    if query.output != "value" or query.group_by is not None or query.compare is not None:
+        return Failure("invalid_query", f"{measure.name!r} answers a list of values: output must be value",
+                       time_range=rng)
+    metrics = gold.catalogs.metrics
+    values: list[int | float] = []
+    sqls: list[str] = []
+    raws: list[float] = []
+    for name in measure.parts:
+        part = metrics.measures[name]
+        if rng is not None and time_column(metrics, part.cube) is None:
+            return Failure("invalid_query", f"part {name!r} takes no time label", time_range=rng)
+        scalar = _scalar(gold, dataclasses.replace(query, measure=name), rng, as_of)
+        if isinstance(scalar, Failure):
+            return scalar
+        try:
+            values.append(format_value(scalar.value, part.answer, rulebook))
+        except FormatError as err:
+            return Failure(err.kind, err.detail, scalar.sql, rng)
+        sqls.append(scalar.sql)
+        raws.append(scalar.value)
+    try:
+        check_format_rule("list", rulebook)
+    except FormatError as err:
+        return Failure(err.kind, err.detail, ";\n".join(sqls), rng)
+    return Executed("list", values, ";\n".join(sqls), raws, rng)
+
+
 def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, as_of_date: dt.date, rulebook: str,
                          calendar: Calendar | None = None) -> Executed | Failure:
     """Validate, resolve time, compile, run and format one metric query. Never raises for bad input."""
@@ -422,6 +483,8 @@ def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, 
         if failure := _span_failure(gold, measure, rng, as_of_date):
             return failure
 
+    if measure.agg is Aggregation.BUNDLE:
+        return _bundle(gold, query, measure, rng, as_of_date, rulebook)
     if query.output == "compare":
         return _compare(gold, query, rng, as_of_date, rulebook, calendar)
     if query.output == "share_of_total":
@@ -453,7 +516,7 @@ def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, 
     try:
         grouped = query.group_by.dimension if query.group_by is not None else None
         display = metrics.dimensions[grouped].labels if grouped else None
-        atype, value = _grouped_answer(query, rows, rulebook, display)
+        atype, value = _grouped_answer(query, rows, rulebook, display, measure)
     except FormatError as err:
         return Failure(err.kind, err.detail, sql, rng)
     return Executed(atype, value, sql, [list(r[:2]) for r in rows], rng)

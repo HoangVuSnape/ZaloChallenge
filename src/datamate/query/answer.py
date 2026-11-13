@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from datamate.query.metric_query import (
     AbsenceClaim,
     Filter,
     QueryError,
+    decoding_schema,
     parse_absence_claim,
     parse_metric_query,
 )
@@ -122,6 +124,10 @@ class _Attempt:
         return None
 
 
+# INFO: which step a question is in (progress); DEBUG: what each step produced (full run log).
+_log = logging.getLogger(__name__)
+
+
 def _generate(model: ConstrainedModel, prompts: list[str], schemas: list[Mapping[str, Any]]
               ) -> list[tuple[str, float | None]]:
     many = getattr(model, "generate_many", None)
@@ -158,6 +164,7 @@ def _run(attempt: _Attempt, gold: SmeGold, candidates: list[EntityCandidate], al
         attempt.result = Failure("invalid_query", f"model output is not JSON: {err}")
     except Exception as err:  # noqa: BLE001 - one question must never stop the run
         attempt.result = Failure("error", f"{type(err).__name__}: {err}")
+        _log.warning("variant %d: execution raised", attempt.variant, exc_info=True)
 
 
 def _vote(attempts: list[_Attempt]) -> tuple[_Attempt, float]:
@@ -196,11 +203,13 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
     timings: dict[str, int] = {}
     clock = time.perf_counter()
 
-    def lap(step: str) -> None:
+    def lap(step: str) -> int:
         nonlocal clock
         now = time.perf_counter()
-        timings[step] = timings.get(step, 0) + int(round((now - clock) * 1000))
+        ms = int(round((now - clock) * 1000))
+        timings[step] = timings.get(step, 0) + ms
         clock = now
+        return ms
 
     try:
         prompts: list[str] = []
@@ -209,11 +218,16 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
         for v in range(max(1, k)):
             # Odd variants read the raw question when a normalised one differs; few-shot order rotates.
             text = question if two_texts and v % 2 else (normalized_question or question)
+            _log.info("%s step linking (variant %d)", qid, v)
             candidates = gold.entity_index().candidates(text, link_params)
-            lap("linking")
+            ms = lap("linking")
+            _log.debug("%s linking done in %d ms: %s", qid, ms,
+                       [(c.dimension, c.value, round(c.score, 3)) for c in candidates])
+            _log.info("%s step context", qid)
             ctx = build_context(text, as_of_date, gold, rulebook, candidates, pool=pool, business_id=business_id,
                                 params=context_params, variant=v // 2 if two_texts else v)
-            lap("context")
+            ms = lap("context")
+            _log.debug("%s context done in %d ms: %s", qid, ms, ctx.log())
             if v == 0:
                 log["entity_candidates"] = [{"dimension": c.dimension, "value": c.value, "score": c.score,
                                              "provenance": c.provenance} for c in candidates]
@@ -222,23 +236,40 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
                 continue                       # greedy decoding: the same prompt gives the same output
             prompts.append(ctx.prompt)
             setups.append((candidates, ctx))
+        _log.info("%s step model: %d prompt(s), waiting for the model", qid, len(prompts))
+        for n, p in enumerate(prompts):
+            _log.debug("%s prompt %d (%d chars):\n%s", qid, n, len(p), p)
         try:
-            outputs = _generate(model, prompts, [ctx.schema for _, ctx in setups])
+            # xgrammar-compatible: bounds are re-checked by the parser, see decoding_schema
+            outputs = _generate(model, prompts, [decoding_schema(ctx.schema) for _, ctx in setups])
         except Exception as err:  # noqa: BLE001 - endpoint down, timeout, engine error: abstain this question
-            lap("model")
+            ms = lap("model")
+            _log.warning("%s model failed after %.1f s: %s: %s", qid, ms / 1000, type(err).__name__, err)
             raise _ModelError(f"{type(err).__name__}: {err}") from err
-        lap("model")
+        ms = lap("model")
+        _log.info("%s model answered in %.1f s", qid, ms / 1000)
+        for n, (raw, logprob) in enumerate(outputs):
+            _log.debug("%s model output %d (mean logprob %s):\n%s", qid, n, logprob, raw)
+        _log.info("%s step execute", qid)
         for v, ((candidates, ctx), (raw, logprob)) in enumerate(zip(setups, outputs, strict=True)):
             attempt = _Attempt(v, raw, mean_logprob=logprob)
             _run(attempt, gold, candidates, ctx.allowed, list(ctx.available), list(ctx.absent), link_params,
                  as_of_date, rulebook, calendar)
             attempts.append(attempt)
-        lap("execute")
+            res = attempt.result
+            _log.debug("%s variant %d metric query: %s", qid, v, json.dumps(attempt.query, ensure_ascii=False))
+            if isinstance(res, Executed):
+                _log.debug("%s variant %d SQL:\n%s\n-> %s", qid, v, res.sql, res.raw_output)
+            elif res is not None:
+                _log.debug("%s variant %d failed: %s (SQL: %s)", qid, v, res.reason, res.sql)
+        ms = lap("execute")
+        _log.debug("%s execute done in %d ms", qid, ms)
         winner, agreement = _vote(attempts)
     except _ModelError as err:
         winner = _Attempt(0, None, result=Failure("model_error", str(err)))
         attempts = [winner]
     except Exception as err:  # noqa: BLE001 - one question must never stop the run
+        _log.warning("%s raised", qid, exc_info=True)
         winner = _Attempt(0, None, result=Failure("error", f"{type(err).__name__}: {err}"))
         attempts = attempts or [winner]
 

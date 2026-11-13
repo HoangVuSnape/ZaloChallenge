@@ -146,6 +146,12 @@ class TestComparePeriods(Case):
         dec = {"kind": "month", "month": 12, "year": 2024}
         self.expect_failure(cmp("pct_change", dec, time=JAN), "out_of_data_range")
 
+    def test_overlapping_periods_abstain_instead_of_a_number(self):
+        # The model put both months in time (Feb..Mar) and compared with Feb: a wrong number, abstain.
+        both = {"kind": "range", "start": "2025-02-01", "end": "2025-03-31"}
+        self.expect_failure(cmp("pct_change", FEB, time=both), "invalid_query")
+        self.expect_failure(cmp("pct_change", MAR, time=MAR), "invalid_query")       # same period twice
+
     def test_changed_sign_rule_is_a_hard_abstain(self):
         changed = RULEBOOK.replace("giảm thì ra số âm", "luôn ra số dương")
         self.expect_failure(cmp("pct_change", FEB, time=MAR), "rule_changed", rulebook=changed)

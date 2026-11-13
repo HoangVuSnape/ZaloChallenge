@@ -311,6 +311,7 @@ concepts:
   payment_time:
     type: datetime
     readme: ['thoi diem thu']
+    header: [ngay_gio_thu, thoi_gian_thu, thoi_diem_thu, ngay_thu, gio_thu, ngay_tra_tien]
   payment_amount:
     type: money
     readme: ['^so tien$', 'so tien tra lan do']                          # 10 (notes)

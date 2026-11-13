@@ -19,6 +19,7 @@ FORMAT_RULES: dict[str, RuleRef] = {
     "list": RuleRef("9", "list", ("mang json", "co thu tu")),
     "date": RuleRef("9", "date", ("yyyy mm dd", "yyyy mm")),
     "boolean": RuleRef("9", "boolean", ("true", "false")),
+    "table": RuleRef("9", "table", ("columns", "rows", "o so la json number")),
 }
 # Rulebook §1 rows a comparison relies on (sign and direction of the result).
 COMPARE_RULES: dict[str, RuleRef] = {

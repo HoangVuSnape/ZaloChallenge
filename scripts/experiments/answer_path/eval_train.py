@@ -30,6 +30,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import json
+import logging
 import statistics
 import time
 import uuid
@@ -38,6 +39,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from scripts.experiments.answer_path.run_logging import RunLogging
 from scripts.experiments.answer_path.trace import RecordingModel, Tracer
 from scripts.experiments.answer_path.label_train_queries import (
     HOLDOUT,
@@ -49,6 +51,7 @@ from scripts.experiments.answer_path.label_train_queries import (
 )
 
 OUT_DIR = ROOT / "data" / "derived" / "answer_path_eval"
+_log = logging.getLogger("scripts.experiments.answer_path.eval_train")
 RESOURCES = ROOT / "src" / "datamate" / "resources"
 
 
@@ -127,6 +130,31 @@ def _sha(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
 
 
+def read_ids(path: Path) -> list[str]:
+    """Question ids, one per line; blank lines and ``#`` comments skipped."""
+    lines = (line.split("#", 1)[0].strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return [line for line in lines if line]
+
+
+def select_ids(questions: Sequence[Mapping[str, Any]], ids: Sequence[str], split: Path) -> list[dict[str, Any]]:
+    """The questions of ``ids``, in split order; an id the split does not hold stops the run."""
+    wanted = set(ids)
+    missing = wanted - {q["id"] for q in questions}
+    if missing:
+        raise SystemExit(f"{len(missing)} ids are not in {split} (or filtered out): {sorted(missing)[:5]}")
+    return [dict(q) for q in questions if q["id"] in wanted]
+
+
+def with_normalized_text(questions: Sequence[Mapping[str, Any]], normalized: Iterable[Mapping[str, Any]],
+                         source: Path) -> list[dict[str, Any]]:
+    """Same ids, ``question`` replaced by ``normalized_question``; the original kept as ``question_raw``."""
+    texts = {r["id"]: r.get("normalized_question") for r in normalized}
+    missing = [q["id"] for q in questions if not texts.get(q["id"])]
+    if missing:
+        raise SystemExit(f"{len(missing)} questions have no normalized_question in {source}: {missing[:5]}")
+    return [{**q, "question": texts[q["id"]], "question_raw": q["question"]} for q in questions]
+
+
 def main(argv: Sequence[str] | None = None) -> Path:
     parser = argparse.ArgumentParser(description="Run the answer path on a train split and score it.")
     _ = parser.add_argument("--split", type=Path)
@@ -136,6 +164,16 @@ def main(argv: Sequence[str] | None = None) -> Path:
     _ = parser.add_argument("--calibrator", type=Path, help="calibrator JSON to apply (soft abstain)")
     _ = parser.add_argument("--business", nargs="*")
     _ = parser.add_argument("--limit", type=int)
+    _ = parser.add_argument("--ids", type=Path,
+                            help="file of question ids (one per line, '#' comments): run exactly these")
+    _ = parser.add_argument("--normalized", type=Path,
+                            help="questions.jsonl holding normalized_question per id: the model reads that text "
+                                 "instead of question (the original is kept as question_raw in traces)")
+    _ = parser.add_argument("--tag", default="", help="suffix of the run folder name, e.g. raw / normalized")
+    _ = parser.add_argument("--verbose", action="store_true",
+                            help="terminal shows DEBUG too (prompts, raw outputs, SQL); run.log always has it")
+    _ = parser.add_argument("--stall-s", type=float, default=30.0,
+                            help="warn when no progress line arrives for this many seconds")
     _ = parser.add_argument("--k", type=int, default=1)
     _ = parser.add_argument("--token-budget", type=int, default=4000)
     _ = parser.add_argument("--reasoning-max-chars", type=int, default=600)
@@ -168,7 +206,11 @@ def main(argv: Sequence[str] | None = None) -> Path:
     split = split_dir(args.split)
     refs = {a["id"]: a for a in _jsonl(split / "answers.jsonl")}
     questions = [q for q in _jsonl(split / "questions.jsonl") if not args.business or q["business_id"] in args.business]
+    if args.ids:
+        questions = select_ids(questions, read_ids(args.ids), split)
     questions = questions[: args.limit] if args.limit else questions
+    if args.normalized:
+        questions = with_normalized_text(questions, _jsonl(args.normalized), args.normalized)
     labels = {r["id"]: r for r in _jsonl(args.labels / "labels.jsonl")} if args.labels else {}
 
     started = time.monotonic()
@@ -213,23 +255,30 @@ def main(argv: Sequence[str] | None = None) -> Path:
 
     pool_path = args.few_shot_pool or (args.labels / "few_shot_pool.jsonl" if args.labels else None)
     pool = FewShotPool.load(pool_path) if pool_path and pool_path.exists() else None
+    if pool is None and args.few_shot_k > 0:
+        _log.warning("no few-shot pool (%s): prompts carry no examples; pass --few-shot-pool or --labels",
+                     pool_path or "none given")
     calibrator = Calibrator.load(args.calibrator) if args.calibrator else None
     ctx = ContextParams(token_budget=args.token_budget, reasoning_max_chars=args.reasoning_max_chars,
                         few_shot_k=args.few_shot_k, max_candidates=args.max_candidates,
                         **({"count_tokens": count_tokens} if count_tokens else {}))
     settings = RunSettings(k=args.k, deadline_s=float("inf"), context=ctx)
 
-    run_dir = args.out / f"{dt.datetime.now(dt.UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
+    run_dir = args.out / (f"{dt.datetime.now(dt.UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
+                          + (f"-{args.tag}" if args.tag else ""))
     result_dir = run_dir / "result"
     run_dir.mkdir(parents=True, exist_ok=True)
     progress = (run_dir / "progress.log").open("a", encoding="utf-8")
+    logs_on = RunLogging(run_dir, console_level=logging.DEBUG if args.verbose else logging.INFO,
+                         stall_s=args.stall_s)
 
     def say(line: str) -> None:
-        print(line, flush=True)
-        _ = progress.write(line + "\n")
+        _log.info(line)                       # terminal + run.log
+        _ = progress.write(line + "\n")       # short summary file, as before
         progress.flush()
 
     say(f"run {run_dir.name}: {len(questions)} questions of {split}, model {model_record.get('name')}")
+    say(f"full log: {logs_on.path}")
     recorder = RecordingModel(model)
     tracer = Tracer(run_dir / "traces", refs, score, recorder, labels)
     done = [0]
@@ -238,9 +287,11 @@ def main(argv: Sequence[str] | None = None) -> Path:
         tracer(q, sub, log)
         done[0] += 1
         row = tracer.rows[-1]
-        if row["failed_at"] != "ok" or done[0] % 25 == 0:
-            say(f"  {done[0]}/{len(questions)} {row['id']} {row['failed_at']}"
-                f"{' (' + str(row['reason_kind']) + ')' if row['reason_kind'] else ''}")
+        ref = refs.get(q["id"], {})
+        say(f"  {done[0]}/{len(questions)} {row['id']} {row['failed_at']}"
+            f"{' (' + str(row['reason_kind']) + ')' if row['reason_kind'] else ''}"
+            f" | got {json.dumps(sub.get('answer', sub.get('type')), ensure_ascii=False)[:80]}"
+            f" | ref {json.dumps(ref.get('answer', ref.get('type')), ensure_ascii=False)[:80]}")
     rulebook = (split / "rulebook.md").read_text(encoding="utf-8")
     calendar = Calendar.from_csv_text((split / "calendar.csv").read_text(encoding="utf-8"))
     compiler_ok: dict[str, bool] = {}
@@ -272,6 +323,11 @@ def main(argv: Sequence[str] | None = None) -> Path:
         summary = run(split, result_dir, recorder, settings=settings, started=started, pool=pool,
                       calibrator=calibrator, model_record=model_record, questions=questions, on_shop=on_shop,
                       on_answer=on_answer)
+    except BaseException as err:     # Ctrl+C included: say where it stopped, then stop
+        _log.warning("run stopped after %d/%d questions: %s", done[0], len(questions), type(err).__name__,
+                     exc_info=not isinstance(err, KeyboardInterrupt))
+        logs_on.close()
+        raise
     finally:     # a stopped run still leaves the report of what it finished
         stage_report = tracer.report()
         (run_dir / "stage_report.json").write_text(json.dumps(stage_report, ensure_ascii=False, indent=2),
@@ -307,6 +363,10 @@ def main(argv: Sequence[str] | None = None) -> Path:
                    "catalog_sha256": {n: _sha(RESOURCES / "semantic" / n)
                                       for n in ("metrics.yaml", "gold.yaml", "vocabulary.yaml")},
                    "holdout": list(HOLDOUT),
+                   "question_text": "normalized_question" if args.normalized else "question",
+                   "normalized": ({"path": str(args.normalized), "sha256": _sha(args.normalized)}
+                                  if args.normalized else None),
+                   "ids": ({"path": str(args.ids), "sha256": _sha(args.ids)} if args.ids else None),
                    "split_record": (json.loads((split / "SPLIT.json").read_text(encoding="utf-8"))
                                     if (split / "SPLIT.json").exists() else None)}
     with (run_dir / "questions.jsonl").open("w", encoding="utf-8") as fh:
@@ -322,6 +382,7 @@ def main(argv: Sequence[str] | None = None) -> Path:
     say(json.dumps(overview, ensure_ascii=False, indent=2))
     say(f"-> {run_dir}")
     progress.close()
+    logs_on.close()
     return run_dir
 
 

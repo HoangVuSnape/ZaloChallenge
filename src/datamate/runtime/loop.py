@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -28,6 +29,10 @@ from datamate.runtime.shop import build_sme_gold
 SUBMISSION = "submission.jsonl"
 LOG_FILE = "question_logs.jsonl"
 RUN_FILE = "run.json"
+
+# Progress: shop start / gold built / question start and end (INFO), tracebacks of failures (WARNING).
+# No handler is installed here; the caller (predict entry point, eval_train) decides where it goes.
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,11 +121,14 @@ def run(data_dir: Path, result_dir: Path, model: ConstrainedModel, *, settings: 
     def remaining() -> float:
         return settings.deadline_s - (time.monotonic() - started)
 
+    shops = by_shop(items)
+    done = 0
     try:
-        for biz, qs in by_shop(items):
+        for n_shop, (biz, qs) in enumerate(shops, 1):
             shop_started = time.perf_counter()
             gold: SmeGold | None = None
             failure: str | None = None
+            _log.info("shop %d/%d %s: %d questions, building gold", n_shop, len(shops), biz, len(qs))
             if remaining() < settings.reserve_s:
                 failure = "deadline: not enough time left to build this shop"
             else:
@@ -128,19 +136,25 @@ def run(data_dir: Path, result_dir: Path, model: ConstrainedModel, *, settings: 
                     gold = build_sme_gold(data_dir / "data" / biz, catalogs)
                 except Exception as err:  # noqa: BLE001 - one shop must never stop the run
                     failure = f"gold_build_failed: {type(err).__name__}: {err}"
+                    _log.warning("shop %s: gold build failed", biz, exc_info=True)
             build_ms = int(round((time.perf_counter() - shop_started) * 1000))
+            _log.info("shop %s: %s in %.1f s", biz, "gold ok" if gold is not None else failure, build_ms / 1000)
             summary["shops"][biz] = {"questions": len(qs), "build_ms": build_ms, "failure": failure}
             if on_shop is not None:
                 on_shop(biz, gold, qs)
             for i, q in enumerate(qs):
+                done += 1
                 if gold is None or remaining() < settings.reserve_s:
                     sub, log = _abstain(q, failure or "deadline: time budget reserved", model_record)
                     log["stage"] = "gold_build" if gold is None and failure and not failure.startswith("deadline") \
                         else "deadline"
+                    _log.info("question %d/%d %s: abstain (%s)", done, len(items), q["id"], log["stage"])
                     writer.write(sub, log)
                     if on_answer is not None:
                         on_answer(q, sub, log)
                     continue
+                _log.info("question %d/%d %s [%s %d/%d]: %s", done, len(items), q["id"], biz, i + 1, len(qs),
+                          q["question"])
                 result = answer_question(
                     str(q["id"]), str(q["question"]), dt.date.fromisoformat(str(q["as_of_date"])), gold, rulebook,
                     calendar, model, link_params=settings.link, pool=pool, business_id=biz,
@@ -159,6 +173,9 @@ def run(data_dir: Path, result_dir: Path, model: ConstrainedModel, *, settings: 
                     log["shop_build_ms"] = build_ms
                     log["elapsed_ms"] = int(log["elapsed_ms"]) + build_ms   # the shop's data reads count here
                 log.update(business_id=biz, answer=sub, model=model_record)
+                _log.info("question %d/%d %s: %s, stage %s, %.1f s", done, len(items), q["id"],
+                          json.dumps(sub.get("answer", sub["type"]), ensure_ascii=False)[:120], log.get("stage"),
+                          int(log["elapsed_ms"]) / 1000)
                 writer.write(sub, log)
                 if on_answer is not None:
                     on_answer(q, sub, log)

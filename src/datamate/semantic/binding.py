@@ -155,6 +155,7 @@ class GoldBinding:
     returns_sources: list[str] = field(default_factory=lambda: [])
     product_source: str | None = None      # product catalogue; None: gold_product comes from the lines
     customer_source: str | None = None     # customer list; None: gold_customer comes from the orders
+    payment_source: str | None = None      # one row per payment of an order (sổ quỹ, phiếu thu): công nợ
     status_evidence: tuple[str, ...] = ()
     unit_factors: dict[tuple[str, str], float] = field(default_factory=lambda: {})   # (folded product, folded unit)
     notes: list[str] = field(default_factory=lambda: [])
@@ -183,6 +184,8 @@ class GoldBinding:
             result["gold_customer"] = frozenset(self.sources[self.customer_source].concepts)
         elif order_bound:
             result["gold_customer"] = frozenset(order_bound & DERIVED_CUSTOMER_CONCEPTS)
+        if self.payment_source:
+            result["gold_payment"] = frozenset(self.sources[self.payment_source].concepts)
         return result
 
     def to_dict(self) -> dict[str, Any]:
@@ -190,6 +193,7 @@ class GoldBinding:
             "line_source": self.line_source, "header_source": self.header_source,
             "header_coverage": self.header_coverage, "returns_sources": self.returns_sources,
             "product_source": self.product_source, "customer_source": self.customer_source,
+            "payment_source": self.payment_source,
             "status_evidence": list(self.status_evidence),
             "unit_factors": {f"{p} | {u}": f for (p, u), f in self.unit_factors.items()},
             "notes": self.notes,
@@ -477,6 +481,45 @@ def choose_sources(con: duckdb.DuckDBPyConnection, binding: GoldBinding, vocab: 
                 binding.notes.append(f"other {grain} lists: {[s.name for s in lists[1:]]}")
 
 
+def _payment_time_fallback(con: duckdb.DuckDBPyConnection, source: SilverSource) -> str | None:
+    """The one unbound column of a payment source whose cells are dates (a bare "Thời gian").
+
+    A payment book has one moment per row; when no header or README names it, a single date-like
+    column left over is that moment. Two or more candidates are ambiguous: none is taken.
+    """
+    bound = {b.column for b in source.concepts.values()}
+    rejected = {r.column for r in source.rejected}
+    free = [c for c in source.columns if c not in bound and c not in rejected and not _IGNORED_COLUMNS.match(c)]
+    if not free:
+        return None
+    exprs = [e for c in free for e in (f"COUNT(NULLIF(TRIM(CAST({q(c)} AS VARCHAR)), ''))",
+                                        f"COUNT({date_sql(q(c), SHEET_YEAR)})")]
+    row = con.execute(f"SELECT {', '.join(exprs)} FROM ({source.sql()})").fetchone() or ()
+    dated = [c for i, c in enumerate(free)
+             if int(row[2 * i] or 0) > 0 and int(row[2 * i + 1] or 0) >= MIN_CAST_SHARE * int(row[2 * i] or 0)]
+    return dated[0] if len(dated) == 1 else None
+
+
+def choose_payment_source(con: duckdb.DuckDBPyConnection, binding: GoldBinding, vocab: Vocabulary) -> None:
+    """The payment book (grain ``payment``): order id and amount per row, outside the sales sources."""
+    grain = vocab.grains.get("payment")
+    if grain is None:
+        return
+    used = {binding.line_source, binding.header_source, binding.product_source, binding.customer_source,
+            *binding.returns_sources}
+    books = [s for s in binding.sources.values() if s.name not in used and s.satisfies(grain)]
+    books.sort(key=lambda s: ("payment_time" in s.concepts, s.readme_described, s.rows), reverse=True)
+    if not books:
+        return
+    book = books[0]
+    if len(books) > 1:
+        binding.notes.append(f"other payment books: {[s.name for s in books[1:]]}")
+    if "payment_time" not in book.concepts and (column := _payment_time_fallback(con, book)) is not None:
+        book.concepts["payment_time"] = ColumnBinding(column, "payment_time", "fallback",
+                                                      "only date column of the payment book")
+    binding.payment_source = book.name
+
+
 def bind_sme(con: duckdb.DuckDBPyConnection, tables: Mapping[str, CleanedTable], loaded: Mapping[str, str],
              doc: ReadmeDoc | None, vocab: Vocabulary, gold: GoldSpec) -> GoldBinding:
     """Discover the gold binding of one SME whose silver tables are already loaded in ``con``."""
@@ -492,6 +535,7 @@ def bind_sme(con: duckdb.DuckDBPyConnection, tables: Mapping[str, CleanedTable],
         binding.status_evidence = readme_facts(doc, vocab).status_evidence
         binding.unit_factors = {(fold(u.product), fold(u.big_unit)): u.factor for u in doc.unit_conversions}
     choose_sources(con, binding, vocab, gold)
+    choose_payment_source(con, binding, vocab)
     return binding
 
 
