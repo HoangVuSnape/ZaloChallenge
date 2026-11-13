@@ -20,8 +20,9 @@ REVENUE_THIS_MONTH = {"reasoning": "doanh thu tháng này", "measure": "doanh_th
 
 class FakeServer:
     def __init__(self, answer: dict[str, Any] | str = REVENUE_THIS_MONTH, fail_first: int = 0,
-                 fail_status: int = 503, port: int = 0) -> None:
+                 fail_status: int = 503, port: int = 0, served: str = "qwen3-8b") -> None:
         self.answer = answer
+        self.served = served
         self.fail_first = fail_first
         self.fail_status = fail_status
         self.bodies: list[dict[str, Any]] = []
@@ -29,6 +30,20 @@ class FakeServer:
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
+            def _json(self, payload: dict[str, Any]) -> None:
+                data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self) -> None:  # noqa: N802 - http.server API
+                if self.path.rstrip("/") != "/v1/models":
+                    self.send_error(404)
+                    return
+                self._json({"object": "list", "data": [{"id": outer.served, "object": "model"}]})
+
             def do_POST(self) -> None:  # noqa: N802 - http.server API
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length).decode("utf-8"))
@@ -42,15 +57,9 @@ class FakeServer:
                     return
                 content = outer.answer if isinstance(outer.answer, str) else json.dumps(outer.answer,
                                                                                        ensure_ascii=False)
-                payload = {"choices": [{"message": {"role": "assistant", "content": content},
-                                        "logprobs": {"content": [{"logprob": -0.1}, {"logprob": -0.3}]}}],
-                           "usage": {"completion_tokens": 2}}
-                data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+                self._json({"choices": [{"message": {"role": "assistant", "content": content},
+                                         "logprobs": {"content": [{"logprob": -0.1}, {"logprob": -0.3}]}}],
+                            "usage": {"completion_tokens": 2}})
 
             def log_message(self, *_args: Any) -> None:
                 return

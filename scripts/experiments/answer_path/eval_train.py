@@ -30,7 +30,6 @@ import dataclasses
 import datetime as dt
 import hashlib
 import json
-import os
 import statistics
 import time
 import uuid
@@ -151,9 +150,11 @@ def main(argv: Sequence[str] | None = None) -> Path:
                             help="dev only: do not hash the weights (manifest sha256 not filled yet)")
     remote = parser.add_argument_group("hosted model (OpenAI-compatible HTTP endpoint, dev only)")
     _ = remote.add_argument("--endpoint", help="base URL, e.g. https://xxxx.ngrok-free.app/v1")
-    _ = remote.add_argument("--endpoint-model", default="Qwen/Qwen3-8B", help="model name the server serves")
-    _ = remote.add_argument("--api-key-env", default="DATAMATE_API_KEY",
-                            help="environment variable holding the endpoint's API key, if it needs one")
+    _ = remote.add_argument("--endpoint-model", default="qwen3-8b",
+                            help="model name the server serves (the Kaggle notebook serves qwen3-8b)")
+    _ = remote.add_argument("--api-key-env", default="VLLM_API_KEY",
+                            help="variable holding the endpoint's API key, read from the environment or the "
+                                 "repo's .env (never written to any output)")
     _ = remote.add_argument("--structured", default="guided_json",
                             choices=("guided_json", "structured_outputs", "response_format", "none"))
     _ = remote.add_argument("--max-tokens", type=int, default=1024)
@@ -173,12 +174,16 @@ def main(argv: Sequence[str] | None = None) -> Path:
     started = time.monotonic()
     model_record: dict[str, Any] = {"name": args.model}
     if args.endpoint:
-        from scripts.experiments.answer_path.remote_model import RemoteJsonModel, RemoteSettings
+        from scripts.experiments.answer_path.remote_model import RemoteJsonModel, RemoteSettings, env_value
 
         remote_settings = RemoteSettings(args.endpoint, args.endpoint_model, structured=args.structured,
                                          max_tokens=args.max_tokens, concurrency=args.concurrency,
                                          logprobs=not args.no_logprobs)
-        model = RemoteJsonModel(remote_settings, os.environ.get(args.api_key_env) or None)
+        model = RemoteJsonModel(remote_settings, env_value(args.api_key_env, ROOT / ".env"))
+        try:
+            _ = model.check()             # fail fast: an offline tunnel would otherwise abstain every question
+        except RuntimeError as err:
+            raise SystemExit(f"endpoint not usable: {err}") from err
         model_record = {"name": args.endpoint_model, "hosted": remote_settings.record()}
         count_tokens = model.count_tokens
     elif args.model == "oracle":

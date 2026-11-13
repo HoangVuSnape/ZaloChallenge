@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import time
 import urllib.error
@@ -26,6 +27,7 @@ import urllib.request
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
 STRUCTURED_MODES = ("guided_json", "structured_outputs", "response_format", "none")
@@ -64,6 +66,25 @@ def _ms(started: float) -> int:
     return int(round((time.perf_counter() - started) * 1000))
 
 
+def read_dotenv(path: Path) -> dict[str, str]:
+    """``KEY=value`` lines of a ``.env`` file (git-ignored); missing file -> empty."""
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        values[key.strip().removeprefix("export ").strip()] = value.strip().strip("\"'")
+    return values
+
+
+def env_value(name: str, dotenv: Path) -> str | None:
+    """The process environment wins over ``.env``."""
+    return os.environ.get(name) or read_dotenv(dotenv).get(name) or None
+
+
 class RemoteJsonModel:
     """``generate`` / ``generate_many`` / ``count_tokens`` over HTTP; one POST per prompt."""
 
@@ -94,11 +115,35 @@ class RemoteJsonModel:
                                        "json_schema": {"name": "metric_query", "schema": schema, "strict": True}}
         return body
 
-    def _post(self, body: Mapping[str, Any]) -> dict[str, Any]:
-        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
+    def _headers(self) -> dict[str, str]:
+        # ngrok free tunnels answer a browser-warning HTML page unless this header is present
+        headers = {"Content-Type": "application/json", "ngrok-skip-browser-warning": "1",
+                   "User-Agent": "datamate-dev-eval"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
+        return headers
+
+    def check(self) -> list[str]:
+        """``GET /models`` once before a run; raises ``RemoteError`` with a hint when the server is not usable."""
+        url = self.settings.base_url.rstrip("/") + "/models"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=self._headers()), timeout=30) as resp:
+                served = [str(m.get("id")) for m in json.loads(resp.read().decode("utf-8")).get("data") or []]
+        except urllib.error.HTTPError as err:
+            detail = err.read().decode("utf-8", "replace")
+            hint = ("ngrok tunnel offline: the Kaggle notebook is stopped" if "ERR_NGROK_3200" in detail else
+                    {401: "wrong API key", 404: "wrong path (missing /v1?)",
+                     502: "tunnel up but the server behind it is down"}.get(err.code, ""))
+            raise RemoteError(f"HTTP {err.code} from {url}: {hint} {detail[:200]}") from err
+        except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as err:
+            raise RemoteError(f"cannot reach {url}: {err}") from err
+        if self.settings.model not in served:
+            raise RemoteError(f"server serves {served}, not {self.settings.model!r} (use --endpoint-model)")
+        return served
+
+    def _post(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers = self._headers()
         last: Exception | None = None
         tries: list[dict[str, Any]] = []
         exchange: dict[str, Any] = {"url": self._url, "tries": tries}

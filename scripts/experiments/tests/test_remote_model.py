@@ -2,10 +2,20 @@
 
 import datetime as dt
 import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from datamate.query import answer_question
-from scripts.experiments.answer_path.remote_model import RemoteError, RemoteJsonModel, RemoteSettings
+from scripts.experiments.answer_path.remote_model import (
+    RemoteError,
+    RemoteJsonModel,
+    RemoteSettings,
+    env_value,
+    read_dotenv,
+)
 from scripts.experiments.tests.fake_openai_server import FakeServer
 from tests.query_helpers import RULEBOOK, query
 from tests.test_query_metric_path import AS_OF, MARCH, gold
@@ -63,6 +73,32 @@ class TestResponse(unittest.TestCase):
         with FakeServer(fail_first=5, fail_status=400) as server, self.assertRaises(RemoteError):
             _ = model(server, retries=3).generate("q", SCHEMA)
         self.assertEqual(len(server.bodies), 1)
+
+    def test_check_lists_the_served_models_and_rejects_a_wrong_name(self):
+        with FakeServer(served="qwen3-8b") as server:
+            self.assertEqual(RemoteJsonModel(RemoteSettings(server.url, "qwen3-8b")).check(), ["qwen3-8b"])
+            with self.assertRaisesRegex(RemoteError, "--endpoint-model"):
+                _ = RemoteJsonModel(RemoteSettings(server.url, "Qwen/Qwen3-8B")).check()
+            with self.assertRaisesRegex(RemoteError, "HTTP 404"):
+                _ = RemoteJsonModel(RemoteSettings(server.url + "/nope", "qwen3-8b")).check()
+
+    def test_ngrok_header_is_sent(self):
+        with FakeServer() as server:
+            _ = model(server).generate("q", SCHEMA)
+        headers = {k.lower(): v for k, v in server.headers[0].items()}   # urllib capitalises names
+        self.assertEqual(headers.get("ngrok-skip-browser-warning"), "1")
+
+
+class TestDotenv(unittest.TestCase):
+    def test_environment_wins_over_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".env"
+            _ = path.write_text('# c\nexport A="1"\nB = 2\n', encoding="utf-8")
+            self.assertEqual(read_dotenv(path), {"A": "1", "B": "2"})
+            with mock.patch.dict(os.environ, {"B": "env"}):
+                self.assertEqual((env_value("A", path), env_value("B", path), env_value("C", path)),
+                                 ("1", "env", None))
+            self.assertEqual(read_dotenv(Path(tmp) / "missing"), {})
 
 
 class TestAnswerPath(unittest.TestCase):

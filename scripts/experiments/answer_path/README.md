@@ -21,21 +21,17 @@ Lệnh này tạo `data/derived/splits/seed42/{train,valid,test}/` và `seed43/.
 
 Model chỉ nhận prompt và JSON schema của từng câu. Gold, DuckDB, SQL và việc chấm điểm đều chạy trên máy local.
 
-**Phía server** (ví dụ notebook Kaggle có GPU): chạy một server kiểu OpenAI, rồi mở tunnel (ngrok, cloudflared...) ra ngoài. Với vLLM:
+**Phía server:** notebook `scripts/experiments/model_comparison/kaggle/02_host_qwen3_8b_ngrok.ipynb` (vLLM 0.9.2 trên T4 x2, phục vụ tên model `qwen3-8b`, tunnel ngrok tĩnh). Cách bật xem README trong thư mục đó.
+
+**Phía local:** đặt `VLLM_API_KEY=...` trong `.env` ở gốc repo (file này đã được git-ignore; biến môi trường sẽ được ưu tiên nếu có), rồi chạy:
 
 ```bash
-vllm serve Qwen/Qwen3-8B --served-model-name Qwen/Qwen3-8B --max-model-len 8192 --seed 0
-```
-
-**Phía local:**
-
-```bash
-# tuỳ chọn: chỉ cần khi endpoint đòi key
-export DATAMATE_API_KEY=...
 python -m scripts.experiments.answer_path.eval_train \
   --split data/derived/splits/seed42/test \
-  --endpoint https://<tunnel>/v1 --endpoint-model Qwen/Qwen3-8B
+  --endpoint https://<ngrok-domain>/v1
 ```
+
+Trước khi bắt đầu, script gọi `GET /v1/models` một lần. Nếu tunnel offline (`ERR_NGROK_3200`), key sai (401) hoặc server không phục vụ tên model mặc định `qwen3-8b` (đổi bằng `--endpoint-model`), script dừng ngay và báo lý do. Như vậy cả split không bị abstain hàng loạt chỉ vì lỗi kết nối.
 
 Các tuỳ chọn hay dùng:
 
