@@ -199,3 +199,14 @@ A whole-output accent-only fallback was evaluated retrospectively by reusing ann
 The two candidate models and their pinned provenance, licences, local resource measurements, exploratory downstream QA and limitations are documented in [the pilot](../../../docs/04_experiments/00_normalization_pilot.md), [QA results](../../../docs/04_experiments/04_qa_batch_results.md), and [human review](../../../docs/04_experiments/07_human_review_pilot.md). The one-reviewer pilot and post-hoc gate raise preservation concerns, but use an incomplete baseline and previously inspected samples; they do not establish held-out benefit, a numeric acceptance threshold or generalization. The user plans to write reference normalized questions later; those future references are distinct from the 42 existing categorical output annotations, and the independent-review and uncertainty requirements in the resolved train-sample evaluation decision remain applicable.
 
 After implementation, freeze the full baseline and candidate revisions; select train-only development-based thresholds and a fresh business-held-out sample before inspecting it; collect source-grounded normalization and protected-span labels, including independent review and unresolved alternatives; then compare unchanged, rules and eligible models on identical cases. Report useful corrections, meaning/entity/code/number corruption, coverage and uncertainty, time/memory and summed inference-model parameter budget. Measure downstream quality when a runnable later-phase pipeline exists; no later-phase implementation is assumed. Measure resources on the target environment when available. Keep test answers out of development and inference offline.
+
+## Update 2026-11-14: no normalization model at inference
+
+Decision recorded in [07 §10](../../../docs/research/07_paper_research.md) (D3): the submitted image uses **no separate normalization model**. Question preparation stays rules + dictionaries + accent-folded matching in entity linking (0B parameters); the single main LLM reads the noisy question directly.
+
+Reasons:
+- Exploratory evidence already points against a small seq2seq: two candidates corrupted meaning in 4–7 of 12 reviewed questions, while rules + dictionaries + entity linking preserved 12/12 ([01 §1 item 6](../../../docs/research/01_model_decision.md)); the one-reviewer pilot above also raised preservation concerns.
+- The 15B limit counts every inference model (Rule 2). The budget goes to one main LLM (Qwen3-14B or Qwen3-8B, ticket answer-path 17).
+- The full experiment this ticket proposes cannot run before the 16/11 image deadline, and an unmeasured model must not become default (spec user story 20).
+
+If normalization is wanted later, it is a second call to the same main LLM (no extra parameters), measured with `compare_runs` on the locked smoke20 set (team branch, `scripts/experiments/answer_path/README.md`).

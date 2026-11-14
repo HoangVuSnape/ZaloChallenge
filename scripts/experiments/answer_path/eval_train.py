@@ -175,6 +175,7 @@ def main(argv: Sequence[str] | None = None) -> Path:
     _ = parser.add_argument("--stall-s", type=float, default=30.0,
                             help="warn when no progress line arrives for this many seconds")
     _ = parser.add_argument("--k", type=int, default=1)
+    _ = parser.add_argument("--refine-rounds", type=int, default=2, help="context-gap loop rounds; 0 = off")
     _ = parser.add_argument("--token-budget", type=int, default=4000)
     _ = parser.add_argument("--reasoning-max-chars", type=int, default=600)
     _ = parser.add_argument("--few-shot-k", type=int, default=4)
@@ -200,7 +201,7 @@ def main(argv: Sequence[str] | None = None) -> Path:
     _ = remote.add_argument("--no-logprobs", action="store_true", help="server rejects logprobs=true")
     args = parser.parse_args(argv)
 
-    from datamate.query import Calendar, ContextParams, FewShotPool
+    from datamate.query import Calendar, ContextParams, FewShotPool, RefineParams
     from datamate.runtime import LOG_FILE, Calibrator, RunSettings, run
 
     split = split_dir(args.split)
@@ -262,7 +263,8 @@ def main(argv: Sequence[str] | None = None) -> Path:
     ctx = ContextParams(token_budget=args.token_budget, reasoning_max_chars=args.reasoning_max_chars,
                         few_shot_k=args.few_shot_k, max_candidates=args.max_candidates,
                         **({"count_tokens": count_tokens} if count_tokens else {}))
-    settings = RunSettings(k=args.k, deadline_s=float("inf"), context=ctx)
+    settings = RunSettings(k=args.k, deadline_s=float("inf"), context=ctx,
+                           refine=RefineParams(max_rounds=args.refine_rounds))
 
     run_dir = args.out / (f"{dt.datetime.now(dt.UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
                           + (f"-{args.tag}" if args.tag else ""))

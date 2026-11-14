@@ -15,8 +15,11 @@ tags: [architecture, calendar, context-window, formatter, fallback, research]
 
 Sơ đồ (tách 2 luồng + điểm chung ở giữa): `.archify/architecture-datamate-v2-20261111-171610/datamate.html` (finalize `pass`, 4 cổng pass, `diagnostics: []`, đã kiểm tra trực quan `review-2`). Bản trước: `.archify/architecture-datamate-v2-20261111-163300/datamate.html`.
 
+> [!WARNING]
+> **Kiến trúc v2 đã được thay bằng đường trả lời của team (ADR 0003 + ADR 0004)**; xem [07 mục 10](07_paper_research.md#10-chiến-lược-chốt-và-lý-do-thay-đổi-để-báo-cáo-team). Hai điểm (1) cắt preprocess và (2) SQL tự do nhiều ứng viên trong ghi chú dưới đây **đã bị rút lại**. Phần calendar, ngân sách context và formatter tất định vẫn khớp ADR 0004 §5–§7.
+
 > [!NOTE]
-> **Thay đổi theo [07_paper_research.md](07_paper_research.md) (2026-11-14), chưa phản ánh trong thân bài dưới đây:** (1) cắt preprocess ở bước 3.1 còn loader tối thiểu → DuckDB + profile bảng; (2) planner sinh N ứng viên SQL và bỏ phiếu theo kết quả thực thi, policy = tỷ lệ đồng thuận, d3-mini bỏ nếu đủ (thay mục 3.5); (3) rule cards viết thành đoạn SQL mẫu có tên và thêm kiểm fan-out cho ứng viên có join (07 mục 7); (4) đặt trần token thinking; (5) không dùng Cube. Khi hai bên khác nhau, 07 là bản mới hơn.
+> **(Lịch sử) Thay đổi theo [07_paper_research.md](07_paper_research.md) (2026-11-14), chưa phản ánh trong thân bài dưới đây:** (1) cắt preprocess ở bước 3.1 còn loader tối thiểu → DuckDB + profile bảng; (2) planner sinh N ứng viên SQL và bỏ phiếu theo kết quả thực thi, policy = tỷ lệ đồng thuận, d3-mini bỏ nếu đủ (thay mục 3.5); (3) rule cards viết thành đoạn SQL mẫu có tên và thêm kiểm fan-out cho ứng viên có join (07 mục 7); (4) đặt trần token thinking; (5) không dùng Cube. Khi hai bên khác nhau, 07 là bản mới hơn.
 
 ## 1. Mục tiêu
 
@@ -24,9 +27,9 @@ Trả lời bốn việc của Tuấn: (1) vẽ lại kiến trúc có preproces
 
 ## 2. Bối cảnh và ràng buộc
 
-- Hai RTX 5090 32 GB, offline, tổng ≤ 15B tham số, 6 giờ cho ~500 câu **gồm cả nạp model** (`Docker_guideline.md`). Nếu nạp model mất 10 phút (giả định, chưa đo) thì còn ≈ 42 giây/câu.
+- Hai RTX 5090 32 GB, offline, tổng ≤ 15B tham số, 6 giờ cho ~500 câu **gồm cả nạp model** (`Official_competition_rules.md`). Nếu nạp model mất 10 phút (giả định, chưa đo) thì còn ≈ 42 giây/câu.
 - Sai −1, abstain 0: chỉ trả lời khi P(đúng) > 0,5.
-- Cuộc họp ghi model phải công bố "trước ngày 4 tháng này"; tài liệu chính thức là **trước 26/10/2026** (`Rule_submission.md`, ADR 0002). Giữ 26/10. Nhóm cần đối chiếu lại với BTC nếu thật sự có mốc khác.
+- Cuộc họp ghi model phải công bố "trước ngày 4 tháng này"; tài liệu chính thức là **trước 26/10/2026** (`Official_competition_rules.md`, ADR 0002). Giữ 26/10. Nhóm cần đối chiếu lại với BTC nếu thật sự có mốc khác.
 
 ## 3. Luồng v2
 

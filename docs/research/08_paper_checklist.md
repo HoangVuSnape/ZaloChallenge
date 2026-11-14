@@ -18,6 +18,7 @@ Phân tích và đề xuất: [07_paper_research.md](07_paper_research.md). File
 - `[x]` đã xem · `[ ]` chưa xem, còn phải kiểm.
 - Effort: **S** vài giờ · **M** ~1 ngày · **L** cần huấn luyện/hạ tầng.
 - Kết quả: benchmark · thước đo · phương pháp vs baseline. "số: chưa ghi" = paper có bảng kết quả nhưng chưa chép lại.
+- **Lưu ý khi đọc cột "Lấy":** các số là trên benchmark bảng sạch (DataBench, BIRD, Spider…). Pipeline thật của team dùng metric query + gold (ADR 0004), nên "Lấy" chỉ còn là ý để đối chiếu hoặc làm đặc trưng calibrator, không phải đường trả lời. Xem mục 8 của [07](07_paper_research.md).
 
 ## ✅ Dùng (8 + 1 bằng chứng)
 
@@ -56,7 +57,7 @@ Phân tích và đề xuất: [07_paper_research.md](07_paper_research.md). File
 
 | Mục | Ý tưởng | Vì sao chỉ mượn ý |
 |---|---|---|
-| Cube Core / Cloud AI · [docs](https://docs.cube.dev) | Measure có filter → rule card thành SQL mẫu có tên; kiểm fan-out thay `primary_key`; `ai_context` ≈ mô tả cột; certified queries/evals ≈ few-shot + chấm holdout | Cần model viết tay, chỉ truy vấn member khai báo, AI chỉ ở Cloud và không offline. Effort S nếu chỉ mượn ý |
+| Cube Core / Cloud AI · [docs](https://docs.cube.dev) | Measure có filter → rule card thành SQL mẫu có tên; kiểm fan-out thay `primary_key`; `ai_context` ≈ mô tả cột; certified queries/evals ≈ few-shot + chấm holdout | Model Cube sinh tự động từ gold được, và Qwen local thay được phần AI; nhưng Cube Core chỉ làm lại việc compiler của team đã làm, thêm Node.js vào image và phải làm lại luật rulebook, công nợ theo ngày, `unanswerable`. Xem mục 7 của 07. Effort S nếu chỉ mượn ý |
 | Rumiantsau & Fokeev · [2604.25149](https://arxiv.org/abs/2604.25149) | Tài liệu ngữ cảnh viết tay 4 KB: 45,5–50,5% → 67,7–68,7% (Contoso, 100 câu, 3 model lớn) | Bằng chứng cho ngữ cảnh nghiệp vụ, không cho phần biên dịch; gần nhà cung cấp; chưa đọc phần thân |
 | dbt semantic layer benchmark · [blog](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026) | 90,0 → 98,2% / 84,1 → 100% | Nhà cung cấp, 11 câu; câu nhiều join semantic layer 0% |
 | AtScale · [BigDataWire](https://bigdatawire.com/2024/08/15/atscale-claims-text-to-sql-breakthrough-with-semantic-layer) | TPC-DS 20% → 92,5% | Nhà cung cấp, chấm tay |
@@ -82,4 +83,5 @@ Mã lý do: **TRAIN** cần SFT/RL · **SIZE** model vượt 15B hoặc nhiều 
 - [ ] Repo của NOAH, SMART, SEED, PRACTIQ.
 - [ ] Ghi số benchmark cho Query and Conquer, CHESS, TrustSQL, ProbGate.
 - [ ] KDD, COLM 2025–2026; shared task VLSP về Table QA.
+- [ ] DAIL-SQL (VLDB 2024): chọn few-shot theo câu đã che giá trị. Mục 9.3 của 07 xếp hạng 2, nhưng mới ghi từ trí nhớ; cần kiểm repo và số bằng paper-scout.
 - [ ] Các paper ID trong `01_model_decision.md` (HarnessSQL 2610.12274, ViHallu 2601.04711, ABISS 2607.23340).

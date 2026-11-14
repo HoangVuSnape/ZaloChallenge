@@ -22,7 +22,7 @@ tags: [adr, models, registry, offline, inference]
 
 ## Lý do
 
-Code nghiệp vụ không được biết tên model: khi đó thử model mới không cần sửa code và không làm đổi hành vi ở chỗ khác. Điều kiện của cuộc thi (README, Rule_submission, Docker guideline §8) yêu cầu khai báo từng model với nguồn, revision, ngày phát hành, licence và số tham số, nên danh mục có nguồn gốc là dữ liệu cần theo dõi, không phải tham số tinh chỉnh. Đặt công tắc trong file được commit thì mọi lần đổi model đều có lịch sử, được review, và được đóng gói vào image; `predict.sh` vẫn chạy không đối số và mặc định không đổi.
+Code nghiệp vụ không được biết tên model: khi đó thử model mới không cần sửa code và không làm đổi hành vi ở chỗ khác. Điều kiện của cuộc thi (README, Official_competition_rules, Docker guideline §8) yêu cầu khai báo từng model với nguồn, revision, ngày phát hành, licence và số tham số, nên danh mục có nguồn gốc là dữ liệu cần theo dõi, không phải tham số tinh chỉnh. Đặt công tắc trong file được commit thì mọi lần đổi model đều có lịch sử, được review, và được đóng gói vào image; `predict.sh` vẫn chạy không đối số và mặc định không đổi.
 
 `engines` chỉ phụ thuộc `contracts` và không ai khác import nó, nên không làm đổi quy tắc phụ thuộc giữa nhóm câu hỏi và nhóm dữ liệu. Kiểm thử dùng model giả qua `Protocol`.
 

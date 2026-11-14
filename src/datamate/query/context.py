@@ -3,14 +3,15 @@
 Deterministic. The prompt holds, in order: the task, ``as_of_date``, the available catalog (Vietnamese
 YAML: description, aliases, the entity candidates of each dimension), the SME profile, the rulebook rows
 of the candidate measures, the concepts the shop lacks, few-shot train questions with their metric
-query, then the question. It never holds sample rows or raw tables.
+query, the feedback of an earlier try (context-gap loop, ticket 25), then the question. It never holds
+sample rows or raw tables.
 
 The schema's enums come from the same available catalog and the same (capped) candidates, so a measure
 or a value the prompt does not show cannot be decoded either.
 
 When the prompt is over budget, optional sections give way in ``TRUNCATION_ORDER``: few-shot examples
 (least similar first), rulebook rows (least relevant first), then the profile. The task, catalog,
-candidates and question are never cut; the context reports ``over_budget`` if they alone exceed it.
+candidates, feedback and question are never cut; the context reports ``over_budget`` if they alone exceed it.
 """
 
 from __future__ import annotations
@@ -304,11 +305,12 @@ class QuestionContext:
     allowed: Mapping[str, frozenset[str]]
     absent: tuple[str, ...]
     rulebook_rows: tuple[str, ...] = field(default=())
+    feedback: tuple[str, ...] = field(default=())
 
     def log(self) -> dict[str, Any]:
         return {"tokens": self.tokens, "budget": self.budget, "over_budget": self.over_budget,
                 "dropped": list(self.dropped), "few_shot": [{"id": i, "score": s} for i, s in self.few_shot],
-                "rulebook_rows": len(self.rulebook_rows)}
+                "rulebook_rows": len(self.rulebook_rows), "feedback": len(self.feedback)}
 
 
 def _relevant_rows(gold: SmeGold, rulebook: str, folded: str, available: Sequence[str], dims: Sequence[str],
@@ -336,11 +338,12 @@ def _relevant_rows(gold: SmeGold, rulebook: str, folded: str, available: Sequenc
 def build_context(question: str, as_of_date: dt.date, gold: SmeGold, rulebook: str,
                   candidates: Sequence[EntityCandidate], *, pool: FewShotPool | None = None,
                   business_id: str | None = None, params: ContextParams | None = None,
-                  variant: int = 0) -> QuestionContext:
+                  variant: int = 0, feedback: Sequence[str] = ()) -> QuestionContext:
     """Prompt and schema for one question; ``business_id`` keeps the asked shop's own questions out of few-shot.
 
     ``variant`` > 0 rotates the order of the few-shot examples (self-consistency, ticket 13): the same
-    examples survive the budget, only the order the model reads them in changes.
+    examples survive the budget, only the order the model reads them in changes. ``feedback`` holds what
+    code found wrong in earlier tries of this question (``query.refine``); it sits just before the question.
     """
     params = params or ContextParams()
     available = tuple(gold.available_measures())
@@ -367,6 +370,10 @@ def build_context(question: str, as_of_date: dt.date, gold: SmeGold, rulebook: s
         tail += ["Shop không ghi các khái niệm sau. Chỉ khi câu hỏi bắt buộc cần một khái niệm trong danh sách "
                  "này mới trả output \"unanswerable\" với needs là các khái niệm đó; câu hỏi tính được từ "
                  "catalog ở trên thì luôn trả metric query:", ", ".join(absent)]
+    feedback_part: list[str] = []
+    if feedback:
+        feedback_part = ["Lần thử trước của chính câu hỏi này chưa dùng được (code đã kiểm):",
+                 *(f"- {line}" for line in feedback)]
     question_part = f"Câu hỏi: {question}"
     profile: str | None = profile_text(gold, dims)
 
@@ -382,6 +389,7 @@ def build_context(question: str, as_of_date: dt.date, gold: SmeGold, rulebook: s
             ordered = [*few[shift:], *few[:shift]]
             parts += ["Ví dụ (câu hỏi của shop khác và JSON đúng):",
                       *(_example_text(e, params.reasoning_max_chars) for e, _ in ordered)]
+        parts += feedback_part
         parts.append(question_part)
         return "\n".join(parts)
 
@@ -404,4 +412,4 @@ def build_context(question: str, as_of_date: dt.date, gold: SmeGold, rulebook: s
 
     return QuestionContext(prompt, schema, tokens, params.token_budget, tokens > params.token_budget,
                            tuple(dropped), tuple((e.id, s) for e, s in examples), available, dims, shown,
-                           allowed, absent, tuple(rows))
+                           allowed, absent, tuple(rows), tuple(feedback))

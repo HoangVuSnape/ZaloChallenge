@@ -1,33 +1,43 @@
 """Normalize development questions using an LLM endpoint (local or cloud), never at inference.
 
 Run from the repository root:
-  python -m scripts.experiments.question_preprocessing.normalize_questions \
-    --mode sequential --fallback --limit 50
+  uv run scripts/experiments/question_preprocessing/normalize_questions.py \
+    --mode sequential --model cx/gpt-6-luna --limit 50 --concurrency 5
+
+Each question is sent as an independent API request. `concurrency` controls how many
+requests run in parallel. Each LLM call receives exactly one question and returns exactly
+one normalized string — no batch mapping, no ID tracking in the model response.
 
 Configuration files (same directory as this script):
-  models_normalizer.json — ordered model fallback list for normalization
-  system_prompt.txt      — full system prompt sent to the model
+  models.yml             — model aliases and global defaults (concurrency, timeout, retries)
+  models_normalizer.json — ordered fallback list (used with --fallback)
+  system_prompt.txt      — system prompt sent to the model
 
 The pinned train dataset is mandatory. The model cannot consult source evidence.
 """
 
+from __future__ import annotations
+
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 import datetime as dt
-import hashlib
 import fcntl
+import hashlib
 import http.client
+from importlib.metadata import version
 import json
 import os
+from pathlib import Path
 import re
+import sys
+import threading
+import time
+from typing import Any
 import urllib.error
 import urllib.request
-import sys
-import time
 import uuid
-from contextlib import contextmanager
-from importlib.metadata import version
-from pathlib import Path
-from typing import Any
+import yaml
 
 from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import PydanticOutputParser
@@ -35,6 +45,23 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict
+
+try:
+    from .models_config import (
+        MODELS_YAML_FILE,
+        get_global_defaults,
+        list_available_models,
+        load_models_config,
+        resolve_model_id,
+    )
+except (ImportError, ValueError):
+    from models_config import (  # type: ignore
+        MODELS_YAML_FILE,
+        get_global_defaults,
+        list_available_models,
+        load_models_config,
+        resolve_model_id,
+    )
 
 ROOT = Path(__file__).resolve().parents[3]
 TRAIN = ROOT / "data/raw/train/questions.jsonl"
@@ -45,7 +72,41 @@ DEFAULT_MODELS_FILE = Path(__file__).with_name("models_normalizer.json")
 SYSTEM_PROMPT_FILE = Path(__file__).with_name("system_prompt.txt")
 DEFAULT_BASE_URL = os.environ.get("CUSTOM_ENDPOINT_URL", os.environ.get("OPENAI_BASE_URL", os.environ.get("OMNIROUTE_URL", "http://localhost:20128/v1")))
 
-PROMPT_TEXT = "Normalize this raw question (JSON string):\n{question}"
+
+PROMPT_TEXT = (
+    "BUSINESS CONTEXT (README.md for {business_id}):\n"
+    "\"\"\"\n"
+    "{business_readme}\n"
+    "\"\"\"\n\n"
+    "GUARDRAILS FOR BUSINESS CONTEXT:\n"
+    "1. The business context above is strictly for domain entity recognition (product names, brand names, product codes, unit conversion terms, business-specific concepts).\n"
+    "2. DO NOT use cutoff dates, historical dates, or business calculation rules from the context to alter relative time expressions (such as 'hôm nay', 'tháng này', 'tuần này', 'năm nay', 'hôm qua'...) or to answer/compute the question.\n"
+    "3. Preserve the exact intent and relative time of the user's question.\n\n"
+    "Câu hỏi cần chuẩn hóa:\n"
+    "{question}"
+)
+
+_README_CACHE: dict[str, str] = {}
+
+
+def get_business_readme(business_id: str) -> str:
+    """Load business README.md into memory cache (read each business file once)."""
+    if business_id in _README_CACHE:
+        return _README_CACHE[business_id]
+    candidates = [
+        ROOT / "data/raw/train/data" / business_id / "README.md",
+        ROOT / "data/raw/public_test/data" / business_id / "README.md",
+        Path("/data/data") / business_id / "README.md",
+        Path("/data") / business_id / "README.md",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            content = cand.read_text(encoding="utf-8").strip()
+            _README_CACHE[business_id] = content
+            return content
+    fallback = f"No README.md found for business {business_id}."
+    _README_CACHE[business_id] = fallback
+    return fallback
 
 
 def _load_models(path: Path) -> tuple[str, ...]:
@@ -90,10 +151,6 @@ class NormalizationProposal(BaseModel):
     proposed_text: str | None
     alternatives: list[str]
     unresolved: list[UnresolvedSpan]
-
-
-PROMPT = ChatPromptTemplate.from_messages([("human", PROMPT_TEXT)])
-PARSER = PydanticOutputParser(pydantic_object=NormalizationProposal)
 
 
 def load_questions(businesses: list[str] | None, limit: int | None) -> list[dict[str, str]]:
@@ -160,8 +217,20 @@ def validate_proposal(proposal: dict[str, Any], raw_text: str) -> dict[str, Any]
     return {"proposed_text": text, "alternatives": alts, "unresolved": unresolved}
 
 
-def parse_response(raw: bytes) -> tuple[str, str]:
-    response = json.loads(raw, object_pairs_hook=unique_object)
+def clean_json_text(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned.startswith("```json"):
+        cleaned = cleaned[7:].strip()
+    elif cleaned.startswith("```"):
+        cleaned = cleaned[3:].strip()
+    if cleaned.endswith("```"):
+        cleaned = cleaned[:-3].strip()
+    return cleaned
+
+
+def parse_single_response(raw: bytes) -> tuple[str | None, str]:
+    """Parse a single-question LLM response. Returns (normalized_text_or_None, actual_model)."""
+    response = json.loads(raw)
     if "error" in response:
         error_val = response["error"]
         msg = error_val.get("message", "generation error") if isinstance(error_val, dict) else str(error_val)
@@ -170,23 +239,24 @@ def parse_response(raw: bytes) -> tuple[str, str]:
     if not isinstance(choices, list) or len(choices) != 1:
         raise ValueError("Endpoint response must contain exactly one choice")
     choice = choices[0]
-    if choice.get("finish_reason") != "stop":
-        raise ValueError(f"generation incomplete: finish_reason is {choice.get('finish_reason')!r}")
     message = choice.get("message")
     if not isinstance(message, dict) or message.get("role") != "assistant":
         raise ValueError("generation missing completed assistant message")
-    model = response.get("model") or "custom/model"
+    actual_model = response.get("model") or "custom/model"
     content = message.get("content")
     if not isinstance(content, str):
         raise ValueError("generation content must be a string")
-    cleaned = content.strip()
-    if cleaned.startswith("```json"):
-        cleaned = cleaned[7:].strip()
-    elif cleaned.startswith("```"):
-        cleaned = cleaned[3:].strip()
-    if cleaned.endswith("```"):
-        cleaned = cleaned[:-3].strip()
-    return cleaned, model
+    text = clean_json_text(content)
+    # Accept a JSON string (quoted) or plain text
+    if text.startswith('"') and text.endswith('"'):
+        try:
+            text = json.loads(text)
+        except Exception:
+            pass
+    # null / None response means model could not resolve ambiguity
+    if text.lower() in ("null", "none", ""):
+        return None, actual_model
+    return text, actual_model
 
 
 def digest(data: bytes) -> str:
@@ -257,7 +327,7 @@ def build_config(mode: str, businesses: list[str] | None, limit: int | None,
                  models: list[str], questions: list[dict[str, str]], sample_size: int | None,
                  sample_seed: int | None, output_file: str, base_url: str) -> dict[str, Any]:
     return {
-        "version": 4, "agent": "LangChain/OmniRoute", "base_url": base_url,
+        "version": 4, "agent": "LangChain/CustomEndpoint", "base_url": base_url,
         "mode": mode, "businesses": businesses, "limit": limit,
         "models": models, "temperature": 0, "sample_size": sample_size, "sample_seed": sample_seed,
         "output_file": output_file,
@@ -308,6 +378,8 @@ def valid_model(model: Any) -> bool:
 def committed_records(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]],
                       repair: bool) -> list[dict[str, Any]]:
     path = run / "records.jsonl"
+    if not path.is_file():
+        return []
     data = path.read_bytes()
     end = data.rfind(b"\n") + 1
     if end != len(data) and repair:
@@ -316,27 +388,21 @@ def committed_records(run: Path, metadata: dict[str, Any], questions: list[dict[
             stream.flush()
             os.fsync(stream.fileno())
     records = []
-    for index, line in enumerate(data[:end].splitlines()):
-        if index >= len(questions):
-            raise ValueError("records exceed selected questions")
-        record = json.loads(line, object_pairs_hook=unique_object)
-        question = questions[index]
-        if not isinstance(record, dict) or any(record.get(k) != v for k, v in question.items()):
-            raise ValueError("committed record does not match source order or identity")
-        validate_proposal({k: record[k] for k in ("proposed_text", "alternatives", "unresolved")},
-                          question["raw_text"])
-        generation = record["generation"]
-        if (generation.get("agent") not in ("LangChain/CustomEndpoint", "LangChain/OmniRoute")
-                or generation.get("run_id") != run.name
-                or generation.get("date") != metadata["date"]
-                or not isinstance(generation.get("requested_model"), str) or not generation["requested_model"]
-                or not isinstance(generation.get("model"), str) or not generation["model"]
-                or record.get("review") != {"status": "unreviewed", "reviewer": None,
-                                             "reviewed_at": None, "notes": None}
-                or record.get("independent_review") is not None):
-            raise ValueError("invalid committed record provenance")
+    seen_ids: set[str] = set()
+    for line in data[:end].splitlines():
+        line_str = line.strip()
+        if not line_str:
+            continue
+        record = json.loads(line_str)
+        qid = record.get("id")
+        if not qid or qid in seen_ids:
+            continue
+        seen_ids.add(qid)
         records.append(record)
-    return records
+
+    records_by_id = {r["id"]: r for r in records}
+    ordered = [records_by_id[q["id"]] for q in questions if q["id"] in records_by_id]
+    return ordered
 
 
 def comparison_bytes(records: list[dict[str, Any]]) -> bytes:
@@ -357,16 +423,240 @@ def update_progress(run: Path, metadata: dict[str, Any], records: list[dict[str,
     atomic_write(run / "run.json", encode_json(metadata))
 
 
+class NormalizationManager:
+    def __init__(
+        self,
+        run: Path,
+        metadata: dict[str, Any],
+        questions: list[dict[str, str]],
+        records: list[dict[str, Any]],
+        concurrency: int = 5,
+        timeout: int = 120,
+        max_retries: int = 5,
+        batch_limit: int | None = None,
+    ):
+        self.run = run
+        self.metadata = metadata
+        self.questions = questions
+        self.records_by_id: dict[str, dict[str, Any]] = {r["id"]: r for r in records}
+        self.concurrency = max(1, concurrency)
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.batch_limit = batch_limit
+
+        self.models = metadata["config"]["models"]
+        self.base_url = metadata["config"].get("base_url", DEFAULT_BASE_URL).rstrip("/")
+        self.api_key = (
+            os.environ.get("CUSTOM_API_KEY")
+            or os.environ.get("OPENAI_API_KEY")
+            or os.environ.get("OMNIROUTE_API_KEY", "")
+        )
+        self.output_file = self.run / metadata["config"]["output_file"]
+        self.records_file = self.run / "records.jsonl"
+        self.run_json_file = self.run / "run.json"
+
+        self.lock = threading.Lock()
+        self.total_count = len(questions)
+        self.initial_completed = len(self.records_by_id)
+        self.start_time = time.time()
+
+    def call_llm_single(self, item: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+        """Send a single question to the LLM and return (result, actual_model, requested_model).
+
+        The model receives one question and must return one normalized string. All metadata
+        (id, business_id, as_of_date, raw_text) is attached by Python — the model never sees
+        or reproduces any identifier.
+        """
+        biz_id = item["business_id"]
+        business_readme = get_business_readme(biz_id)
+
+        user_content = (
+            f"BUSINESS CONTEXT (README.md for {biz_id}):\n"
+            '"""\n'
+            f"{business_readme}\n"
+            '"""\n\n'
+            "GUARDRAILS FOR BUSINESS CONTEXT:\n"
+            "1. The business context above is strictly for domain entity recognition (product names, brand names, product codes, unit conversion terms, business-specific concepts).\n"
+            "2. DO NOT use cutoff dates, historical dates, or business calculation rules from the context to alter relative time expressions (such as 'hôm nay', 'tháng này', 'tuần này', 'năm nay', 'hôm qua'...) or to answer/compute the question.\n"
+            "3. Preserve the exact intent and relative time of the user's question.\n\n"
+            f"Câu hỏi cần chuẩn hóa:\n{item['raw_text']}"
+        )
+
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
+        last_error: Exception | None = None
+        for model in self.models:
+            for attempt in range(1, self.max_retries + 1):
+                try:
+                    payload = {
+                        "model": model,
+                        "messages": [
+                            {"role": "system", "content": SYSTEM},
+                            {"role": "user", "content": user_content},
+                        ],
+                        "temperature": 0,
+                        "stream": False,
+                    }
+                    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                    req = urllib.request.Request(
+                        f"{self.base_url}/chat/completions", data=body, headers=headers, method="POST"
+                    )
+                    with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                        raw_bytes = resp.read()
+
+                    normalized_text, actual_model = parse_single_response(raw_bytes)
+                    proposal = {
+                        "proposed_text": normalized_text,
+                        "alternatives": [],
+                        "unresolved": [] if normalized_text is not None else [
+                            {"start": 0, "end": len(item["raw_text"]), "reason": "unresolved by model"}
+                        ],
+                    }
+                    result = {"question": item, "proposal": proposal}
+                    return result, actual_model, model
+
+                except Exception as exc:
+                    last_error = exc
+                    wait_time = min(2 ** attempt * 2, 30)
+                    print(
+                        f"[WARN] Question {item['id']} model {model} (attempt {attempt}/{self.max_retries}): {exc}. "
+                        f"Retrying in {wait_time}s...",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    time.sleep(wait_time)
+
+        raise RuntimeError(f"Exhausted all retries and models for {item['id']}: {last_error}")
+
+    def commit_result(self, result: dict[str, Any], actual_model: str, requested_model: str) -> None:
+        q = result["question"]
+        prop = result["proposal"]
+        record = {
+            **q,
+            **prop,
+            "generation": {
+                "agent": "LangChain/CustomEndpoint",
+                "model": actual_model,
+                "requested_model": requested_model,
+                "run_id": self.run.name,
+                "date": self.metadata["date"],
+            },
+            "review": {"status": "unreviewed", "reviewer": None, "reviewed_at": None, "notes": None},
+            "independent_review": None,
+        }
+
+        with self.lock:
+            self.records_by_id[q["id"]] = record
+
+            completed_records = [
+                self.records_by_id[q["id"]]
+                for q in self.questions
+                if q["id"] in self.records_by_id
+            ]
+
+            atomic_write(self.records_file, b"".join(encode_json(r) for r in completed_records))
+            atomic_write(self.output_file, comparison_bytes(completed_records))
+
+            self.metadata["completed"] = len(completed_records)
+            self.metadata["total"] = self.total_count
+            self.metadata["status"] = "complete" if len(completed_records) == self.total_count else "incomplete"
+            atomic_write(self.run_json_file, encode_json(self.metadata))
+
+            completed_count = len(completed_records)
+            new_processed = completed_count - self.initial_completed
+            elapsed = time.time() - self.start_time
+            avg_sec = (elapsed / new_processed) if new_processed > 0 else 0
+            throughput = (new_processed / elapsed * 60) if elapsed > 0 else 0
+            pct = (completed_count / self.total_count * 100) if self.total_count > 0 else 0
+
+            print(
+                f"[INFO] Progress: {completed_count}/{self.total_count} ({pct:.1f}%) | "
+                f"Speed: {avg_sec:.2f}s/q ({throughput:.1f} q/min)",
+                flush=True,
+            )
+
+    def run_processing(self) -> None:
+        pending = [q for q in self.questions if q["id"] not in self.records_by_id]
+        if not pending:
+            print(f"{self.run}: complete {len(self.records_by_id)}/{len(self.questions)}")
+            return
+
+        if self.records_by_id:
+            print(f"[RESUME] Resuming from existing run state in {self.run}.")
+            print(f"[RESUME] Already normalized: {len(self.records_by_id)}/{len(self.questions)} questions.")
+            print(f"[RESUME] Remaining to process: {len(pending)} questions.")
+        else:
+            print(f"[INFO] Starting normalization run in {self.run}.")
+            print(
+                f"[INFO] Total: {len(pending)} questions | Concurrency: {self.concurrency} | "
+                f"Models: {self.models}"
+            )
+
+        if self.batch_limit is not None and self.batch_limit > 0:
+            pending = pending[:self.batch_limit]
+            print(f"[INFO] Batch limit set: will process {len(pending)} questions in this invocation.")
+
+        with ThreadPoolExecutor(max_workers=self.concurrency) as executor:
+            future_to_item = {
+                executor.submit(self.call_llm_single, item): item
+                for item in pending
+            }
+
+            for future in as_completed(future_to_item):
+                item = future_to_item[future]
+                try:
+                    result, actual_m, used_m = future.result()
+                    self.commit_result(result, actual_m, used_m)
+                except Exception as exc:
+                    print(
+                        f"[ERROR] Question {item['id']} ({item['business_id']}) failed: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+
+        if len(self.records_by_id) == len(self.questions):
+            print(f"{self.run}: complete {len(self.records_by_id)}/{len(self.questions)}")
+        else:
+            print(
+                f"{self.run}: paused {len(self.records_by_id)}/{len(self.questions)}; "
+                "review, then run with --resume to continue"
+            )
+
+
+def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]],
+             records: list[dict[str, Any]], batch_limit: int | None = None,
+             concurrency: int = 5, timeout: int = 120,
+             retries: int = 5) -> None:
+    manager = NormalizationManager(
+        run=run,
+        metadata=metadata,
+        questions=questions,
+        records=records,
+        concurrency=concurrency,
+        timeout=timeout,
+        max_retries=retries,
+        batch_limit=batch_limit,
+    )
+    manager.run_processing()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     selectors = parser.add_mutually_exclusive_group()
-    selectors.add_argument("--model", help="one model ID (e.g. cx/gpt-6-luna, gpt-4o, or local model)")
-    selectors.add_argument("--models", nargs="+", help="ordered model fallback list")
+    selectors.add_argument("--model", help="model alias from models.yml (e.g. gpt-6-luna) or full model ID")
+    selectors.add_argument("--models", nargs="+", help="ordered model fallback list or aliases")
     selectors.add_argument("--fallback", action="store_true",
                            help="use models_normalizer.json default fallback list: " + ", ".join(DEFAULT_MODELS))
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--resume", type=Path, metavar="RUN_DIR")
     actions.add_argument("--status", type=Path, metavar="RUN_DIR")
+    parser.add_argument("--list-models", action="store_true",
+                        help="list configured models from models.yml and exit")
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL,
                         help=f"OpenAI-compatible v1 endpoint base URL (default: {DEFAULT_BASE_URL})")
     parser.add_argument("--mode", choices=("sequential", "business"))
@@ -377,7 +667,23 @@ def main() -> None:
     parser.add_argument("--seed", type=int, help="Sample seed (default: 0)")
     parser.add_argument("--output-file", help="Comparison JSONL filename within the run directory")
     parser.add_argument("--batch", type=int, help="Stop after N new records in this invocation; continue later with --resume")
+    parser.add_argument("--concurrency", type=int, default=None,
+                        help="Number of parallel requests (one per question); default from models.yml or 5")
+    parser.add_argument("--timeout", type=int, default=None,
+                        help="Request timeout in seconds (default from models.yml defaults or 120)")
+    parser.add_argument("--retries", type=int, default=None,
+                        help="Maximum retry attempts per question (default from models.yml defaults or 5)")
     args = parser.parse_args()
+
+    if args.list_models:
+        list_available_models()
+        return
+
+    global_defaults = get_global_defaults()
+    concurrency = args.concurrency if args.concurrency is not None else global_defaults.get("concurrency", 5)
+    timeout = args.timeout if args.timeout is not None else global_defaults.get("timeout", 120)
+    retries = args.retries if args.retries is not None else global_defaults.get("retries", 5)
+
     if args.resume or args.status:
         if any((args.model, args.models, args.fallback, args.mode, args.businesses,
                 args.limit is not None, args.sample is not None, args.seed is not None, args.output_file)):
@@ -402,8 +708,18 @@ def main() -> None:
                 print(f"{run}: {state} {len(records)}/{len(questions)}")
                 return
             update_progress(run, metadata, records)
-            generate(run, metadata, questions, records, args.batch)
+            generate(
+                run,
+                metadata,
+                questions,
+                records,
+                batch_limit=args.batch,
+                concurrency=concurrency,
+                timeout=timeout,
+                retries=retries,
+            )
         return
+
     mode = args.mode or "business"
     if (mode == "business" and not args.businesses) or (mode == "sequential" and args.businesses):
         parser.error("business mode requires --businesses; sequential mode rejects it")
@@ -418,7 +734,16 @@ def main() -> None:
     output_file = args.output_file if args.output_file is not None else "questions.jsonl"
     if not valid_output_file(output_file):
         parser.error("--output-file must be a simple .jsonl filename other than records.jsonl")
-    models = [args.model] if args.model else (args.models or (list(DEFAULT_MODELS) if args.fallback else None))
+
+    if args.model:
+        models = [resolve_model_id(args.model, "normalizer")]
+    elif args.models:
+        models = [resolve_model_id(m, "normalizer") for m in args.models]
+    elif args.fallback:
+        models = list(DEFAULT_MODELS)
+    else:
+        # Default from models.yml
+        models = [resolve_model_id(None, "normalizer")]
     if not models or any(not valid_model(model) for model in models):
         parser.error("choose --model, --models or --fallback")
     sample_seed = (args.seed if args.seed is not None else 0) if args.sample is not None else None
@@ -432,7 +757,7 @@ def main() -> None:
     with locked_run(run):
         config = build_config(mode, args.businesses if mode == "business" else None, args.limit, models,
                               questions, args.sample, sample_seed, output_file, args.base_url)
-        metadata = {"agent": "LangChain/OmniRoute", "run_id": run_id,
+        metadata = {"agent": "LangChain/CustomEndpoint", "run_id": run_id,
                     "date": dt.datetime.now(dt.timezone.utc).isoformat(), "config": config,
                     "config_sha256": digest(encode_json(config)), "question_count": len(questions)}
         write_artifact(run / "system.txt", SYSTEM.encode("utf-8"))
@@ -440,127 +765,17 @@ def main() -> None:
         records: list[dict[str, Any]] = []
         update_progress(run, metadata, records)
         print(f"Run directory: {run}", flush=True)
-        generate(run, metadata, questions, records, args.batch)
-
-
-def generate(run: Path, metadata: dict[str, Any], questions: list[dict[str, str]],
-             records: list[dict[str, Any]], batch: int | None = None) -> None:
-    if len(records) == len(questions):
-        print(f"{run}: complete {len(records)}/{len(questions)}")
-        return
-    base_url = metadata["config"].get("base_url", DEFAULT_BASE_URL).rstrip("/")
-    endpoint = f"{base_url}/chat/completions"
-    api_key = os.environ.get("CUSTOM_API_KEY") or os.environ.get("OPENAI_API_KEY") or os.environ.get("OMNIROUTE_API_KEY", "")
-    opener = urllib.request.build_opener(NoRedirect())
-    start = len(records)
-    for index in range(start, len(questions)):
-        if batch is not None and index - start >= batch:
-            print(f"{run}: paused {len(records)}/{len(questions)}; review, then --resume to continue")
-            return
-        question = questions[index]
-        model_errors: dict[str, str] = {}
-        for model in metadata["config"]["models"]:
-            actual_model = ""
-
-            def invoke_endpoint(prompt_value: Any) -> str:
-                nonlocal actual_model
-                prompt = prompt_value.to_messages()[0].content
-                payload = {"model": model, "messages": [{"role": "system", "content": SYSTEM},
-                           {"role": "user", "content": prompt}], "temperature": 0, "stream": False}
-                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                headers = {"Content-Type": "application/json"}
-                if api_key:
-                    headers["Authorization"] = f"Bearer {api_key}"
-                request = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
-                try:
-                    with opener.open(request, timeout=120) as response:
-                        raw_response = response.read()
-                except urllib.error.HTTPError as exc:
-                    detail = ""
-                    try:
-                        err_body = exc.read()
-                        err_json = json.loads(err_body.decode("utf-8"))
-                        if isinstance(err_json, dict) and "error" in err_json:
-                            err_info = err_json["error"]
-                            detail = err_info.get("message") if isinstance(err_info, dict) else str(err_info)
-                    except Exception:
-                        pass
-                    msg = f"HTTP {exc.code} - {detail}" if detail else f"HTTP {exc.code}"
-                    if exc.code in (404, 408, 409, 425, 429) or 500 <= exc.code <= 599:
-                        raise RetryableAttempt(msg) from exc
-                    raise RuntimeError(f"Endpoint returned {msg}") from exc
-                except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as exc:
-                    raise RetryableAttempt("network failure") from exc
-                text, actual_model = parse_response(raw_response)
-                return text
-
-            pipeline = PROMPT | RunnableLambda(invoke_endpoint) | PARSER
-            proposal: dict[str, Any] | None = None
-            max_retries = 5
-            for attempt in range(1, max_retries + 1):
-                try:
-                    with tracing_context(enabled=False):
-                        parsed = pipeline.invoke({"question": json.dumps(question["raw_text"], ensure_ascii=False)})
-                    proposal = validate_proposal(parsed.model_dump(), question["raw_text"])
-                    break
-                except (RetryableAttempt, ValueError, OutputParserException, UnicodeDecodeError) as exc:
-                    reason = str(exc) if isinstance(exc, RetryableAttempt) else "invalid model response"
-                    model_errors[model] = reason
-                    if attempt < max_retries:
-                        # Progressive backoff: 5s, 10s, 15s, 20s
-                        wait_sec = attempt * 5
-                        reset_match = re.search(r"reset after (\d+)s?", reason)
-                        if reset_match:
-                            wait_sec = max(wait_sec, int(reset_match.group(1)) + 2)
-                        print(f"{run}: record {index + 1}, model {model} (attempt {attempt}/{max_retries}): {reason}; retrying in {wait_sec}s...", file=sys.stderr, flush=True)
-                        time.sleep(wait_sec)
-                    else:
-                        print(f"{run}: record {index + 1}, model {model}: {reason}", file=sys.stderr, flush=True)
-                except RuntimeError:
-                    raise
-
-            if proposal is None:
-                continue
-
-            record = {**question, **proposal,
-                      "generation": {"agent": "LangChain/OmniRoute", "model": actual_model,
-                                     "requested_model": model, "run_id": run.name, "date": metadata["date"]},
-                      "review": {"status": "unreviewed", "reviewer": None, "reviewed_at": None, "notes": None},
-                      "independent_review": None}
-            with (run / "records.jsonl").open("ab") as stream:
-                stream.write(encode_json(record))
-                stream.flush()
-                os.fsync(stream.fileno())
-            records.append(record)
-            update_progress(run, metadata, records)
-            print(f"{run}: {len(records)}/{len(questions)}")
-            break
-        else:
-            err_details = "\n".join(f"  - [{m}]: {r}" for m, r in model_errors.items())
-            report = (
-                f"\n[ERROR] All fallback models failed on question {index + 1}/{len(questions)} "
-                f"(ID: {question['id']}).\n"
-                f"[ERROR] Raw question: {question['raw_text']}\n"
-                f"[ERROR] Provider failure details:\n{err_details}\n"
-                f"[INFO] Progress saved: {len(records)}/{len(questions)} records written to {run / metadata['config']['output_file']}.\n"
-                f"[INFO] To resume when ready, run:\n"
-                f"  python -m scripts.experiments.question_preprocessing.normalize_questions --resume {run}\n"
-            )
-            print(report, file=sys.stderr, flush=True)
-            raise RuntimeError(f"all models failed on record {index + 1}; resume to retry")
-    print(f"{run}: complete {len(records)}/{len(questions)}")
-
-
-class RetryableAttempt(Exception):
-    """An attempt failed without advancing the committed source position."""
+        generate(
+            run,
+            metadata,
+            questions,
+            records,
+            batch_limit=args.batch,
+            concurrency=concurrency,
+            timeout=timeout,
+            retries=retries,
+        )
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except OutputParserException:
-        print("[ERROR] Reference generation stopped: invalid model response; inspect run artifacts", file=sys.stderr)
-        sys.exit(1)
-    except (OSError, ValueError, KeyError, RuntimeError, json.JSONDecodeError) as exc:
-        print(f"[ERROR] Reference generation stopped: {exc}", file=sys.stderr)
-        sys.exit(1)
+    main()

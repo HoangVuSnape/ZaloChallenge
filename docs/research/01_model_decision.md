@@ -19,6 +19,17 @@ Mọi con số benchmark là của nguồn trích dẫn (tự báo cáo hoặc �
 
 ## 1. Kết luận
 
+> [!WARNING] **Cập nhật 2026-11-14: thay các mục 1, 2, 5, 6, 7 dưới đây.** Lý do đầy đủ và dẫn chứng ở [07 mục 10](07_paper_research.md#10-chiến-lược-chốt-và-lý-do-thay-đổi-để-báo-cáo-team).
+>
+> - **Chỉ dùng một LLM lúc suy luận.** Đường trả lời của team (ADR 0004: metric query có ràng buộc + compiler tất định trên gold) không còn chỗ cho model phụ. Mọi lượt gọi (sinh query, k lượt bỏ phiếu, lượt sửa) dùng cùng model, nên không tốn thêm tham số.
+> - **Model chính: `Qwen/Qwen3-14B`** trên base image BTC `vllm/vllm-openai:v0.10.1.1`; **`Qwen/Qwen3-8B` là mốc an toàn**. Chọn giữa hai model bằng PA và giây/câu đo ở ticket answer-path 17. Phải kiểm số tham số chính xác của 14B trong `config` (khoảng 14,77B, suy từ §6).
+> - **Qwen3.5-9B không còn là đích nộp:** cần tự nâng base image lên vLLM ≥ 0.17 và chặn token CJK. Lợi thế SEA-HELM đo tiếng Việt chung, chưa chứng minh chuyển thành PA khi LLM chỉ chọn trong `enum`. Chỉ xét lại nếu team đã có image vLLM mới chạy ổn trên RTX 5090.
+> - **Lý do loại Qwen3-8B ở mục 2 không còn đúng:** ADR 0004 giữ context dưới ~4k token và không đưa bảng thô vào prompt, nên không chạm trần 32K.
+> - **Bỏ decision gate (d3-mini và mọi gate 4B):** việc này do hard abstain tất định và calibrator logistic đảm nhận (`runtime/calibrator.py`, ticket answer-path 13). E3 sẽ không chạy trước 16/11.
+> - **Bỏ normalizer ML và embedder/reranker** khỏi image (mục 6, 7 vẫn đúng hướng; nay chốt là không dùng).
+>
+> Các mục 3–9 bên dưới giữ làm hồ sơ khảo sát. Bảng tổ hợp ở §6 chỉ còn giá trị tham khảo.
+
 1. **Model chính đích: `Qwen/Qwen3.5-9B`** (Apache-2.0, 9.653.104.368 tham số, phát hành 2026-03-02, rev `c202236235762e1c871ad0ccb60c8ee5ba337b9a`).
    - #1 trong nhóm ≤ 15B trên SEA-HELM tiếng Việt: 71,93 (cao hơn Qwen3-32B 70,73 và Llama-3.3-70B 68,35).
    - Context native 262.144; KV cache chỉ 32 KiB/token (1–2 GiB ở 32K–64K, BF16).
@@ -36,7 +47,7 @@ Mọi con số benchmark là của nguồn trích dẫn (tự báo cáo hoặc �
 
 ## 2. Ràng buộc cứng (vi phạm = loại ngay)
 
-Theo [Rule_submission.md](../00_reviews/Rule_submission.md), [Evaluation.md](../00_reviews/Evaluation.md), [Docker_guideline.md](../00_reviews/Docker_guideline.md):
+Theo [Official_competition_rules.md](../00_reviews/Official_competition_rules.md), [Official_competition_rules.md](../00_reviews/Official_competition_rules.md), [Official_competition_rules.md](../00_reviews/Official_competition_rules.md):
 
 1. **Cutoff:** weights công khai trước 2026-10-26 UTC. Nếu `main` có commit sau mốc, ghim SHA trước mốc và kiểm đủ shard.
 2. **Licence:** loại `CC-BY-NC-*`, custom NC, copyleft, licence thiếu hoặc `other` chưa xác minh.
@@ -295,7 +306,7 @@ Harness phụ để đo nhanh Qwen3.5-9B trên VMLU trước khi pipeline xong: 
 - Model card: [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), [Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B), [Qwen3-14B](https://huggingface.co/Qwen/Qwen3-14B), [gemma-4-12B-it](https://huggingface.co/google/gemma-4-12B-it) ([licence](https://ai.google.dev/gemma/docs/gemma_4_license)), [sqrl-9b](https://huggingface.co/feyninc/sqrl-9b), [XiYanSQL-14B](https://huggingface.co/XGenerationLab/XiYanSQL-QwenCoder-14B-2504), [Qwen3 Technical Report 2505.09388](https://arxiv.org/abs/2505.09388).
 - vLLM: [structured outputs](https://docs.vllm.ai/en/latest/features/structured_outputs/), [recipe Qwen3.5](https://recipes.vllm.ai/Qwen/Qwen3.5-9B.md), [recipe Gemma 4](https://recipes.vllm.ai/google/gemma-4-12B-it.md).
 - Decision: [Decision Index Space](https://huggingface.co/spaces/assix-research/jev-decision-index/tree/52da94d98167623ca8be3e06404eca468f63df07), [Deußer 2609.37647](https://arxiv.org/abs/2609.37647), [Vals AI](https://www.vals.ai/blogs/independent-evaluation-of-jev), [Li 2610.02267](https://arxiv.org/abs/2610.02267v1).
-- Nội bộ: [Docker_guideline.md](../00_reviews/Docker_guideline.md), [Evaluation.md](../00_reviews/Evaluation.md), [03_architecture_v2_calendar_context_formatter.md](03_architecture_v2_calendar_context_formatter.md), [07_paper_research.md](07_paper_research.md).
+- Nội bộ: [Official_competition_rules.md](../00_reviews/Official_competition_rules.md), [Official_competition_rules.md](../00_reviews/Official_competition_rules.md), [03_architecture_v2_calendar_context_formatter.md](03_architecture_v2_calendar_context_formatter.md), [07_paper_research.md](07_paper_research.md).
 
 > [!INFO] **Agent Attribution**
 > Gộp bởi **Claude Code (anthropic/claude-sonnet-5-5)** ngày 2026-11-14 từ năm tài liệu của **OpenAI Codex (gpt-6.1-terra)** (01), **Claude Code (Claude Fable 5.2)** (02), **Antigravity (gemini-3.8-flash)** (04), **Claude Code** (05) và **omp (gemini-3.8-flash)** (06). Số liệu giữ nguyên theo nguồn gốc, không kiểm lại với Hugging Face Hub; bảng Hub inventory chi tiết (liên kết API/history từng model) và bảng paper của 06 đã bỏ, xem lịch sử git. Chưa chạy inference trên RTX 5090.

@@ -16,3 +16,9 @@
 ## Comments
 
 - 2026-11-13: mở sau buổi rà hạn chế của answer path. Tính đến nay pipeline chỉ chạy với model giả (`tests/test_runtime_loop.py`) và oracle (harness ticket 12); chưa lần nào chạy model thật, chưa build image.
+- 2026-11-14: **chốt phạm vi model (xem `docs/research/07_paper_research.md` mục 10 (nhánh `tuan/preprocessing`)).** Image chỉ có **một** LLM; không decision gate (d3-mini), không normalizer, không embedder/reranker. Thứ tự thử:
+  1. `Qwen/Qwen3-14B` trên base image BTC `vllm/vllm-openai:v0.10.1.1` (BTC đo khởi tạo ~128 s). Kiểm số tham số chính xác trong `config` trước khi ghi manifest (khoảng 14,77B, trần 15B).
+  2. `Qwen/Qwen3-8B` làm mốc an toàn (đã chạy với harness qua Kaggle, commit `7d47625`).
+  - So hai model bằng `eval_train` trên cùng split theo shop: PA, giây/câu, `failed_at`. Chọn model có PA cao hơn mà tổng thời gian ước cho 500 câu vẫn dưới 6 giờ.
+  - Qwen3.5-9B chỉ xét lại nếu đã có image vLLM ≥ 0.17 chạy ổn trên RTX 5090 (cần chặn token CJK).
+  - Kiểm tên tham số structured output đúng với vLLM 0.10.1.1 (harness hiện chạy 0.9.2).

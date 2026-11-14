@@ -10,3 +10,7 @@
 - [ ] Review the draft with the Business data + DuckDB and Integration groups; record who agreed and any changes they requested in this ticket.
 - [ ] Add the agreed type to `src/datamate/contracts/` with tests; keep `tests/test_import_boundaries.py` passing (`question_preprocessing` imports only `contracts` and `values`).
 - [ ] Provide a test helper that builds fake search evidence for 12 and 15.
+
+## Comments
+
+- 2026-11-14: hoãn đến sau 16/11. Bản MVP cho bản nộp (từ điển viết tắt + LLM viết lại có guard) được lập lại trong [map luồng chuẩn hoá câu hỏi](../../question-flow/map.md); ticket này giữ nguyên làm bản đầy đủ theo spec Phase 1.

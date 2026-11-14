@@ -1,4 +1,4 @@
-# Based on the organizers' reference Dockerfile (docs/00_reviews/Docker_guideline.md §9).
+# Based on the organizers' reference Dockerfile (docs/00_reviews/Official_competition_rules.md §9).
 # Build for linux/amd64:  docker build --platform linux/amd64 -t zaic2026_datamate_<team_name>:final .
 FROM vllm/vllm-openai:v0.10.1.1
 ENTRYPOINT []

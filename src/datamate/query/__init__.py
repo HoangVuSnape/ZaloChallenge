@@ -23,6 +23,7 @@ from datamate.query.metric_query import (
     parse_absence_claim,
     parse_metric_query,
 )
+from datamate.query.refine import RefineParams
 from datamate.query.time_labels import Calendar, DateRange, TimeLabelError, resolve_time_label
 
 __all__ = [
@@ -35,6 +36,7 @@ __all__ = [
     "ContextParams",
     "DateRange",
     "Executed",
+    "RefineParams",
     "Failure",
     "FewShotExample",
     "FewShotPool",

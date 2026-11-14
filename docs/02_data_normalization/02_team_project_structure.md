@@ -147,7 +147,7 @@ Quy tắc business, lịch và câu trả lời thuộc các phase sau. Runtime 
 - Inference offline hoàn toàn; dependency, model và SQLite extension của DuckDB cần sẵn trong image. Không tải extension lúc chạy.
 - `/data` chỉ đọc; database/cache tạm ghi ở `/tmp`. Cần giữ source gốc và báo phạm vi đọc thất bại hoặc chưa xử lý.
 - Ngân sách sáu giờ gồm khởi tạo và chuẩn bị dữ liệu; thực hiện có giới hạn và đo trên workload phù hợp, không giả định import toàn bộ là miễn phí.
-- Pipeline cuối phải ghi từng câu trả lời và log theo [Docker guideline](../00_reviews/Docker_guideline.md). Các yêu cầu output chưa được thực hiện chỉ nhờ cấu trúc thư mục này.
+- Pipeline cuối phải ghi từng câu trả lời và log theo [Docker guideline](../00_reviews/Official_competition_rules.md). Các yêu cầu output chưa được thực hiện chỉ nhờ cấu trúc thư mục này.
 
 > [!INFO] **Agent Attribution**
 > Prepared by **OpenAI Codex (openai-codex/gpt-6.1-terra)** on 2026-11-09 from the Phase 1 specification and existing repository workflows.

@@ -16,7 +16,7 @@ tags: [adr, layout, docker, src-layout]
 
 1. Tên project trong `pyproject.toml` và namespace package là **`datamate`**. Thư mục gốc repo **hiện vẫn là `ZaloChallenge`**, giữ nguyên để không mất session chat AI gắn với đường dẫn; sẽ đổi thành `datamate` sau (xem Hệ quả).
 2. Code chạy lúc inference nằm trong **`src/datamate/`** (src layout). Gốc repo không phải package Python.
-3. Cấu trúc repo ánh xạ trực tiếp sang `/code/` trong image theo [Docker guideline §4](../00_reviews/Docker_guideline.md). Mọi thứ được nộp nằm ở một số vị trí cố định; mọi thứ còn lại không vào image.
+3. Cấu trúc repo ánh xạ trực tiếp sang `/code/` trong image theo [Docker guideline §4](../00_reviews/Official_competition_rules.md). Mọi thứ được nộp nằm ở một số vị trí cố định; mọi thứ còn lại không vào image.
 
 ## Lý do
 

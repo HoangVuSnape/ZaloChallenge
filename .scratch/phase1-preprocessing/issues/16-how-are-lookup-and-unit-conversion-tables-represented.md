@@ -32,7 +32,7 @@ Decided with the driver and confirmed as a whole on 2026-11-08.
 
 ### Evidence and limits
 
-The [official data rules](../../../docs/00_reviews/Data.md) require the split-specific runtime rulebook; the train rulebook describes product- and business-specific conversion and a base-unit default. Train README examples describe both dedicated conversion workbooks and conversion information in README or workbook contexts. These are examples, not prevalence estimates or guarantees for unseen businesses. No join algorithm, accuracy threshold or implementation is established by this decision.
+The [official data rules](../../../docs/00_reviews/Official_competition_rules.md) require the split-specific runtime rulebook; the train rulebook describes product- and business-specific conversion and a base-unit default. Train README examples describe both dedicated conversion workbooks and conversion information in README or workbook contexts. These are examples, not prevalence estimates or guarantees for unseen businesses. No join algorithm, accuracy threshold or implementation is established by this decision.
 
 ## Comments
 

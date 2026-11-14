@@ -152,6 +152,7 @@ class Failure:
     sql: str | None = None
     time_range: DateRange | None = None
     data_absence: bool = False   # rulebook §7: the data cannot answer (unanswerable), not a pipeline doubt
+    dimension: str | None = None # entity_not_linked: the dimension whose value linking did not offer
 
     @property
     def reason(self) -> str:

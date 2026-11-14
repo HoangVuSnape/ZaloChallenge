@@ -75,3 +75,7 @@ Build Phase 1 as an in-process, bounded, source-first preparation interface. It 
 ## Further Notes
 
 The canonical spec is approved and supplies detailed acceptance criteria. This handoff does not replace it. Work remains on the existing `tuan/preprocessing` branch under the local tracker policy. Implementation tickets should be independently verifiable slices with genuine blocking edges; do not treat resolved wayfinder decision tickets as implementation tickets. Follow the repository's required reading order and official-source precedence.
+
+## Update 2026-11-14: model scope
+
+Per [07 §10](../../docs/research/07_paper_research.md): the image ships **one** LLM and no separate normalization, structural or decision model. User story 21's "project normalization model fine-tuned" and the optional model assistance in the scope notes are out of scope for the 16/11 submission. Reference normalized questions remain a development-time deliverable for evaluation only.

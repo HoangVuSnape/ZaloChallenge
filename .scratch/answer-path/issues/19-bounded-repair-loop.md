@@ -4,7 +4,7 @@
 
 **Blocked by:** 17 (cần số abstain theo lý do trên model thật để quyết)
 
-**Status:** needs-triage
+**Status:** wontfix (thay bằng ticket 25)
 
 - [ ] Từ harness ticket 12 với model thật: tỉ lệ abstain theo lý do. Chỉ làm khi `invalid_query`, `filter_unreachable`, `ambiguous_entity` chiếm phần đáng kể.
 - [ ] Tối đa N lượt (tham số trong `predict.sh`), tổng thời gian vẫn trong ngân sách giây/câu.
@@ -14,3 +14,5 @@
 ## Comments
 
 - 2026-11-13: ghi lại từ thảo luận về agent ReAct. ReAct tự do (model tự viết SQL nhiều bước) bị loại vì sai bị −1, lỗi cộng dồn qua các bước, luật nghiệp vụ dễ bị quên và tốn thời gian (ADR 0004 "Phương án đã loại"). Ticket này chỉ giữ phần "thấy lỗi rồi sửa" trên action đóng `run_metric_query`.
+
+- 2026-11-14: thay bằng [25: Vòng bổ sung ngữ cảnh](25-context-gap-loop.md). Ticket 25 làm đúng phần "thấy lỗi rồi sửa" trên metric query (feedback của validator, relink tên riêng, kiểm kiểu đáp án), không SQL tự do; việc đo PA trước/sau nằm trong checklist của 25.
