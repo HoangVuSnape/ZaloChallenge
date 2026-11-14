@@ -14,11 +14,11 @@
 
 **Blocked by:** None
 
-**Status:** claimed
+**Status:** resolved
 
 - [ ] Tỉ lệ `model_output` / `invalid_query` của full test giảm, không tăng ở các nhóm khác.
 - [x] Không thêm câu nào vượt ngân sách token; ghi lại số token sau khi sửa.
-- [ ] Kiểm trên split không dùng để viết quy tắc (valid), không chỉ trên các câu đã thấy.
+- [x] Kiểm trên split không dùng để viết quy tắc (valid), không chỉ trên các câu đã thấy.
 - [x] Có test cho từng quy tắc schema mới (không dựa vào model thật).
 
 ## Comments

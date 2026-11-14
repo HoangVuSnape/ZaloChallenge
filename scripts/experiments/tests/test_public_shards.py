@@ -94,6 +94,14 @@ class TestSplitMerge(unittest.TestCase):
                                                   {"id": "c", "stage": "ok"}])
             self.assertEqual(tool.answered_ids(Path(tmp)), {"b", "c"})
 
+    def test_model_output_abstain_is_asked_again_only_when_asked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = Path(tmp) / "attempt-20260101T000000Z"
+            _write(res / "submission.jsonl", [{"id": "a", "type": "abstain"}, {"id": "c", "type": "number", "answer": 1}])
+            _write(res / "logs" / tool.LOG_FILE, [{"id": "a", "stage": "model_output"}, {"id": "c", "stage": "ok"}])
+            self.assertEqual(tool.answered_ids(Path(tmp)), {"a", "c"})
+            self.assertEqual(tool.answered_ids(Path(tmp), tool.RETRY_STAGES | {"model_output"}), {"c"})
+
 
 class TestUnscoredTrace(unittest.TestCase):
     def test_tracer_without_scorer_marks_answered_and_abstain_stage(self):

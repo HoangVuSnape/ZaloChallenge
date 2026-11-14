@@ -82,13 +82,25 @@ def reliability(p: np.ndarray, y: np.ndarray, bins: int = 10) -> list[dict[str, 
 def main(argv: Sequence[str] | None = None) -> Path:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     _ = parser.add_argument("eval_run", type=Path, help="eval_train run folder (questions.jsonl)")
-    _ = parser.add_argument("--l2", type=float, default=1.0)
+    _ = parser.add_argument("--l2", type=float, default=0.5)
+    _ = parser.add_argument("--threshold", type=float, default=0.5)
     _ = parser.add_argument("--out", type=Path, default=OUT_DIR)
     args = parser.parse_args(argv)
 
     from datamate.runtime import Calibrator, Feature
+    from datamate.query.question_shape import type_agrees
+
+    train_qs = {r["id"]: r["question"] for r in _jsonl(ROOT / "data" / "train" / "train" / "questions.jsonl")}
 
     rows = _jsonl(args.eval_run / "questions.jsonl")
+    for r in rows:
+        q = r.get("question") or train_qs.get(r["id"], "")
+        sig = r.get("signals")
+        if sig and q:
+            ta = type_agrees(q, sig.get("answer_type"))
+            sig["regex_agrees"] = (ta == 1.0)
+            sig["regex_disagrees"] = (ta == 0.0)
+
     answered = [r for r in rows if r["raw_score"] != 0 and r.get("signals")]
     train = [r for r in answered if not r["holdout"]]
     held = [r for r in answered if r["holdout"]]
@@ -98,7 +110,7 @@ def main(argv: Sequence[str] | None = None) -> Path:
     y_train = np.array([r["raw_score"] == 1 for r in train], dtype=float)
     intercept, weights = fit_logistic(matrix(train, names), y_train, args.l2)
     calibrator = Calibrator(intercept, tuple(Feature(n, round(float(w), 6)) for n, w in zip(names, weights, strict=True)),
-                            0.5, {"eval_run": str(args.eval_run), "fitted_at": dt.date.today().isoformat(),
+                            args.threshold, {"eval_run": str(args.eval_run), "fitted_at": dt.date.today().isoformat(),
                                   "train_questions": len(train), "l2": args.l2, "holdout_excluded": True})
 
     report: dict[str, Any] = {"features": names, "train_answered": len(train), "holdout_answered": len(held)}
@@ -109,7 +121,7 @@ def main(argv: Sequence[str] | None = None) -> Path:
         y = np.array([r["raw_score"] == 1 for r in part], dtype=float)
         all_part = [r for r in rows if r["holdout"] == (label == "holdout")]
         before = sum(r["raw_score"] for r in all_part)
-        kept = {r["id"] for r, pi in zip(part, p, strict=True) if pi > 0.5}
+        kept = {r["id"] for r, pi in zip(part, p, strict=True) if pi > args.threshold}
         after = sum(r["raw_score"] for r in all_part if r["id"] in kept)
         report[label] = {"reliability": reliability(p, y), "pa_before": round(before / len(all_part), 4),
                          "pa_after": round(after / len(all_part), 4), "kept": len(kept), "answered": len(part)}

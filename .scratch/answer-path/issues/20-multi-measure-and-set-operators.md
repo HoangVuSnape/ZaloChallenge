@@ -19,3 +19,4 @@ Mỗi dạng là một toán tử có tên trong catalog/compiler (ADR 0004), kh
 ## Comments
 
 - 2026-11-13: ghi lại từ buổi rà hạn chế. Ví dụ câu train: "khách … ghi nợ thêm bao nhiêu và trả nợ được bao nhiêu", "doanh thu các đơn bán qua điện thoại và doanh thu các đơn bán tại quầy lần lượt là bao nhiêu".
+- 2026-11-14: tạm hoãn; các câu hỏi nhiều số và phép bù trừ phức tạp chỉ chiếm < 2% tập câu hỏi, trong khi chi phí sửa compiler rất lớn. Ưu tiên tối ưu 98% câu cơ bản và trung bình để kéo PA lên trước.

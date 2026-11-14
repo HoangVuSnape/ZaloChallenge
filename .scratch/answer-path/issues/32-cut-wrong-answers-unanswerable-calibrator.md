@@ -14,7 +14,7 @@ Việc cần làm:
 
 **Blocked by:** None
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] Re-score offline trên run train `20261113T133915Z-2a2b76ec-full-test-debt`: PA trước và sau khi chuyển `unanswerable` thành abstain, và khi bật calibrator.
 - [x] Đóng gói calibrator.json (kèm `fitted_on`), có test load.

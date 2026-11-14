@@ -4,7 +4,7 @@
 
 **Blocked by:** 11
 
-**Status:** ready-for-human (cần máy GPU và tải weights)
+**Status:** ready-for-human (ưu tiên hạ xuống sau ngày 14/11; dời sang ngày 15/11 sau khi tối ưu xong PA)
 
 - [ ] Tải weights (Qwen3-14B hoặc 8B tuỳ số giây/câu đo được), điền `revision` và `sha256` trong `models/manifest.toml`; start-up check (ADR 0002) qua.
 - [ ] Kiểm tra `GuidedDecodingParams` / tham số structured output với đúng bản vLLM của base image.
@@ -16,3 +16,4 @@
 ## Comments
 
 - 2026-11-13: mở sau buổi rà hạn chế của answer path. Tính đến nay pipeline chỉ chạy với model giả (`tests/test_runtime_loop.py`) và oracle (harness ticket 12); chưa lần nào chạy model thật, chưa build image.
+- 2026-11-14: user chỉ đạo tạm gác việc đóng gói Docker image sang ngày mai (15/11). Ngày hôm nay (14/11) tập trung cao nhất vào các ticket tối ưu workflow/harness để nâng PA trên public test (hiện đang ở mức 0.251 với 229 câu sai).

@@ -431,6 +431,61 @@ def _check_combination(q: MetricQuery, catalog: MetricCatalog) -> None:
                                                   "with a different value than the compared member")
 
 
+def repair_query(value: object) -> tuple[Any, tuple[str, ...]]:
+    """Fix field combinations that have one meaning only (answer-path 19); anything else is returned as is.
+
+    Runs on the decoded model output before ``parse_metric_query``. Each rule drops or moves a field
+    whose intent is unambiguous; the notes name the rules applied (calibrator signal ``repaired``):
+
+    - ``drop_group_by``: a dimension group-by on an output without one, when a filter already fixes that
+      dimension to one value. Without such a filter it is kept: dropping it would answer the whole shop.
+    - ``value_filter_to_having``: ``having_count`` over time buckets with no ``having`` and a single value
+      filter on the query's own measure ("có mấy ngày doanh thu từ X trở lên"). Not done for a dimension
+      group-by, where the value filter may mean orders, not members.
+
+    Not repaired here: a stray ``k`` (``argmax`` with ``k: 1``). On train logs dropping it gave as many
+    wrong answers as right ones, because the stray k came with a wrong group-by ("tháng nào" grouped by
+    customer); the model repair round sees the whole query instead.
+    """
+    if not isinstance(value, Mapping) or value.get("output") not in _OUTPUT_NEEDS:  # pyright: ignore[reportUnknownMemberType]
+        return value, ()
+    q: dict[str, Any] = dict(cast(Mapping[str, Any], value))
+    needs = _OUTPUT_NEEDS[q["output"]]
+    notes: list[str] = []
+    group = q.get("group_by")
+    filters = q.get("filters")
+    if "group_by" not in needs and isinstance(group, Mapping) and isinstance(filters, list):
+        dim = cast(Mapping[str, Any], group).get("dimension")
+        filtered = {cast(Mapping[str, Any], f).get("dimension") for f in cast(list[Any], filters)
+                    if isinstance(f, Mapping)}
+        if dim is not None and dim in filtered:
+            q["group_by"] = None
+            notes.append("drop_group_by")
+    vfs = q.get("value_filters")
+    if (q["output"] == "having_count" and q.get("having") is None and isinstance(group, Mapping)
+            and cast(Mapping[str, Any], group).get("time_grain") is not None
+            and isinstance(vfs, list) and len(cast(list[Any], vfs)) == 1):
+        vf = cast(list[Any], vfs)[0]
+        if (isinstance(vf, Mapping) and vf.get("measure") == q.get("measure")  # pyright: ignore[reportUnknownMemberType]
+                and vf.get("op") in HAVING_OPS):  # pyright: ignore[reportUnknownMemberType]
+            vf = cast(Mapping[str, Any], vf)
+            q["having"] = {"op": vf["op"], "threshold": vf.get("value"), "as_share": False}
+            q["value_filters"] = []
+            notes.append("value_filter_to_having")
+    return (q, tuple(notes)) if notes else (value, ())
+
+
+def output_rules(output: str) -> str:
+    """One line on which optional fields ``output`` needs and which must be null (repair prompt)."""
+    needs = _OUTPUT_NEEDS.get(output)
+    if needs is None:
+        return f"output phải là một trong {list(OUTPUTS)}"
+    must = [f for f in _OPTIONAL_FIELDS if f in needs]
+    null = [f for f in _OPTIONAL_FIELDS if f not in needs]
+    return (f"output \"{output}\" cần: {', '.join(must) if must else '(không trường nào)'}; "
+            f"phải để null: {', '.join(null)}")
+
+
 def parse_metric_query(value: object, catalog: MetricCatalog, available: Iterable[str],
                        dimension_values: Mapping[str, Iterable[str]] | None = None) -> MetricQuery:
     """Validate a decoded model output against the catalog and what this SME can serve.

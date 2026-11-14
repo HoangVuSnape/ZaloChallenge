@@ -16,3 +16,4 @@
 ## Comments
 
 - 2026-11-13: mở ticket từ khảo sát. Đây là bước đo trước khi làm ticket 23.
+- 2026-11-14: đã có số liệu thực tế qua đợt chạy 1,000 câu của Ticket 31 trên 2 endpoint Kaggle (trung bình ~17-20s/câu). Không cần khảo sát thêm; hoãn cùng Ticket 23.

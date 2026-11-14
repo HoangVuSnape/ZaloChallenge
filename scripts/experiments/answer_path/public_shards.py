@@ -87,17 +87,17 @@ def default_pool() -> Path | None:
     return runs[-1] if runs else None
 
 
-RETRY_STAGES = frozenset({"gold_build"})   # abstained because the shop build failed (e.g. Ctrl+C), not the model
+RETRY_STAGES = frozenset({"gold_build", "model_call"})   # abstained because the shop build failed (e.g. Ctrl+C) or the endpoint was down, not the model
 
 
-def answered_ids(result_root: Path) -> set[str]:
-    """Ids that some earlier attempt answered for good. An abstain whose log stage is in ``RETRY_STAGES``
+def answered_ids(result_root: Path, retry_stages: frozenset[str] = RETRY_STAGES) -> set[str]:
+    """Ids that some earlier attempt answered for good. An abstain whose log stage is in ``retry_stages``
     does not count, so the next run asks it again (and merge lets that later answer win)."""
     done: set[str] = set()
     for attempt in sorted(result_root.glob("attempt-*")):
         res = result_of(attempt)
         retry = {r["id"] for r in read_jsonl(res / "logs" / LOG_FILE)
-                 if "id" in r and r.get("stage") in RETRY_STAGES}
+                 if "id" in r and r.get("stage") in retry_stages}
         done |= {r["id"] for r in read_jsonl(res / SUBMISSION) if "id" in r} - retry
     return done
 
@@ -151,7 +151,9 @@ def run_shard(args: argparse.Namespace) -> int:
     if not (d / "questions.jsonl").is_file():
         raise SystemExit(f"{d} has no questions.jsonl: run `split` first")
     result_root = d / "result"
-    done = answered_ids(result_root)
+    # --retry-model-output: ask invalid-query abstains again, e.g. after the repair round (answer-path 19)
+    done = answered_ids(result_root, RETRY_STAGES | ({"model_output"} if getattr(args, "retry_model_output", False)
+                                                      else set()))
     todo = [q for q in rt_read(d / "questions.jsonl") if q["id"] not in done]
     if args.limit:
         todo = todo[: args.limit]
@@ -191,7 +193,7 @@ def run_shard(args: argparse.Namespace) -> int:
     ctx = ContextParams(token_budget=args.token_budget, reasoning_max_chars=args.reasoning_max_chars,
                         few_shot_k=args.few_shot_k, max_candidates=args.max_candidates,
                         count_tokens=model.count_tokens)
-    settings = RunSettings(k=args.k, deadline_s=30 * 24 * 3600.0, context=ctx)   # "no deadline"; inf would write Infinity (invalid JSON) to run.json
+    settings = RunSettings(k=args.k, repair_rounds=args.repair_rounds, deadline_s=30 * 24 * 3600.0, context=ctx)   # "no deadline"; inf would write Infinity (invalid JSON) to run.json
     record = {"name": args.endpoint_model, "hosted": remote.record()}
     fingerprint = {"model": record, "settings": settings.record(), "shard": args.shard, "split": str(d),
                    "few_shot_pool": str(pool_path) if pool else None,
@@ -266,25 +268,41 @@ def merge(out: Path, source: Path) -> dict[str, Any]:
 
 
 def calibrate(out: Path, calibrator_path: Path) -> dict[str, Any]:
-    """merged/ -> merged_calibrated/: answers the calibrator does not keep become abstain (offline, no model).
+    """merged/ -> merged_calibrated/: answers the calibrator or type gate do not keep become abstain (offline, no model).
 
-    Uses each log's ``signals``, as the runtime would have. Only for runs made without a calibrator."""
+    Uses each log's ``signals`` and ``question``, as the runtime would have."""
     from datamate.runtime import Calibrator
+    from datamate.query.type_gate import check_answer_gate
 
     cal = Calibrator.load(calibrator_path)
     merged, dest = out / "merged", out / "merged_calibrated"
     logs = {r["id"]: r for r in read_jsonl(merged / "logs" / LOG_FILE) if "id" in r}
-    rows, dropped = [], Counter[str]()
+    rows, dropped, dropped_reasons = [], Counter[str](), Counter[str]()
     for row in read_jsonl(merged / SUBMISSION):
-        signals = (logs.get(row["id"]) or {}).get("signals")
-        if row.get("type") != "abstain" and signals and not cal.keeps(signals)[0]:
-            dropped[str(row.get("type"))] += 1
-            row = {"id": row["id"], "type": "abstain"}
+        log = logs.get(row["id"]) or {}
+        signals = log.get("signals")
+        question = log.get("question", "")
+        mq = log.get("metric_query") or {}
+        measure = mq.get("measure") if isinstance(mq, dict) else None
+        if row.get("type") != "abstain":
+            cal_keep = cal.keeps(signals)[0] if signals else True
+            gate = check_answer_gate(question, str(row.get("type")), row.get("answer"), measure=measure)
+            if not cal_keep:
+                dropped[str(row.get("type"))] += 1
+                dropped_reasons[f"calibrator_{row.get('type')}"] += 1
+                row = {"id": row["id"], "type": "abstain"}
+            elif not gate.keep:
+                dropped[str(row.get("type"))] += 1
+                dropped_reasons[f"gate_{str(gate.reason).split(':')[0]}"] += 1
+                row = {"id": row["id"], "type": "abstain"}
+            elif gate.sanitized_value is not None and "answer" in row:
+                row["answer"] = gate.sanitized_value
         rows.append(row)
     (dest / "logs").mkdir(parents=True, exist_ok=True)
     n = write_jsonl(dest / SUBMISSION, rows)
     report = {"calibrator": str(calibrator_path), "fitted_on": dict(cal.meta or {}), "rows": n,
-              "dropped_by_type": dict(dropped), "types": dict(Counter(str(r.get("type")) for r in rows))}
+              "dropped_by_type": dict(dropped), "dropped_reasons": dict(dropped_reasons),
+              "types": dict(Counter(str(r.get("type")) for r in rows))}
     (dest / "CALIBRATE.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return report
 
@@ -318,6 +336,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     _ = rp.add_argument("--calibrator", type=Path, default=resources / "calibrator.json")
     # same defaults as predict.sh
     _ = rp.add_argument("--k", type=int, default=1)
+    _ = rp.add_argument("--repair-rounds", type=int, default=1)
+    _ = rp.add_argument("--retry-model-output", action="store_true",
+                        help="also re-ask questions an earlier attempt abstained on at stage model_output")
     _ = rp.add_argument("--concurrency", type=int, default=4)
     _ = rp.add_argument("--max-tokens", type=int, default=1024)
     _ = rp.add_argument("--token-budget", type=int, default=4000)

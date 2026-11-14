@@ -23,11 +23,14 @@ from datamate.query.metric_query import (
     Filter,
     QueryError,
     decoding_schema,
+    output_rules,
     parse_absence_claim,
     parse_metric_query,
+    repair_query,
 )
 from datamate.query.question_shape import type_agrees
 from datamate.query.time_labels import Calendar
+from datamate.query.type_gate import check_answer_gate
 
 
 class ConstrainedModel(Protocol):
@@ -84,6 +87,7 @@ STAGE_OF_KIND: dict[str, str] = {
     "invalid_query": "model_output", "invalid_time_label": "model_output", "measure_unavailable": "model_output",
     "rule_changed": "rulebook", "rule_missing": "rulebook", "unsupported_answer_type": "rulebook",
     "absence_unverified": "absence", "absence_not_established": "absence",
+    "gate_rejected": "gate",
 }
 
 
@@ -112,6 +116,7 @@ class _Attempt:
     result: Executed | Failure | None = None
     mean_logprob: float | None = None
     link_score: float = 1.0
+    repaired: tuple[str, ...] = ()         # deterministic repair rules applied (answer-path 19)
 
     def vote_key(self) -> str | None:
         """Same key for the same final answer; failures (abstains) do not vote."""
@@ -151,6 +156,7 @@ def _run(attempt: _Attempt, gold: SmeGold, candidates: list[EntityCandidate], al
             attempt.query = claim.to_dict()
             attempt.result = check_absence(claim, gold)
             return
+        decoded, attempt.repaired = repair_query(decoded)
         query = parse_metric_query(decoded, gold.catalogs.metrics, available, allowed)
         attempt.query = query.to_dict()
         linked = (*query.filters, *((query.compare.member,) if query.compare and query.compare.member else ()))
@@ -180,11 +186,39 @@ def _vote(attempts: list[_Attempt]) -> tuple[_Attempt, float]:
     return winner, best / len(attempts)
 
 
+def _is_model_output_error(attempt: _Attempt) -> bool:
+    r = attempt.result
+    return isinstance(r, Failure) and not r.data_absence and stage_of(r.kind) == "model_output"
+
+
+def repair_prompt(prompt: str, attempt: _Attempt) -> str:
+    """``prompt`` plus why the previous output was rejected (answer-path 19). No data, no answer."""
+    reason = attempt.result.reason if isinstance(attempt.result, Failure) else ""
+    try:
+        previous = json.loads(attempt.raw or "")
+    except json.JSONDecodeError:
+        previous = None
+    lines = ["", "Lần trả lời trước bị từ chối, hãy sửa lại."]
+    if isinstance(previous, Mapping):
+        shown = {k: v for k, v in cast(Mapping[str, Any], previous).items() if k != "reasoning"}
+        lines.append(f"JSON lần trước (bỏ reasoning): {json.dumps(shown, ensure_ascii=False)}")
+        output = shown.get("output")
+        if isinstance(output, str):
+            lines.append(f"Luật trường: {output_rules(output)}")
+    else:
+        lines.append("JSON lần trước không đọc được (bị cắt giữa chừng): viết reasoning ngắn, dưới 300 ký tự.")
+    lines += [f"Lý do bị từ chối: {reason}",
+              "Trả lại một JSON mới đúng luật; nếu không diễn đạt được câu hỏi bằng catalog thì giữ nguyên ý "
+              "và chọn output đơn giản nhất đúng nghĩa."]
+    return prompt + "\n".join(lines)
+
+
 def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold, rulebook: str,
                     calendar: Calendar | None, model: ConstrainedModel, *,
                     normalized_question: str | None = None, link_params: LinkParams = LinkParams(),
                     pool: FewShotPool | None = None, business_id: str | None = None,
-                    context_params: ContextParams | None = None, k: int = 1) -> AnswerResult:
+                    context_params: ContextParams | None = None, k: int = 1,
+                    repair_rounds: int = 0) -> AnswerResult:
     """Answer one question; any failure becomes an abstain with its reason in the log.
 
     ``pool`` holds labelled train questions for few-shot; ``business_id`` keeps the asked shop's own
@@ -192,6 +226,10 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
     whose prompts differ by few-shot order and by raw vs normalised question; identical prompts are
     generated once. The answer is the execution result with most votes; ``log["signals"]`` carries the
     agreement and the other calibrator inputs.
+
+    ``repair_rounds`` > 0 (answer-path 19): when every generation fails validation (stage
+    ``model_output``), the model gets its rejected JSON and the validator's reason and answers again, up
+    to that many times. Execution failures (empty result, unreachable filter) are not repaired.
     """
     started = time.perf_counter()
     log: dict[str, Any] = {"id": qid, "question": question, "as_of_date": as_of_date.isoformat(),
@@ -199,6 +237,7 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
                            "time_range": None, "reason": None, "entity_candidates": [], "context": None,
                            "signals": None}
     attempts: list[_Attempt] = []
+    repairs: list[dict[str, Any]] = []
     agreement = 0.0
     timings: dict[str, int] = {}
     clock = time.perf_counter()
@@ -265,6 +304,30 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
         ms = lap("execute")
         _log.debug("%s execute done in %d ms", qid, ms)
         winner, agreement = _vote(attempts)
+        rounds = 0
+        while rounds < repair_rounds and all(_is_model_output_error(a) for a in attempts):
+            rounds += 1
+            candidates, ctx = setups[winner.variant]
+            fix_prompt = repair_prompt(ctx.prompt, winner)
+            _log.info("%s step repair round %d: %s", qid, rounds, winner.result.reason if winner.result else "")
+            try:
+                (raw, logprob), = _generate(model, [fix_prompt], [decoding_schema(ctx.schema)])
+            except Exception as err:  # noqa: BLE001 - keep the first failure; the question abstains as before
+                _log.warning("%s repair call failed: %s: %s", qid, type(err).__name__, err)
+                lap("repair")
+                break
+            fixed = _Attempt(winner.variant, raw, mean_logprob=logprob)
+            _run(fixed, gold, candidates, ctx.allowed, list(ctx.available), list(ctx.absent), link_params,
+                 as_of_date, rulebook, calendar)
+            lap("repair")
+            repairs.append({"round": rounds, "from_variant": winner.variant,
+                            "reason": winner.result.reason if isinstance(winner.result, Failure) else None,
+                            "model_output": raw, "metric_query": fixed.query,
+                            "result": fixed.result.reason if isinstance(fixed.result, Failure) else "ok"})
+            winner = fixed
+            if not _is_model_output_error(fixed):
+                break
+        log["repairs"] = repairs or None
     except _ModelError as err:
         winner = _Attempt(0, None, result=Failure("model_error", str(err)))
         attempts = [winner]
@@ -275,8 +338,21 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
 
     result = winner.result or Failure("error", "no model output")
     if isinstance(result, Executed):
-        answer = Answer(result.answer_type, result.value)
-        log.update(code=result.sql, output=result.raw_output)
+        gate = check_answer_gate(
+            question,
+            result.answer_type,
+            result.value,
+            available_measures=gold.available_measures() if hasattr(gold, "available_measures") else None,
+            available_dimensions=gold.available_dimensions() if hasattr(gold, "available_dimensions") else None,
+            measure=winner.query.get("measure") if isinstance(winner.query, Mapping) else None,
+        )
+        if not gate.keep:
+            answer = Answer("abstain", reason=f"gate_rejected: {gate.reason}")
+            log.update(code=result.sql, reason=f"gate_rejected: {gate.reason}")
+            result = Failure("gate_rejected", gate.reason or "type gate rejected", sql=result.sql)
+        else:
+            answer = Answer(result.answer_type, gate.sanitized_value)
+            log.update(code=result.sql, output=result.raw_output)
     elif result.data_absence:
         answer = Answer("unanswerable", reason=result.reason)
         log.update(code=result.sql, reason=result.reason)
@@ -286,7 +362,7 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
     if result.time_range is not None:
         log["time_range"] = result.time_range.to_dict()
     log["metric_query"] = winner.query
-    if len(attempts) == 1:
+    if len(attempts) == 1 or repairs:
         log["thinking"] = winner.thinking
         log["model_output"] = winner.raw
     else:
@@ -299,7 +375,8 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
     shape = type_agrees(question, answer.type)     # regex on the wording; None = no opinion
     log["signals"] = {"k": max(1, k), "variants": len(attempts), "agreement": round(agreement, 4),
                       "link_score": winner.link_score, "mean_logprob": winner.mean_logprob,
-                      "answer_type": answer.type, "regex_agrees": shape == 1.0, "regex_disagrees": shape == 0.0}
+                      "answer_type": answer.type, "regex_agrees": shape == 1.0, "regex_disagrees": shape == 0.0,
+                      "repaired": list(winner.repaired), "repair_rounds_used": len(repairs)}
     if isinstance(result, Executed):
         log["stage"] = "ok"
     elif result.data_absence:

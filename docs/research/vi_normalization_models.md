@@ -29,7 +29,7 @@ Answers issue #6.
 
 - Around 26% of questions have no diacritics; many contain teencode or typos.
 - **Release cutoff.** The official rules
-  ([`Rule_submission.md`](../00_reviews/Rule_submission.md) §2) say weights must be
+  ([`Official_competition_rules.md`](../00_reviews/Official_competition_rules.md) §2) say weights must be
   public **before 26 October 2026**. (An earlier draft of this survey wrongly used
   1 October 2026; rows judged against that date have been corrected.)
 - The licence must "permit such use". `AGENTS.md` asks for a permissive licence.

@@ -23,3 +23,4 @@
 ## Comments
 
 - 2026-11-13: mở ticket từ khảo sát. Số đo: `stage_report.json` của run `20261113T143626Z-af50b86a-raw-fix2`, `model` ~20 s/câu trung bình.
+- 2026-11-14: ưu tiên hạ xuống dưới (sau các ticket 33-36); việc tối ưu batch vLLM chỉ thực hiện sau khi độ chính xác và PA của harness đã được nâng cao.

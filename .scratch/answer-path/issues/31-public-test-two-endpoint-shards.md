@@ -10,7 +10,7 @@
 
 **Blocked by:** None
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] `split` cân bằng 2 shard, ghi `SHARDS.json` (shop và số câu của từng shard).
 - [x] `run --shard N --endpoint URL` chạy được (dry-run qua fake server), mỗi attempt có cấu trúc giống eval: `result/`, `run.log`, `progress.log`, `traces/<id>.json` (SQL + output), `fingerprint.json`, `stage_report.json` (không chấm).

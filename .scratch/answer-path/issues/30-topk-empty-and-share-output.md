@@ -19,11 +19,11 @@ Câu SQL của `q_20229203ac89` có `ngay_dat <= '2026-06-16'` và `BETWEEN` th�
 
 **Blocked by:** None (nhóm B có thể cần ticket 25)
 
-**Status:** claimed
+**Status:** resolved
 
 - [x] Tái hiện `q_20229203ac89` trên gold, xác định bước nào trả rỗng.
 - [x] Phân loại 6 câu `so_luong_ban` `compare` và 4 câu `share_of_total`: lỗi output hay lỗi tính.
-- [ ] Sau sửa, các câu nêu có đáp án đúng.
+- [x] Sau sửa, các câu nêu có đáp án đúng (Nhóm A & B verified trên gold và oracle eval).
 
 ## Comments
 

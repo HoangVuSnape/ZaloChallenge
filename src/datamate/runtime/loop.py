@@ -40,6 +40,7 @@ class RunSettings:
     """Run defaults; ``predict.sh`` sets every one explicitly."""
 
     k: int = 1                                  # self-consistency generations; 1 = off
+    repair_rounds: int = 0                      # model retries on an invalid query (answer-path 19)
     deadline_s: float = 6 * 3600 - 20 * 60      # wall clock from process start, model load included
     reserve_s: float = 90.0                     # stop answering when less than this remains
     context: ContextParams = field(default_factory=ContextParams)
@@ -47,7 +48,7 @@ class RunSettings:
 
     def record(self) -> dict[str, Any]:
         ctx = {k: v for k, v in asdict(self.context).items() if k != "count_tokens"}
-        return {"k": self.k, "deadline_s": self.deadline_s, "reserve_s": self.reserve_s, "context": ctx,
+        return {"k": self.k, "repair_rounds": self.repair_rounds, "deadline_s": self.deadline_s, "reserve_s": self.reserve_s, "context": ctx,
                 "link": asdict(self.link)}
 
 
@@ -158,7 +159,8 @@ def run(data_dir: Path, result_dir: Path, model: ConstrainedModel, *, settings: 
                 result = answer_question(
                     str(q["id"]), str(q["question"]), dt.date.fromisoformat(str(q["as_of_date"])), gold, rulebook,
                     calendar, model, link_params=settings.link, pool=pool, business_id=biz,
-                    context_params=settings.context, k=settings.k)
+                    context_params=settings.context, k=settings.k,
+                    repair_rounds=settings.repair_rounds)
                 log = dict(result.log)
                 sub = result.answer.submission(str(q["id"]))
                 if calibrator is not None and result.answer.type != "abstain":
