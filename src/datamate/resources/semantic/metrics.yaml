@@ -1,0 +1,529 @@
+# DataMate metric catalogue: cube columns, shared predicates (business rules), dimensions, measures.
+#
+# Global and hand-written; never names a business. Each rule-backed entry points at the rulebook row
+# that defines it:
+#   rule.section  rulebook section number ("1".."10")
+#   rule.anchor   the row's first cell ("Luật" / "Cách ghi"), matched on folded text
+#   rule.expect   folded phrases that must appear in that row; if one is missing the rule has changed
+#                 in this split's /data/rulebook.md and the entry is reported as rule_changed.
+# requires / fallback_requires name concepts from vocabulary.yaml. Every column used in sql / expr must
+# be a column of a cube declared below (the loader checks both).
+
+version: 1
+
+cubes:
+  cube_sales:
+    grain: order_line
+    order_key: ma_don_hang
+    columns: [ma_don_hang, ngay_dat, thang, nam, ca_ban_hang, ma_san_pham, ten_san_pham, don_vi,
+              so_luong, so_luong_co_ban, don_gia, thanh_tien, gia_von, lai_gop, ten_khach_hang,
+              ma_khach_hang, khach_hang, phuong_thuc_thanh_toan, trang_thai, trang_thai_chuan, trang_thai_don,
+              is_valid_revenue, doanh_thu_chuan, ten_khach_hang_chuan, nhom_khach, kenh_ban, nhan_vien,
+              size_mon, san_pham, ten_san_pham_chuan]
+  cube_products:
+    grain: product
+    key: ma_san_pham
+    name_key: ten_san_pham    # sales lines without a product code join the product list on the name
+    columns: [ma_san_pham, ten_san_pham, nhom_hang, don_vi_co_ban, gia_von, gia_ban, hoat_chat, ke_don]
+  cube_customers:
+    grain: customer
+    key: ma_khach_hang
+    columns: [ma_khach_hang, ten_khach_hang]
+  cube_purchases:
+    grain: purchase_line
+    order_key: ma_phieu_nhap
+    columns: [ma_phieu_nhap, ngay_nhap, ma_san_pham, ten_san_pham, nha_cung_cap, so_luong_nhap,
+              so_luong_nhap_co_ban, don_gia_nhap, thanh_tien_nhap, trang_thai_phieu, phieu_huy]
+  cube_deliveries:
+    grain: delivery
+    columns: [ma_don_hang, dot_giao, ngay_giao]
+  # ---- công nợ (answer-path 15); customer columns as in cube_sales, so khach_hang filters / groups here ----
+  cube_debt:
+    grain: order
+    order_key: ma_don_hang
+    columns: [ma_don_hang, ngay_dat, khach_hang, ten_khach_hang, ma_khach_hang, ten_khach_hang_chuan,
+              phuong_thuc_thanh_toan, kenh_ban, trang_thai_don, phai_tra, tra_trong_ngay, no_them]
+  cube_debt_payments:
+    grain: payment
+    columns: [ma_don_hang, ngay_dat, khach_hang, ten_khach_hang, ma_khach_hang, ten_khach_hang_chuan,
+              phuong_thuc_thanh_toan, kenh_ban, trang_thai_don, ngay_tra, so_tien]
+  cube_debt_state:
+    # what is still owed at the end of one day: queried as cube_debt_state_at(day)
+    grain: order
+    state: true
+    columns: [ma_don_hang, ngay_dat, khach_hang, ten_khach_hang, ma_khach_hang, ten_khach_hang_chuan,
+              phuong_thuc_thanh_toan, kenh_ban, trang_thai_don, phai_tra, tra_trong_ngay, no_them, con_no, tuoi_no]
+
+predicates:
+  counts_as_revenue:
+    sql: "trang_thai_don NOT IN ('huy', 'tra_hang')"
+    rule: {section: "1", anchor: "Đơn tính vào doanh thu",
+           expect: ["khong huy", "khong tra hang", "ca don", "dang giao van tinh"]}
+  is_cancelled:
+    sql: "trang_thai_don = 'huy'"
+    rule: {section: "1", anchor: "Đơn bị huỷ", expect: ["trang thai huy", "khong phai don huy"]}
+  as_of:
+    sql: "ngay_dat <= :as_of_date"
+    rule: {section: "2", anchor: "Ngày X, hôm nay, hôm qua"}
+  is_service_fee:
+    sql: "REGEXP_MATCHES(LOWER(STRIP_ACCENTS(TRIM(ten_san_pham))), '^phi phuc vu')"
+    rule: {section: "3", anchor: "Mặt hàng", expect: ["phi phuc vu", "khong xep hang", "khong dem", "doanh thu"]}
+  is_walk_in:
+    # walk-in spellings seen on orders: "Khách lẻ", "khach le", "lẻ", "KL", "khách vãng lai"
+    sql: "REGEXP_MATCHES(LOWER(STRIP_ACCENTS(TRIM(ten_khach_hang))), '^((khach )?(le|vang lai)|kl)$')"
+    rule: {section: "3", anchor: "Xác định khách", expect: ["khach le", "khong dem"]}
+  purchase_not_cancelled:
+    sql: "NOT phieu_huy"
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["ngay phieu", "bo phieu huy"]}
+  purchase_as_of:
+    sql: "ngay_nhap <= :as_of_date"
+    rule: {section: "2", anchor: "Ngày X, hôm nay, hôm qua"}
+  delivery_as_of:
+    sql: "ngay_giao <= :as_of_date"
+    rule: {section: "2", anchor: "Ngày X, hôm nay, hôm qua"}
+  counts_as_debt:
+    sql: "trang_thai_don <> 'huy'"
+    rule: {section: "4", anchor: "Đơn được tính vào nợ", expect: ["don khong huy", "don tra hang van tinh"]}
+  not_cod_or_marketplace:
+    sql: "NOT COALESCE(REGEXP_MATCHES(LOWER(STRIP_ACCENTS(phuong_thuc_thanh_toan)), '(^|[^a-z])cod([^a-z]|$)|thu ho'), FALSE) AND NOT COALESCE(REGEXP_MATCHES(LOWER(STRIP_ACCENTS(kenh_ban)), '(^|[^a-z])(san|shopee|lazada|tiki|tiktok)([^a-z]|$)'), FALSE)"
+    rule: {section: "4", anchor: "Đơn COD, đơn bán qua sàn TMĐT", expect: ["khong phai khach no", "bo khoi cong no"]}
+  payment_as_of:
+    sql: "ngay_tra <= :as_of_date"
+    rule: {section: "2", anchor: "Ngày X, hôm nay, hôm qua"}
+  debt_as_of:
+    sql: "ngay_dat <= :as_of_date"
+    rule: {section: "2", anchor: "Ngày X, hôm nay, hôm qua"}
+  is_named_customer:
+    sql: "khach_hang IS NOT NULL AND NOT COALESCE(REGEXP_MATCHES(LOWER(STRIP_ACCENTS(TRIM(ten_khach_hang))), '^((khach )?(le|vang lai)|kl)$'), FALSE)"
+    rule: {section: "4", anchor: "Nợ theo khách", expect: ["khach le van tinh vao tong no", "khong co dong trong bang no theo khach"]}
+
+dimensions:
+  thoi_gian:
+    cube: cube_sales
+    description: "Ngày đặt đơn; nhóm theo ngày, tuần (thứ Hai), tháng."
+    column: ngay_dat
+    grains: [day, week_mon, month, quarter, year]
+    requires: [order_date]
+    rule: {section: "2", anchor: "Tuần", expect: ["thu hai"]}
+  ca_ban_hang:
+    cube: cube_sales
+    description: "Ca bán theo giờ tạo đơn: ca sáng hoặc ca chiều."
+    synonyms: ["ca sáng", "ca chiều", "buổi sáng", "buổi chiều"]
+    column: ca_ban_hang
+    requires: [order_datetime]
+    compare_base: sang
+    labels: {sang: "Ca sáng", chieu: "Ca chiều"}
+    rule: {section: "2", anchor: "Ca sáng, ca chiều", expect: ["06 00 13 59", "14 00 21 59", "moc la ca sang"]}
+  mat_hang:
+    # One member per product code, or per spelling of the name when the shop keeps no codes (san_pham is
+    # computed in gold_cubes.product_sql); answers name it by its most used spelling.
+    cube: cube_sales
+    description: "Mặt hàng / sản phẩm / món trên dòng bán (không gồm phí phục vụ)."
+    synonyms: ["mặt hàng", "sản phẩm", "sp", "món"]
+    column: ten_san_pham
+    member: san_pham
+    display: ten_san_pham_chuan
+    code: ma_san_pham
+    exclude: [is_service_fee]
+    requires: [product_name]
+    rule: {section: "3", anchor: "Mặt hàng"}
+  khach_hang:
+    # One member per customer code, or per spelling of the name when the shop keeps no codes (khach_hang
+    # is computed in gold_cubes.customer_sql); answers name it by its most used spelling.
+    cube: cube_sales
+    description: "Khách hàng có mã hoặc có tên (không gồm khách lẻ)."
+    synonyms: ["khách", "khách hàng", "kh", "người mua"]
+    column: ten_khach_hang
+    member: khach_hang
+    display: ten_khach_hang_chuan
+    code: ma_khach_hang
+    exclude: [is_walk_in]
+    requires: [customer_name]
+    rule: {section: "3", anchor: "Xác định khách", expect: ["ma khach", "chi khac cach viet", "khach le"]}
+  hinh_thuc_thanh_toan:
+    cube: cube_sales
+    description: "Hình thức thanh toán ghi trên đơn."
+    synonyms: ["thanh toán", "tiền mặt", "chuyển khoản", "ck", "thẻ", "ví"]
+    column: phuong_thuc_thanh_toan
+    requires: [payment_method]
+    rule: {section: "1", anchor: "Doanh thu theo hình thức thanh toán", expect: ["ghi tren don"]}
+  nhom_hang:
+    cube: cube_products
+    description: "Nhóm hàng / danh mục của sản phẩm."
+    synonyms: ["nhóm hàng", "nhóm", "danh mục", "loại hàng"]
+    column: nhom_hang
+    requires: [product_group]
+    rule: {section: "3", anchor: "Nhóm hàng", expect: ["dung ten nhom"]}
+  # ---- answer-path ticket 14: order, product and customer attributes ----
+  nhom_khach:
+    cube: cube_sales
+    description: "Nhóm khách theo cột nhóm khách; đơn khách lẻ / vãng lai không thuộc nhóm nào."
+    synonyms: ["nhóm khách", "loại khách", "nhóm khách hàng", "hạng khách"]
+    column: nhom_khach
+    requires: [customer_group]
+    rule: {section: "1", anchor: "Doanh thu theo nhóm khách", expect: ["cot nhom khach", "khong thuoc nhom nao"]}
+  kenh_ban:
+    cube: cube_sales
+    description: "Kênh bán ghi trên đơn (tại quầy, online, sàn...)."
+    synonyms: ["kênh", "kênh bán", "kênh bán hàng", "sàn"]
+    column: kenh_ban
+    requires: [sales_channel]
+  nhan_vien:
+    cube: cube_sales
+    description: "Nhân viên bán / thu ngân ghi trên đơn; bán giỏi nhất xếp theo doanh thu."
+    synonyms: ["nhân viên", "nv", "thu ngân", "người bán"]
+    column: nhan_vien
+    requires: [employee]
+    rule: {section: "3", anchor: "Nhân viên bán giỏi nhất", expect: ["theo doanh thu"]}
+  size_mon:
+    cube: cube_sales
+    description: "Size đồ uống: món có tên kết thúc bằng (M) hoặc (L)."
+    synonyms: ["size", "size m", "size l", "cỡ"]
+    column: size_mon
+    labels: {size_m: "Size M", size_l: "Size L"}
+    requires: [product_name]
+    rule: {section: "6", anchor: "Size M, size L", expect: ["ket thuc bang", "khong phan biet hoa thuong"]}
+  hoat_chat:
+    cube: cube_products
+    description: "Hoạt chất ghi trong danh mục thuốc; thuốc phối hợp là một loại riêng."
+    synonyms: ["hoạt chất", "thành phần"]
+    column: hoat_chat
+    requires: [active_ingredient]
+    rule: {section: "6", anchor: "Doanh thu theo hoạt chất", expect: ["dung nhu vay", "mot loai rieng"]}
+  ke_don:
+    cube: cube_products
+    description: "Thuốc kê đơn (ghi kê đơn trong danh mục) hoặc hàng không kê đơn."
+    synonyms: ["kê đơn", "không kê đơn", "thuốc kê đơn", "OTC"]
+    column: ke_don
+    labels: {ke_don: "Thuốc kê đơn", khong_ke_don: "Hàng không kê đơn"}
+    requires: [prescription_flag]
+    rule: {section: "6", anchor: "Thuốc kê đơn", expect: ["ghi ke don trong danh muc", "theo doanh thu"]}
+
+  # ---- answer-path ticket 15: purchases and deliveries ----
+  thoi_gian_nhap:
+    cube: cube_purchases
+    description: "Ngày phiếu nhập."
+    column: ngay_nhap
+    grains: [day, week_mon, month, quarter, year]
+    requires: [purchase_date]
+  mat_hang_nhap:
+    cube: cube_purchases
+    description: "Mặt hàng trên phiếu nhập (chỉ dùng với measure nhập hàng)."
+    synonyms: ["hàng nhập", "mặt hàng nhập"]
+    column: ten_san_pham
+    code: ma_san_pham
+    requires: [purchase_id]
+  nha_cung_cap:
+    cube: cube_purchases
+    description: "Nhà cung cấp trên phiếu nhập; nhập nhiều nhất xếp theo tiền nhập."
+    synonyms: ["nhà cung cấp", "ncc", "nhà phân phối"]
+    column: nha_cung_cap
+    requires: [supplier]
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["nha cung cap nhap nhieu nhat"]}
+  thoi_gian_giao:
+    cube: cube_deliveries
+    description: "Ngày giao của một đợt giao."
+    column: ngay_giao
+    grains: [day, week_mon, month, quarter, year]
+    requires: [delivery_date]
+
+  # ---- công nợ (answer-path 15) ----
+  thoi_gian_no_them:
+    cube: cube_debt
+    description: "Ngày đặt của đơn ghi nợ."
+    column: ngay_dat
+    grains: [day, week_mon, month, quarter, year]
+    requires: [order_date]
+  thoi_gian_tra_no:
+    cube: cube_debt_payments
+    description: "Ngày khách trả nợ."
+    column: ngay_tra
+    grains: [day, week_mon, month, quarter, year]
+    requires: [payment_time]
+  thoi_diem_con_no:
+    cube: cube_debt_state
+    description: "Ngày tính số còn nợ (đến hết ngày đó)."
+    column: ngay_dat
+    grains: [day]
+    requires: [order_date]
+
+measures:
+  doanh_thu:
+    cube: cube_sales
+    description: "Tổng thành tiền các dòng hàng của đơn tính vào doanh thu (không huỷ, không trả)."
+    agg: sum
+    expr: thanh_tien
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date, line_amount]
+    fallback_requires: [[order_id, order_date, order_goods_amount]]
+    answer: {type: number, round: 0}
+    rule: {section: "1", anchor: "Doanh thu một đơn",
+           expect: ["thanh tien cac dong hang", "khong tru giam gia tren ca don", "khong cong thue vat"]}
+    synonyms: ["doanh thu", "dthu", "revenue", "tiền hàng", "tiền bán", "bán được bao nhiêu tiền"]
+
+  so_don:
+    cube: cube_sales
+    description: "Số đơn tính vào doanh thu (không huỷ, không trả)."
+    agg: count_distinct
+    expr: ma_don_hang
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date]
+    answer: {type: number, round: 0}
+    rule: {section: "1", anchor: "Số đơn", expect: ["khong huy khong tra"]}
+    synonyms: ["số đơn", "mấy đơn", "bao nhiêu đơn", "số bill", "order"]
+
+  so_don_huy:
+    cube: cube_sales
+    description: "Số đơn có trạng thái huỷ."
+    agg: count_distinct
+    expr: ma_don_hang
+    filters: [is_cancelled, as_of]
+    requires: [order_id, order_date, order_status]
+    answer: {type: number, round: 0}
+    rule: {section: "1", anchor: "Đơn bị huỷ", expect: ["trang thai huy"]}
+    synonyms: ["đơn bị huỷ", "đơn đã huỷ", "trạng thái huỷ"]
+
+  ty_le_huy:
+    cube: cube_sales
+    description: "Tỉ lệ % đơn huỷ trên mọi đơn đặt trong kỳ."
+    agg: ratio
+    numerator: {agg: count_distinct, expr: ma_don_hang, filters: [is_cancelled]}
+    denominator: {agg: count_distinct, expr: ma_don_hang}
+    filters: [as_of]
+    requires: [order_id, order_date, order_status]
+    answer: {type: percent, round: 2}
+    rule: {section: "1", anchor: "Tỉ lệ đơn huỷ trong kỳ", expect: ["moi don dat trong ky", "moi trang thai"]}
+    synonyms: ["tỉ lệ huỷ", "tỉ lệ đơn huỷ", "% đơn bị huỷ"]
+
+  so_luong_ban:
+    cube: cube_sales
+    description: "Số lượng bán quy về đơn vị cơ bản; dùng cho 'bán chạy'."
+    agg: sum
+    expr: so_luong_co_ban
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date, quantity]
+    answer: {type: number, round: 2}
+    rule: {section: "3", anchor: "Bán chạy", expect: ["don vi co ban", "bo don huy tra"]}
+    synonyms: ["bán được bao nhiêu", "số lượng bán", "bán chạy"]
+
+  lai_gop:
+    cube: cube_sales
+    description: "Doanh thu trừ số lượng nhân giá vốn trên dòng bán."
+    agg: sum
+    expr: "thanh_tien - so_luong * gia_von"
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date, line_amount, quantity, cost_per_sale_unit]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Lãi gộp", expect: ["gia von ghi tren dong ban"]}
+    synonyms: ["lãi gộp", "lợi nhuận gộp", "lời"]
+
+  gia_tri_trung_binh_don:
+    cube: cube_sales
+    description: "Doanh thu chia số đơn (giá trị trung bình một đơn)."
+    agg: ratio
+    numerator: {agg: sum, expr: thanh_tien}
+    denominator: {agg: count_distinct, expr: ma_don_hang}
+    filters: [counts_as_revenue, as_of]
+    requires: [order_id, order_date, line_amount]
+    answer: {type: number, round: 0, rounding: half_up}
+    rule: {section: "3", anchor: "Giá trị trung bình một đơn", expect: ["nua dong lam tron len"]}
+    synonyms: ["bình quân mỗi đơn", "trung bình một đơn", "giá trị trung bình đơn"]
+
+  so_san_pham:
+    cube: cube_products
+    description: "Số sản phẩm trong danh mục hàng."
+    agg: count_distinct
+    expr: ma_san_pham
+    requires: [product_key]
+    answer: {type: number, round: 0}
+    synonyms: ["bao nhiêu mặt hàng", "số sản phẩm"]
+
+  so_khach_hang:
+    cube: cube_customers
+    description: "Số khách hàng trong danh sách khách."
+    agg: count_distinct
+    expr: ma_khach_hang
+    requires: [customer_key]
+    answer: {type: number, round: 0}
+    synonyms: ["bao nhiêu khách", "số khách hàng"]
+
+  # ---- answer-path ticket 15: purchases, deliveries, selling price ----
+  tien_nhap:
+    cube: cube_purchases
+    description: "Tổng tiền các dòng phiếu nhập có ngày phiếu trong kỳ, bỏ phiếu huỷ."
+    agg: sum
+    expr: thanh_tien_nhap
+    filters: [purchase_not_cancelled, purchase_as_of]
+    requires: [purchase_id, purchase_date, purchase_line_amount]
+    fallback_requires: [[purchase_id, purchase_date, purchase_quantity, purchase_unit_price]]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["ngay phieu", "bo phieu huy"]}
+    synonyms: ["tiền nhập", "tiền nhập hàng", "nhập hết bao nhiêu tiền", "chi nhập hàng"]
+
+  gia_nhap_binh_quan:
+    cube: cube_purchases
+    description: "Giá nhập bình quân theo số lượng nhập (tiền nhập chia số lượng nhập, theo đơn vị nhập)."
+    agg: ratio
+    numerator: {agg: sum, expr: thanh_tien_nhap}
+    denominator: {agg: sum, expr: so_luong_nhap}
+    filters: [purchase_not_cancelled, purchase_as_of]
+    requires: [purchase_id, purchase_date, purchase_quantity, purchase_line_amount]
+    fallback_requires: [[purchase_id, purchase_date, purchase_quantity, purchase_unit_price]]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Giá nhập bình quân một mặt hàng trong tháng",
+           expect: ["theo so luong nhap", "bo phieu huy"]}
+    synonyms: ["giá nhập bình quân", "giá nhập trung bình", "giá nhập tb"]
+
+  so_luong_nhap:
+    cube: cube_purchases
+    description: "Số lượng nhập quy về đơn vị cơ bản, bỏ phiếu huỷ."
+    agg: sum
+    expr: so_luong_nhap_co_ban
+    filters: [purchase_not_cancelled, purchase_as_of]
+    requires: [purchase_id, purchase_date, purchase_quantity]
+    answer: {type: number, round: 2}
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["bo phieu huy"]}
+    synonyms: ["nhập bao nhiêu", "số lượng nhập", "nhập về"]
+
+  so_phieu_nhap:
+    cube: cube_purchases
+    description: "Số phiếu nhập trong kỳ, bỏ phiếu huỷ."
+    agg: count_distinct
+    expr: ma_phieu_nhap
+    filters: [purchase_not_cancelled, purchase_as_of]
+    requires: [purchase_id, purchase_date]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Tiền nhập hàng trong kỳ", expect: ["bo phieu huy"]}
+    synonyms: ["số phiếu nhập", "mấy lần nhập", "bao nhiêu phiếu nhập"]
+
+  so_dot_giao:
+    cube: cube_deliveries
+    description: "Số đợt giao có ngày giao trong kỳ; mỗi đợt của mỗi đơn là một đợt."
+    agg: count
+    expr: dot_giao
+    filters: [delivery_as_of]
+    requires: [order_id, delivery_date]
+    answer: {type: number, round: 0}
+    rule: {section: "6", anchor: "Giao nhiều đợt", expect: ["moi dot cua moi don tinh mot dot"]}
+    synonyms: ["số đợt giao", "mấy đợt giao", "giao bao nhiêu đợt", "lần giao"]
+
+  gia_ban_ngay:
+    cube: cube_sales
+    description: "Đơn giá bán cho một đơn vị cơ bản trên dòng bán, trước chiết khấu dòng, kể cả đơn huỷ/trả."
+    agg: avg
+    expr: "don_gia * so_luong / so_luong_co_ban"
+    filters: [as_of]
+    requires: [order_id, order_date, unit_price, quantity]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Giá bán X ngày D",
+           expect: ["mot don vi co ban", "truoc chiet khau dong", "ca dong cua don huy"]}
+    synonyms: ["giá bán", "bán giá bao nhiêu", "đơn giá"]
+
+  # ---- công nợ (answer-path 15) ----
+  # State measures (cube_debt_state): "đến hết ngày X" is time {kind: until, date: X}; no time label is today.
+  con_no:
+    cube: cube_debt_state
+    description: "Tiền khách còn nợ tính đến hết ngày X (time until X), cộng các đơn còn nợ; top_k theo khách ra bảng khách và số nợ."
+    agg: sum
+    expr: con_no
+    filters: [counts_as_debt, not_cod_or_marketplace]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: number, round: 0, ranked_table: so_tien_no}
+    rule: {section: "4", anchor: "Nợ một đơn tại ngày X", expect: ["phan chua tra cua tong don", "tinh cac khoan tra den het ngay x"]}
+    synonyms: ["còn nợ", "công nợ", "dư nợ", "nợ chưa thu", "khách nợ nhiều nhất"]
+
+  so_khach_no:
+    cube: cube_debt_state
+    description: "Số khách (có mã hoặc tên, không gồm khách lẻ) còn nợ tính đến hết ngày X."
+    agg: count_distinct
+    expr: "CASE WHEN con_no > 0 THEN khach_hang END"
+    filters: [counts_as_debt, not_cod_or_marketplace, is_named_customer]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: number, round: 0}
+    rule: {section: "4", anchor: "Nợ theo khách", expect: ["xac dinh khach nhu 3"]}
+    synonyms: ["bao nhiêu khách còn nợ", "số khách còn công nợ", "khách chưa trả hết nợ"]
+
+  con_no_tuoi_0_7:
+    cube: cube_debt_state
+    description: "Tiền còn nợ đến hết ngày X của các đơn có tuổi nợ 0–7 ngày."
+    agg: sum
+    expr: "CASE WHEN tuoi_no <= 7 THEN con_no ELSE 0 END"
+    filters: [counts_as_debt, not_cod_or_marketplace]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: number, round: 0}
+    rule: {section: "4", anchor: "Tuổi nợ", expect: ["tinh tu ngay dat", "tuoi no 0 ngay"]}
+    synonyms: ["tuổi nợ 0–7 ngày"]
+
+  con_no_tuoi_8_15:
+    cube: cube_debt_state
+    description: "Tiền còn nợ đến hết ngày X của các đơn có tuổi nợ 8–15 ngày."
+    agg: sum
+    expr: "CASE WHEN tuoi_no BETWEEN 8 AND 15 THEN con_no ELSE 0 END"
+    filters: [counts_as_debt, not_cod_or_marketplace]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: number, round: 0}
+    rule: {section: "4", anchor: "Tuổi nợ", expect: ["tinh tu ngay dat", "tuoi no 0 ngay"]}
+    synonyms: ["tuổi nợ 8–15 ngày"]
+
+  con_no_qua_7_ngay:
+    cube: cube_debt_state
+    description: "Tiền còn nợ đến hết ngày X của các đơn đặt đã hơn 7 ngày (tuổi nợ > 7)."
+    agg: sum
+    expr: "CASE WHEN tuoi_no > 7 THEN con_no ELSE 0 END"
+    filters: [counts_as_debt, not_cod_or_marketplace]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: number, round: 0}
+    rule: {section: "4", anchor: "Tuổi nợ", expect: ["tinh tu ngay dat", "tuoi no 0 ngay"]}
+    synonyms: ["quá 7 ngày", "hơn 7 ngày"]
+
+  con_no_qua_15_ngay:
+    cube: cube_debt_state
+    description: "Tiền còn nợ đến hết ngày X của các đơn đặt đã hơn 15 ngày (tuổi nợ > 15)."
+    agg: sum
+    expr: "CASE WHEN tuoi_no > 15 THEN con_no ELSE 0 END"
+    filters: [counts_as_debt, not_cod_or_marketplace]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: number, round: 0}
+    rule: {section: "4", anchor: "Tuổi nợ", expect: ["tinh tu ngay dat", "tuoi no 0 ngay"]}
+    synonyms: ["quá 15 ngày", "hơn 15 ngày", "trên 15 ngày"]
+
+  con_no_theo_tuoi:
+    cube: cube_debt_state
+    description: "Ba số còn nợ đến hết ngày X theo tuổi nợ: [0–7 ngày, 8–15 ngày, trên 15 ngày]."
+    agg: bundle
+    parts: [con_no_tuoi_0_7, con_no_tuoi_8_15, con_no_qua_15_ngay]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: list}
+    synonyms: ["phân tuổi nợ", "nhóm tuổi nợ", "tuổi nợ 0–7, 8–15, trên 15 ngày"]
+
+  # Flow measures: what happened inside the period.
+  tra_no:
+    cube: cube_debt_payments
+    description: "Tiền khách trả nợ / thu nợ trong kỳ: các khoản trả sau ngày mua có ngày trả trong kỳ."
+    agg: sum
+    expr: so_tien
+    filters: [counts_as_debt, not_cod_or_marketplace, payment_as_of]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: number, round: 0}
+    rule: {section: "4", anchor: "Nợ thêm, trả nợ, thu nợ trong kỳ", expect: ["cac khoan tra sau ngay mua", "tien tra cung ngay mua la tra luc mua"]}
+    synonyms: ["trả nợ", "thu nợ", "thu hồi công nợ", "trả bớt nợ", "khách trả nợ"]
+
+  no_them:
+    cube: cube_debt
+    description: "Tiền khách ghi nợ thêm trong kỳ: phần tổng đơn chưa trả ngay trong ngày mua, của đơn đặt trong kỳ."
+    agg: sum
+    expr: no_them
+    filters: [counts_as_debt, not_cod_or_marketplace, debt_as_of]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: number, round: 0}
+    rule: {section: "4", anchor: "Nợ thêm, trả nợ, thu nợ trong kỳ", expect: ["phan tong don chua tra ngay trong ngay mua"]}
+    synonyms: ["nợ thêm", "ghi nợ thêm", "mua chịu thêm"]
+
+  no_them_va_tra_no:
+    cube: cube_debt
+    description: "Hai số trong kỳ: [nợ thêm, trả nợ] (thường của một khách)."
+    agg: bundle
+    parts: [no_them, tra_no]
+    requires: [order_id, order_date, order_total_payable, payment_amount, payment_time]
+    answer: {type: list}
+    synonyms: ["nợ thêm bao nhiêu và trả được bao nhiêu"]

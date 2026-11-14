@@ -31,4 +31,4 @@ Used by `/wayfinder`. The **map** is a file with one **child** file per ticket.
 
 ## Branch policy
 
-All tracker files are committed on the driver's own branch (`tuan/preprocessing`). Never create extra branches (including `research/*`) or push them to the shared remote; research notes go under `docs/research/` on the same branch.
+Tracker files are committed on the working branch of their effort, in the same commit as the code they describe (for example `.scratch/phase1-preprocessing/` on `tuan/preprocessing`, `.scratch/gold-cleaning/` on `feature/integrate-datamate-preprocessing`). Never create extra branches only for tracker files (including `research/*`) or push them to the shared remote; research notes go under `docs/research/` on the same branch.

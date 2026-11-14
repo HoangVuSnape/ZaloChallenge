@@ -3,7 +3,7 @@ id: "02_team_project_structure"
 title: "Cấu trúc dự án và phối hợp Phase 1"
 category: "architecture"
 status: "development"
-last_updated: "2026-11-09"
+last_updated: "2026-11-11"
 author: "OpenAI Codex"
 model: "openai-codex/gpt-6.1-terra"
 role: "Implementation engineer"
@@ -65,9 +65,11 @@ src/datamate/
                             relationship, coverage (§3.1–3.5).
   storage/                  DuckDB một-writer, manifest artifact, fingerprint, publish, eviction (§3.10).
   linking/                  search_entity_links: ghép câu hỏi với dữ liệu business (§3.8). Điểm nối hai nhóm.
+  query/                    Đường trả lời (ADR 0004): metric query, compiler sang SQL trên cube/gold, giải time label,
+                            dựng context, hard/soft abstain. Model nối vào qua Protocol từ `runtime`.
   runtime/                  Đọc rulebook/calendar của split, deadline/budget, vòng lặp theo câu hỏi,
                             ghi submission.jsonl (append + flush) và log theo Docker guideline.
-  engines/                  CHƯA CÓ (tạo khi có model đầu tiên). Nạp `models/manifest.toml`, kiểm tra offline/hash/15B,
+  engines/                  Nạp `models/manifest.toml`, kiểm tra offline/hash/15B,
                             tạo backend cho model đã chọn. Xem ADR 0002.
   resources/                Từ điển có version đóng gói cùng package (teencode...).
   __main__.py               Điểm vào cho predict.sh.
@@ -86,7 +88,8 @@ values                    → contracts
 question_preprocessing    → contracts, values
 storage                   → contracts
 business_data             → contracts, values, storage
-linking                   → contracts, values, business_data (API công khai)
+linking                   → contracts, values, core, semantic (gold distinct values, ADR 0004)
+query                     → contracts, core, storage, semantic, linking
 engines                   → contracts (chỉ `runtime` nối vào các gói khác)
 runtime                   → tất cả
 ```
@@ -97,6 +100,17 @@ runtime                   → tất cả
 - Không có `utils/`: mỗi hàm thuộc miền nào thì ở miền đó. Chưa có `cleaning`: spec không có chế độ "bảng sạch tốt nhất"; chỉ có view/interpretation được chọn tường minh.
 - Số liệu budget chưa đo (§3.11) nên không đặt vào file cấu hình; giá trị mặc định nằm trong code, kèm version vào fingerprint. Ngoại lệ có chủ đích duy nhất là `models/manifest.toml` ([ADR 0002](../adr/0002_model_registry_and_selection.md)).
 - Gói nghiệp vụ không import `engines`: chúng khai báo Protocol cho thứ cần, `runtime` nối model vào.
+
+> [!IMPORTANT] **Cập nhật 2026-11-11 ([ADR 0003](../adr/0003_silver_lossless_gold_interprets.md))**
+> Code thực tế dùng các gói `core/`, `ingestion/` (silver), `semantic/` (binding, gold, metrics), `storage/`, `testing/` (oracle, invariant gate), khai báo trong `tests/test_import_boundaries.py`. Lập trường "chưa có `cleaning`" được thay bằng: silver chỉ khôi phục cấu trúc và không mất thông tin; mọi diễn giải (loại dòng tổng, ffill, ép kiểu, khử trùng) nằm ở gold, theo khái niệm và có bằng chứng. Quyền sở hữu:
+>
+> | Gói | Chủ |
+> |---|---|
+> | `ingestion/`, `storage/`, `semantic/`, `resources/semantic/` | Business data |
+> | `testing/` (oracle độc lập, gate 44 SME) | Tích hợp |
+> | `resources/` từ điển câu hỏi | Question preprocessing |
+>
+> **Cập nhật 2026-11-12 ([ADR 0004](../adr/0004_metric_query_ir_answer_path.md)):** thêm gói `query/` (đường trả lời: metric query → compiler → đáp án hoặc abstain), phụ thuộc `contracts, core, storage, semantic, linking`, chủ là nhóm Tích hợp. `linking/` nay phụ thuộc `core, semantic` thay cho `business_data`: entity linking chạy trên distinct values của gold.
 
 ## Ranh giới công việc
 

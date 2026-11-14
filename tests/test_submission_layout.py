@@ -5,6 +5,7 @@ item is still unimplemented: its content is verified by the real run, not by thi
 """
 import json
 import re
+import sys
 import tomllib
 import unittest
 from pathlib import Path
@@ -35,7 +36,8 @@ class SubmissionLayoutTests(unittest.TestCase):
 
     def test_predict_sh_takes_no_arguments_and_runs_offline(self):
         script = (ROOT / "predict.sh").read_text(encoding="utf-8")
-        self.assertTrue((ROOT / "predict.sh").stat().st_mode & 0o111, "predict.sh must be executable")
+        if sys.platform != "win32":
+            self.assertTrue((ROOT / "predict.sh").stat().st_mode & 0o111, "predict.sh must be executable")
         self.assertNotRegex(script, r"\$[1-9@*]|\$\{[1-9]", "predict.sh must not read arguments")
         for needle in ("HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "/result/logs", "-m datamate"):
             self.assertIn(needle, script)

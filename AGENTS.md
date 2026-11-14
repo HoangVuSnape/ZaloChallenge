@@ -52,7 +52,7 @@ New docs follow [`docs/00_reviews/00_documentation_guidelines.md`](docs/00_revie
 
 ### Issue tracker
 
-Issues live as local markdown files under `.scratch/<effort>/` on the working branch (current map: `.scratch/phase1-preprocessing/map.md`). See `docs/agents/issue-tracker.md`.
+Issues live as local markdown files under `.scratch/<effort>/` on the working branch (current map: `.scratch/phase1-preprocessing/map.md`; data cleaning per ADR 0003: `.scratch/gold-cleaning/`). Open or claim a ticket before writing code. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

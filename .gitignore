@@ -43,3 +43,14 @@ wheels/
 
 # Archify output: receipts hold absolute local paths. Share a diagram by copying it to docs/diagrams/.
 /.archify/
+
+# Agent teamwork orchestration logs
+.agents/teamwork/
+
+# Local junction/symlink to .agents/skills so Claude Code loads the shared skills; .agents/ is the source.
+/.claude/skills
+
+# SME deep-dive and quality audit reports
+/log/sme_deep_dive/
+/log/sme_quality_reports/
+/log/sme_quality_reports_public_test/

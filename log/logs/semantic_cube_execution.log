@@ -1,0 +1,1075 @@
+[2026-11-09 20:19:52] [INFO] Initializing Semantic Cube Runner at 2026-11-09T20:19:52.921729
+[2026-11-09 20:19:52] [INFO] Log output destination: E:\Competitions\ZaloChallenge\log\semantic_cube_execution.log
+[2026-11-09 20:19:52] [INFO] Database persistence directory: E:\Competitions\ZaloChallenge\data\duckdb
+[2026-11-09 20:19:52] [INFO] ================================================================================
+[2026-11-09 20:19:52] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_101
+[2026-11-09 20:19:52] [INFO] ================================================================================
+[2026-11-09 20:19:55] [INFO] [1. Clean] Ingested & cleaned 1 raw tables in 2878.7ms
+[2026-11-09 20:19:55] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:19:55] [INFO] [3. Classify] Classified 1 tables in 9.4ms:
+[2026-11-09 20:19:55] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_101.duckdb
+[2026-11-09 20:19:56] [INFO] [4. DuckDB Load] Loaded 1 tables & views into DuckDB in 465.1ms
+[2026-11-09 20:19:56] [INFO] [5. Cube Build] Built 1 Semantic Views in 5.0ms: ['cube_sales']
+[2026-11-09 20:19:56] [INFO] [6. Catalog] Inspected capabilities in 42.7ms:
+[2026-11-09 20:19:56] [INFO]    -> Date Window: [2025-06-01 -> 2026-08-24]
+[2026-11-09 20:19:56] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 22,428 | Revenue: 3,586,286,600 VND
+[2026-11-09 20:19:56] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:19:56] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:19:56] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:19:56] [INFO]    Latency: 5.43ms | Rows: 1
+[2026-11-09 20:19:56] [INFO]      shape: (1, 3)
+[2026-11-09 20:19:56] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:19:56] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:19:56] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:19:56] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:19:56] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:19:56] [INFO]      │ 22428  ┆ 56501   ┆ 3.5863e9  │
+[2026-11-09 20:19:56] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:19:56] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:19:56] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:19:56] [INFO]    Latency: 7.63ms | Rows: 3
+[2026-11-09 20:19:56] [INFO]      shape: (3, 3)
+[2026-11-09 20:19:56] [INFO]      ┌────────────────────┬────────┬────────────┐
+[2026-11-09 20:19:56] [INFO]      │ ten_san_pham       ┆ sl     ┆ dthu       │
+[2026-11-09 20:19:56] [INFO]      │ ---                ┆ ---    ┆ ---        │
+[2026-11-09 20:19:56] [INFO]      │ str                ┆ f64    ┆ f64        │
+[2026-11-09 20:19:56] [INFO]      ╞════════════════════╪════════╪════════════╡
+[2026-11-09 20:19:56] [INFO]      │ Dầu ăn Tường An 1L ┆ 2495.0 ┆ 1.983845e8 │
+[2026-11-09 20:19:56] [INFO]      │ Bột giặt OMO 3kg   ┆ 1259.0 ┆ 1.94622e8  │
+[2026-11-09 20:19:56] [INFO]      │ Dầu ăn Simply 2L   ┆ 1176.0 ┆ 1.76483e8  │
+[2026-11-09 20:19:56] [INFO]      └────────────────────┴────────┴────────────┘
+[2026-11-09 20:19:56] [INFO] [DONE] Completed BIZ_101 in 3534.6ms
+
+[2026-11-09 20:19:56] [INFO] ================================================================================
+[2026-11-09 20:19:56] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_102
+[2026-11-09 20:19:56] [INFO] ================================================================================
+[2026-11-09 20:20:04] [INFO] [1. Clean] Ingested & cleaned 19 raw tables in 7602.2ms
+[2026-11-09 20:20:04] [INFO] [2. Unify] Identified 1 unified tables in 10.4ms: ['unified_donhang_chitiet']
+[2026-11-09 20:20:04] [INFO] [3. Classify] Classified 20 tables in 223.8ms:
+[2026-11-09 20:20:04] [INFO]    -> unified_donhang_chitiet             | Role: sales_flat      | Rows: 86,029
+[2026-11-09 20:20:04] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_102.duckdb
+[2026-11-09 20:20:05] [INFO] [4. DuckDB Load] Loaded 20 tables & views into DuckDB in 949.0ms
+[2026-11-09 20:20:05] [INFO] [5. Cube Build] Built 1 Semantic Views in 10.7ms: ['cube_sales']
+[2026-11-09 20:20:05] [INFO] [6. Catalog] Inspected capabilities in 34.4ms:
+[2026-11-09 20:20:05] [INFO]    -> Date Window: [2025-01-01 -> 2026-06-16]
+[2026-11-09 20:20:05] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 34,165 | Revenue: 5,622,339,600 VND
+[2026-11-09 20:20:05] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:20:05] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:20:05] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:20:05] [INFO]    Latency: 14.31ms | Rows: 1
+[2026-11-09 20:20:05] [INFO]      shape: (1, 3)
+[2026-11-09 20:20:05] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:20:05] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:20:05] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:20:05] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:20:05] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:20:05] [INFO]      │ 34165  ┆ 86029   ┆ 5.6223e9  │
+[2026-11-09 20:20:05] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:20:05] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:20:05] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:20:05] [INFO]    Latency: 13.77ms | Rows: 3
+[2026-11-09 20:20:05] [INFO]      shape: (3, 3)
+[2026-11-09 20:20:05] [INFO]      ┌────────────────────┬────────┬───────────┐
+[2026-11-09 20:20:05] [INFO]      │ ten_san_pham       ┆ sl     ┆ dthu      │
+[2026-11-09 20:20:05] [INFO]      │ ---                ┆ ---    ┆ ---       │
+[2026-11-09 20:20:05] [INFO]      │ str                ┆ f64    ┆ f64       │
+[2026-11-09 20:20:05] [INFO]      ╞════════════════════╪════════╪═══════════╡
+[2026-11-09 20:20:05] [INFO]      │ Dầu ăn Tường An 1L ┆ 3797.0 ┆ 2.95612e8 │
+[2026-11-09 20:20:05] [INFO]      │ Bột giặt OMO 3kg   ┆ 1991.0 ┆ 2.95391e8 │
+[2026-11-09 20:20:05] [INFO]      │ Dầu ăn Simply 2L   ┆ 1812.0 ┆ 2.57819e8 │
+[2026-11-09 20:20:05] [INFO]      └────────────────────┴────────┴───────────┘
+[2026-11-09 20:20:05] [INFO] [DONE] Completed BIZ_102 in 8918.0ms
+
+[2026-11-09 20:20:05] [INFO] ================================================================================
+[2026-11-09 20:20:05] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_103
+[2026-11-09 20:20:05] [INFO] ================================================================================
+[2026-11-09 20:20:09] [INFO] [1. Clean] Ingested & cleaned 17 raw tables in 3797.3ms
+[2026-11-09 20:20:09] [INFO] [2. Unify] Identified 1 unified tables in 2.9ms: ['unified_donhang_chitiet']
+[2026-11-09 20:20:09] [INFO] [3. Classify] Classified 18 tables in 148.2ms:
+[2026-11-09 20:20:09] [INFO]    -> unified_donhang_chitiet             | Role: sales_flat      | Rows: 45,534
+[2026-11-09 20:20:09] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_103.duckdb
+[2026-11-09 20:20:09] [INFO] [4. DuckDB Load] Loaded 18 tables & views into DuckDB in 358.4ms
+[2026-11-09 20:20:09] [INFO] [5. Cube Build] Built 1 Semantic Views in 5.2ms: ['cube_sales']
+[2026-11-09 20:20:09] [INFO] [6. Catalog] Inspected capabilities in 47.6ms:
+[2026-11-09 20:20:09] [INFO]    -> Date Window: [2025-04-01 -> 2026-07-09]
+[2026-11-09 20:20:09] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 18,133 | Revenue: 2,770,379,900 VND
+[2026-11-09 20:20:09] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:20:09] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:20:09] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:20:09] [INFO]    Latency: 21.08ms | Rows: 1
+[2026-11-09 20:20:09] [INFO]      shape: (1, 3)
+[2026-11-09 20:20:09] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:20:09] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:20:09] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:20:09] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:20:09] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:20:09] [INFO]      │ 18133  ┆ 45534   ┆ 2.7704e9  │
+[2026-11-09 20:20:09] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:20:09] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:20:09] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:20:09] [INFO]    Latency: 24.01ms | Rows: 3
+[2026-11-09 20:20:09] [INFO]      shape: (3, 3)
+[2026-11-09 20:20:09] [INFO]      ┌────────────────────┬────────┬───────────┐
+[2026-11-09 20:20:09] [INFO]      │ ten_san_pham       ┆ sl     ┆ dthu      │
+[2026-11-09 20:20:09] [INFO]      │ ---                ┆ ---    ┆ ---       │
+[2026-11-09 20:20:09] [INFO]      │ str                ┆ f64    ┆ f64       │
+[2026-11-09 20:20:09] [INFO]      ╞════════════════════╪════════╪═══════════╡
+[2026-11-09 20:20:09] [INFO]      │ Dầu ăn Simply 2L   ┆ 1020.0 ┆ 1.44791e8 │
+[2026-11-09 20:20:09] [INFO]      │ Dầu ăn Tường An 1L ┆ 2049.0 ┆ 1.40633e8 │
+[2026-11-09 20:20:09] [INFO]      │ Bột giặt OMO 3kg   ┆ 928.0  ┆ 1.39449e8 │
+[2026-11-09 20:20:09] [INFO]      └────────────────────┴────────┴───────────┘
+[2026-11-09 20:20:10] [INFO] [DONE] Completed BIZ_103 in 4819.9ms
+
+[2026-11-09 20:20:10] [INFO] ================================================================================
+[2026-11-09 20:20:10] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_104
+[2026-11-09 20:20:10] [INFO] ================================================================================
+[2026-11-09 20:20:15] [INFO] [1. Clean] Ingested & cleaned 2 raw tables in 5542.2ms
+[2026-11-09 20:20:15] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:20:15] [INFO] [3. Classify] Classified 2 tables in 24.0ms:
+[2026-11-09 20:20:15] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_104.duckdb
+[2026-11-09 20:20:15] [INFO] [4. DuckDB Load] Loaded 2 tables & views into DuckDB in 165.4ms
+[2026-11-09 20:20:15] [INFO] [5. Cube Build] Built 1 Semantic Views in 6.7ms: ['cube_sales']
+[2026-11-09 20:20:16] [INFO] [6. Catalog] Inspected capabilities in 60.3ms:
+[2026-11-09 20:20:16] [INFO]    -> Date Window: [2025-04-01 -> 2026-06-02]
+[2026-11-09 20:20:16] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 39,006 | Revenue: 2,780,581,000 VND
+[2026-11-09 20:20:16] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:20:16] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:20:16] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:20:16] [INFO]    Latency: 33.85ms | Rows: 1
+[2026-11-09 20:20:16] [INFO]      shape: (1, 3)
+[2026-11-09 20:20:16] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:20:16] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:20:16] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:20:16] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:20:16] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:20:16] [INFO]      │ 39006  ┆ 62451   ┆ 2.7806e9  │
+[2026-11-09 20:20:16] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:20:16] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:20:16] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:20:16] [INFO]    Latency: 32.90ms | Rows: 3
+[2026-11-09 20:20:16] [INFO]      shape: (3, 3)
+[2026-11-09 20:20:16] [INFO]      ┌───────────────────────┬────────┬───────────┐
+[2026-11-09 20:20:16] [INFO]      │ ten_san_pham          ┆ sl     ┆ dthu      │
+[2026-11-09 20:20:16] [INFO]      │ ---                   ┆ ---    ┆ ---       │
+[2026-11-09 20:20:16] [INFO]      │ str                   ┆ f64    ┆ f64       │
+[2026-11-09 20:20:16] [INFO]      ╞═══════════════════════╪════════╪═══════════╡
+[2026-11-09 20:20:16] [INFO]      │ Trà đào cam sả (M)    ┆ 3424.0 ┆ 1.33376e8 │
+[2026-11-09 20:20:16] [INFO]      │ Trà sữa trân châu (M) ┆ 3104.0 ┆ 1.30204e8 │
+[2026-11-09 20:20:16] [INFO]      │ Cà phê sữa (M)        ┆ 4184.0 ┆ 1.21243e8 │
+[2026-11-09 20:20:16] [INFO]      └───────────────────────┴────────┴───────────┘
+[2026-11-09 20:20:16] [INFO] [DONE] Completed BIZ_104 in 6014.3ms
+
+[2026-11-09 20:20:16] [INFO] ================================================================================
+[2026-11-09 20:20:16] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_105
+[2026-11-09 20:20:16] [INFO] ================================================================================
+[2026-11-09 20:20:26] [INFO] [1. Clean] Ingested & cleaned 21 raw tables in 9811.7ms
+[2026-11-09 20:20:26] [INFO] [2. Unify] Identified 2 unified tables in 2.3ms: ['unified_sobanhang_1_thang', 'unified_sobanhang_2026_thang']
+[2026-11-09 20:20:26] [INFO] [3. Classify] Classified 23 tables in 169.5ms:
+[2026-11-09 20:20:26] [INFO]    -> unified_sobanhang_1_thang           | Role: sales_header    | Rows: 98,904
+[2026-11-09 20:20:26] [INFO]    -> unified_sobanhang_2026_thang        | Role: sales_header    | Rows: 41,341
+[2026-11-09 20:20:26] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_105.duckdb
+[2026-11-09 20:20:27] [INFO] [4. DuckDB Load] Loaded 23 tables & views into DuckDB in 1547.5ms
+[2026-11-09 20:20:27] [INFO] [5. Cube Build] Built 1 Semantic Views in 5.3ms: ['cube_sales']
+[2026-11-09 20:20:27] [INFO] [6. Catalog] Inspected capabilities in 61.3ms:
+[2026-11-09 20:20:27] [INFO]    -> Date Window: [2025-02-01 -> 2026-06-24]
+[2026-11-09 20:20:27] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 1,373 | Revenue: 1,801,429,100 VND
+[2026-11-09 20:20:27] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:20:27] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:20:27] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:20:27] [INFO]    Latency: 8.93ms | Rows: 1
+[2026-11-09 20:20:27] [INFO]      shape: (1, 3)
+[2026-11-09 20:20:27] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:20:27] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:20:27] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:20:27] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:20:27] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:20:27] [INFO]      │ 1373   ┆ 1373    ┆ 1.8014e9  │
+[2026-11-09 20:20:27] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:20:27] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:20:27] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:20:27] [INFO]    Latency: 7.68ms | Rows: 3
+[2026-11-09 20:20:27] [INFO]      shape: (3, 3)
+[2026-11-09 20:20:27] [INFO]      ┌───────────────────────┬───────────────┬───────────┐
+[2026-11-09 20:20:27] [INFO]      │ ten_san_pham          ┆ sl            ┆ dthu      │
+[2026-11-09 20:20:27] [INFO]      │ ---                   ┆ ---           ┆ ---       │
+[2026-11-09 20:20:27] [INFO]      │ str                   ┆ decimal[38,1] ┆ f64       │
+[2026-11-09 20:20:27] [INFO]      ╞═══════════════════════╪═══════════════╪═══════════╡
+[2026-11-09 20:20:27] [INFO]      │ Trà đào cam sả (M)    ┆ 28.0          ┆ 8.5933e7  │
+[2026-11-09 20:20:27] [INFO]      │ Cà phê sữa (M)        ┆ 27.0          ┆ 7.95058e7 │
+[2026-11-09 20:20:27] [INFO]      │ Trà sữa trân châu (M) ┆ 27.0          ┆ 7.8373e7  │
+[2026-11-09 20:20:27] [INFO]      └───────────────────────┴───────────────┴───────────┘
+[2026-11-09 20:20:27] [INFO] [DONE] Completed BIZ_105 in 11763.3ms
+
+[2026-11-09 20:20:27] [INFO] ================================================================================
+[2026-11-09 20:20:27] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_106
+[2026-11-09 20:20:27] [INFO] ================================================================================
+[2026-11-09 20:20:52] [INFO] [1. Clean] Ingested & cleaned 10 raw tables in 24026.4ms
+[2026-11-09 20:20:52] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:20:52] [INFO] [3. Classify] Classified 10 tables in 56.1ms:
+[2026-11-09 20:20:52] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_106.duckdb
+[2026-11-09 20:20:52] [INFO] [4. DuckDB Load] Loaded 10 tables & views into DuckDB in 842.9ms
+[2026-11-09 20:20:52] [INFO] [5. Cube Build] Built 2 Semantic Views in 7.1ms: ['cube_sales', 'cube_customers']
+[2026-11-09 20:20:52] [INFO] [6. Catalog] Inspected capabilities in 27.8ms:
+[2026-11-09 20:20:52] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:20:52] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 60,892 | Revenue: 4,416,758,000 VND
+[2026-11-09 20:20:52] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:20:52] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:20:52] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:20:52] [INFO]    Latency: 11.30ms | Rows: 1
+[2026-11-09 20:20:52] [INFO]      shape: (1, 3)
+[2026-11-09 20:20:52] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:20:52] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:20:52] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:20:52] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:20:52] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:20:52] [INFO]      │ 60892  ┆ 100000  ┆ 4.4168e9  │
+[2026-11-09 20:20:52] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:20:52] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:20:52] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:20:52] [INFO]    Latency: 4.75ms | Rows: 3
+[2026-11-09 20:20:52] [INFO]      shape: (3, 3)
+[2026-11-09 20:20:52] [INFO]      ┌───────────────────────┬────────┬───────────┐
+[2026-11-09 20:20:52] [INFO]      │ ten_san_pham          ┆ sl     ┆ dthu      │
+[2026-11-09 20:20:52] [INFO]      │ ---                   ┆ ---    ┆ ---       │
+[2026-11-09 20:20:52] [INFO]      │ str                   ┆ f64    ┆ f64       │
+[2026-11-09 20:20:52] [INFO]      ╞═══════════════════════╪════════╪═══════════╡
+[2026-11-09 20:20:52] [INFO]      │ Trà đào cam sả (M)    ┆ 5460.0 ┆ 2.12768e8 │
+[2026-11-09 20:20:52] [INFO]      │ Trà sữa trân châu (M) ┆ 4910.0 ┆ 2.06524e8 │
+[2026-11-09 20:20:52] [INFO]      │ Cà phê sữa (M)        ┆ 6875.0 ┆ 1.99268e8 │
+[2026-11-09 20:20:52] [INFO]      └───────────────────────┴────────┴───────────┘
+[2026-11-09 20:20:53] [INFO] [DONE] Completed BIZ_106 in 25159.9ms
+
+[2026-11-09 20:20:53] [INFO] ================================================================================
+[2026-11-09 20:20:53] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_107
+[2026-11-09 20:20:53] [INFO] ================================================================================
+[2026-11-09 20:20:55] [INFO] [1. Clean] Ingested & cleaned 1 raw tables in 2447.5ms
+[2026-11-09 20:20:55] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:20:55] [INFO] [3. Classify] Classified 1 tables in 4.0ms:
+[2026-11-09 20:20:55] [INFO]    -> sobanhang__sheet1                   | Role: sales_flat      | Rows: 43,079
+[2026-11-09 20:20:55] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_107.duckdb
+[2026-11-09 20:20:55] [INFO] [4. DuckDB Load] Loaded 1 tables & views into DuckDB in 90.2ms
+[2026-11-09 20:20:55] [INFO] [5. Cube Build] Built 1 Semantic Views in 7.0ms: ['cube_sales']
+[2026-11-09 20:20:55] [INFO] [6. Catalog] Inspected capabilities in 60.1ms:
+[2026-11-09 20:20:55] [INFO]    -> Date Window: [2025-03-01 -> 2026-07-22]
+[2026-11-09 20:20:55] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 43,079 | Revenue: 2,473,299,700 VND
+[2026-11-09 20:20:55] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:20:55] [INFO]    [SQL Benchmark] Tổng quan toàn bộ 43,079 giao dịch
+[2026-11-09 20:20:55] [INFO]    Query: SELECT COUNT(*) AS so_dong, SUM(so_luong_co_ban) AS tong_sl, SUM(doanh_thu_chuan) AS tong_doanh_thu FROM cube_sales
+[2026-11-09 20:20:55] [INFO]    Latency: 18.75ms | Rows: 1
+[2026-11-09 20:20:55] [INFO]      shape: (1, 3)
+[2026-11-09 20:20:55] [INFO]      ┌─────────┬─────────┬────────────────┐
+[2026-11-09 20:20:55] [INFO]      │ so_dong ┆ tong_sl ┆ tong_doanh_thu │
+[2026-11-09 20:20:55] [INFO]      │ ---     ┆ ---     ┆ ---            │
+[2026-11-09 20:20:55] [INFO]      │ i64     ┆ f64     ┆ f64            │
+[2026-11-09 20:20:55] [INFO]      ╞═════════╪═════════╪════════════════╡
+[2026-11-09 20:20:55] [INFO]      │ 43079   ┆ 79872.0 ┆ 2.4733e9       │
+[2026-11-09 20:20:55] [INFO]      └─────────┴─────────┴────────────────┘
+[2026-11-09 20:20:55] [INFO]    [SQL Benchmark] Top 3 mặt hàng bán chạy nhất
+[2026-11-09 20:20:55] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS doanh_thu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY doanh_thu DESC LIMIT 3
+[2026-11-09 20:20:55] [INFO]    Latency: 22.15ms | Rows: 3
+[2026-11-09 20:20:55] [INFO]      shape: (3, 3)
+[2026-11-09 20:20:55] [INFO]      ┌────────────────────┬────────┬────────────┐
+[2026-11-09 20:20:55] [INFO]      │ ten_san_pham       ┆ sl     ┆ doanh_thu  │
+[2026-11-09 20:20:55] [INFO]      │ ---                ┆ ---    ┆ ---        │
+[2026-11-09 20:20:55] [INFO]      │ str                ┆ f64    ┆ f64        │
+[2026-11-09 20:20:55] [INFO]      ╞════════════════════╪════════╪════════════╡
+[2026-11-09 20:20:55] [INFO]      │ Dầu ăn Simply 2L   ┆ 1007.0 ┆ 1.471545e8 │
+[2026-11-09 20:20:55] [INFO]      │ Bột giặt OMO 3kg   ┆ 922.0  ┆ 1.35661e8  │
+[2026-11-09 20:20:55] [INFO]      │ Dầu ăn Tường An 1L ┆ 1883.0 ┆ 1.26461e8  │
+[2026-11-09 20:20:55] [INFO]      └────────────────────┴────────┴────────────┘
+[2026-11-09 20:20:55] [INFO] [DONE] Completed BIZ_107 in 2754.0ms
+
+[2026-11-09 20:20:55] [INFO] ================================================================================
+[2026-11-09 20:20:55] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_108
+[2026-11-09 20:20:55] [INFO] ================================================================================
+[2026-11-09 20:21:04] [INFO] [1. Clean] Ingested & cleaned 7 raw tables in 8941.6ms
+[2026-11-09 20:21:04] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:21:04] [INFO] [3. Classify] Classified 7 tables in 77.6ms:
+[2026-11-09 20:21:04] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_108.duckdb
+[2026-11-09 20:21:05] [INFO] [4. DuckDB Load] Loaded 7 tables & views into DuckDB in 218.5ms
+[2026-11-09 20:21:05] [INFO] [5. Cube Build] Built 2 Semantic Views in 7.8ms: ['cube_sales', 'cube_customers']
+[2026-11-09 20:21:05] [INFO] [6. Catalog] Inspected capabilities in 18.7ms:
+[2026-11-09 20:21:05] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:21:05] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 31,501 | Revenue: 5,167,592,400 VND
+[2026-11-09 20:21:05] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:21:05] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:21:05] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:21:05] [INFO]    Latency: 5.94ms | Rows: 1
+[2026-11-09 20:21:05] [INFO]      shape: (1, 3)
+[2026-11-09 20:21:05] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:21:05] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:21:05] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:21:05] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:21:05] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:21:05] [INFO]      │ 31501  ┆ 78983   ┆ 5.1676e9  │
+[2026-11-09 20:21:05] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:21:05] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:21:05] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:21:05] [INFO]    Latency: 9.53ms | Rows: 3
+[2026-11-09 20:21:05] [INFO]      shape: (3, 3)
+[2026-11-09 20:21:05] [INFO]      ┌──────────────────────┬────────┬───────────┐
+[2026-11-09 20:21:05] [INFO]      │ ten_san_pham         ┆ sl     ┆ dthu      │
+[2026-11-09 20:21:05] [INFO]      │ ---                  ┆ ---    ┆ ---       │
+[2026-11-09 20:21:05] [INFO]      │ str                  ┆ f64    ┆ f64       │
+[2026-11-09 20:21:05] [INFO]      ╞══════════════════════╪════════╪═══════════╡
+[2026-11-09 20:21:05] [INFO]      │ Bột giặt OMO 3kg     ┆ 1913.0 ┆ 3.03212e8 │
+[2026-11-09 20:21:05] [INFO]      │ Dầu ăn Tường An 1L   ┆ 3500.0 ┆ 2.72149e8 │
+[2026-11-09 20:21:05] [INFO]      │ Nước giặt Ariel 3.2L ┆ 842.0  ┆ 1.89792e8 │
+[2026-11-09 20:21:05] [INFO]      └──────────────────────┴────────┴───────────┘
+[2026-11-09 20:21:05] [INFO] [DONE] Completed BIZ_108 in 9450.8ms
+
+[2026-11-09 20:21:05] [INFO] ================================================================================
+[2026-11-09 20:21:05] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_109
+[2026-11-09 20:21:05] [INFO] ================================================================================
+[2026-11-09 20:21:17] [INFO] [1. Clean] Ingested & cleaned 9 raw tables in 12567.9ms
+[2026-11-09 20:21:17] [INFO] [2. Unify] Identified 0 unified tables in 0.1ms: []
+[2026-11-09 20:21:18] [INFO] [3. Classify] Classified 9 tables in 69.4ms:
+[2026-11-09 20:21:18] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_109.duckdb
+[2026-11-09 20:21:18] [INFO] [4. DuckDB Load] Loaded 9 tables & views into DuckDB in 351.3ms
+[2026-11-09 20:21:18] [INFO] [5. Cube Build] Built 2 Semantic Views in 7.3ms: ['cube_sales', 'cube_customers']
+[2026-11-09 20:21:18] [INFO] [6. Catalog] Inspected capabilities in 26.6ms:
+[2026-11-09 20:21:18] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:21:18] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 33,065 | Revenue: 5,532,695,300 VND
+[2026-11-09 20:21:18] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:21:18] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:21:18] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:21:18] [INFO]    Latency: 9.58ms | Rows: 1
+[2026-11-09 20:21:18] [INFO]      shape: (1, 3)
+[2026-11-09 20:21:18] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:21:18] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:21:18] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:21:18] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:21:18] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:21:18] [INFO]      │ 33065  ┆ 83284   ┆ 5.5327e9  │
+[2026-11-09 20:21:18] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:21:18] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:21:18] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:21:18] [INFO]    Latency: 6.17ms | Rows: 3
+[2026-11-09 20:21:18] [INFO]      shape: (3, 3)
+[2026-11-09 20:21:18] [INFO]      ┌────────────────────────┬────────┬───────────┐
+[2026-11-09 20:21:18] [INFO]      │ ten_san_pham           ┆ sl     ┆ dthu      │
+[2026-11-09 20:21:18] [INFO]      │ ---                    ┆ ---    ┆ ---       │
+[2026-11-09 20:21:18] [INFO]      │ str                    ┆ f64    ┆ f64       │
+[2026-11-09 20:21:18] [INFO]      ╞════════════════════════╪════════╪═══════════╡
+[2026-11-09 20:21:18] [INFO]      │ Dầu ăn Tường An 1L     ┆ 3848.0 ┆ 3.09204e8 │
+[2026-11-09 20:21:18] [INFO]      │ Bột giặt OMO 3kg       ┆ 1838.0 ┆ 2.75418e8 │
+[2026-11-09 20:21:18] [INFO]      │ Nước mắm Nam Ngư 750ml ┆ 3856.0 ┆ 2.25506e8 │
+[2026-11-09 20:21:18] [INFO]      └────────────────────────┴────────┴───────────┘
+[2026-11-09 20:21:18] [INFO] [DONE] Completed BIZ_109 in 13304.3ms
+
+[2026-11-09 20:21:18] [INFO] ================================================================================
+[2026-11-09 20:21:18] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_110
+[2026-11-09 20:21:18] [INFO] ================================================================================
+[2026-11-09 20:21:21] [INFO] [1. Clean] Ingested & cleaned 1 raw tables in 3011.2ms
+[2026-11-09 20:21:21] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:21:21] [INFO] [3. Classify] Classified 1 tables in 7.0ms:
+[2026-11-09 20:21:21] [INFO]    -> danh_sach_hoa_don                   | Role: sales_header    | Rows: 28,888
+[2026-11-09 20:21:21] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_110.duckdb
+[2026-11-09 20:21:21] [INFO] [4. DuckDB Load] Loaded 1 tables & views into DuckDB in 100.0ms
+[2026-11-09 20:21:21] [INFO] [5. Cube Build] Built 1 Semantic Views in 6.3ms: ['cube_sales']
+[2026-11-09 20:21:21] [INFO] [6. Catalog] Inspected capabilities in 32.8ms:
+[2026-11-09 20:21:21] [INFO]    -> Date Window: [2025-05-01 -> 2026-07-03]
+[2026-11-09 20:21:21] [INFO]    -> Item-level: False | Profit Metric: False | Orders: 28,888 | Revenue: 2,099,518,500 VND
+[2026-11-09 20:21:21] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:21:21] [INFO]    [SQL Benchmark] Doanh thu ngày 2025-05-01 (bỏ Cộng ngày)
+[2026-11-09 20:21:21] [INFO]    Query: SELECT ngay_dat, COUNT(DISTINCT ma_don_hang) AS so_don, SUM(doanh_thu_chuan) AS doanh_thu FROM cube_sales WHERE ngay_dat = '2025-05-01' GROUP BY ngay_dat
+[2026-11-09 20:21:21] [INFO]    Latency: 8.30ms | Rows: 1
+[2026-11-09 20:21:21] [INFO]      shape: (1, 3)
+[2026-11-09 20:21:21] [INFO]      ┌────────────┬────────┬───────────┐
+[2026-11-09 20:21:21] [INFO]      │ ngay_dat   ┆ so_don ┆ doanh_thu │
+[2026-11-09 20:21:21] [INFO]      │ ---        ┆ ---    ┆ ---       │
+[2026-11-09 20:21:21] [INFO]      │ str        ┆ i64    ┆ f64       │
+[2026-11-09 20:21:21] [INFO]      ╞════════════╪════════╪═══════════╡
+[2026-11-09 20:21:21] [INFO]      │ 2025-05-01 ┆ 84     ┆ 5.786e6   │
+[2026-11-09 20:21:21] [INFO]      └────────────┴────────┴───────────┘
+[2026-11-09 20:21:21] [INFO]    [SQL Benchmark] Doanh thu theo tháng (Top 3)
+[2026-11-09 20:21:21] [INFO]    Query: SELECT thang, COUNT(DISTINCT ma_don_hang) AS so_don, SUM(doanh_thu_chuan) AS doanh_thu FROM cube_sales GROUP BY thang ORDER BY doanh_thu DESC LIMIT 3
+[2026-11-09 20:21:21] [INFO]    Latency: 23.38ms | Rows: 3
+[2026-11-09 20:21:21] [INFO]      shape: (3, 3)
+[2026-11-09 20:21:21] [INFO]      ┌─────────┬────────┬────────────┐
+[2026-11-09 20:21:21] [INFO]      │ thang   ┆ so_don ┆ doanh_thu  │
+[2026-11-09 20:21:21] [INFO]      │ ---     ┆ ---    ┆ ---        │
+[2026-11-09 20:21:21] [INFO]      │ str     ┆ i64    ┆ f64        │
+[2026-11-09 20:21:21] [INFO]      ╞═════════╪════════╪════════════╡
+[2026-11-09 20:21:21] [INFO]      │ 2025-07 ┆ 2248   ┆ 1.620825e8 │
+[2026-11-09 20:21:21] [INFO]      │ 2025-09 ┆ 2201   ┆ 1.612665e8 │
+[2026-11-09 20:21:21] [INFO]      │ 2025-10 ┆ 2198   ┆ 1.59632e8  │
+[2026-11-09 20:21:21] [INFO]      └─────────┴────────┴────────────┘
+[2026-11-09 20:21:21] [INFO] [DONE] Completed BIZ_110 in 3291.6ms
+
+[2026-11-09 20:21:21] [INFO] ================================================================================
+[2026-11-09 20:21:21] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_111
+[2026-11-09 20:21:21] [INFO] ================================================================================
+[2026-11-09 20:21:42] [INFO] [1. Clean] Ingested & cleaned 5 raw tables in 20619.0ms
+[2026-11-09 20:21:42] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:21:42] [INFO] [3. Classify] Classified 5 tables in 69.5ms:
+[2026-11-09 20:21:42] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_111.duckdb
+[2026-11-09 20:21:43] [INFO] [4. DuckDB Load] Loaded 5 tables & views into DuckDB in 374.8ms
+[2026-11-09 20:21:43] [INFO] [5. Cube Build] Built 3 Semantic Views in 11.3ms: ['cube_sales', 'cube_products', 'cube_customers']
+[2026-11-09 20:21:43] [INFO] [6. Catalog] Inspected capabilities in 35.6ms:
+[2026-11-09 20:21:43] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:21:43] [INFO]    -> Item-level: False | Profit Metric: False | Orders: 66,469 | Revenue: 0 VND
+[2026-11-09 20:21:43] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:21:43] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:21:43] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:21:43] [INFO]    Latency: 26.29ms | Rows: 1
+[2026-11-09 20:21:43] [INFO]      shape: (1, 3)
+[2026-11-09 20:21:43] [INFO]      ┌────────┬─────────┬───────────────┐
+[2026-11-09 20:21:43] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu     │
+[2026-11-09 20:21:43] [INFO]      │ ---    ┆ ---     ┆ ---           │
+[2026-11-09 20:21:43] [INFO]      │ i64    ┆ i64     ┆ decimal[38,1] │
+[2026-11-09 20:21:43] [INFO]      ╞════════╪═════════╪═══════════════╡
+[2026-11-09 20:21:43] [INFO]      │ 66469  ┆ 106585  ┆ 0.0           │
+[2026-11-09 20:21:43] [INFO]      └────────┴─────────┴───────────────┘
+[2026-11-09 20:21:43] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:21:43] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:21:43] [INFO]    Latency: 4.52ms | Rows: 0
+[2026-11-09 20:21:43] [INFO]      shape: (0, 3)
+[2026-11-09 20:21:43] [INFO]      ┌──────────────┬─────┬───────────────┐
+[2026-11-09 20:21:43] [INFO]      │ ten_san_pham ┆ sl  ┆ dthu          │
+[2026-11-09 20:21:43] [INFO]      │ ---          ┆ --- ┆ ---           │
+[2026-11-09 20:21:43] [INFO]      │ null         ┆ f64 ┆ decimal[38,1] │
+[2026-11-09 20:21:43] [INFO]      ╞══════════════╪═════╪═══════════════╡
+[2026-11-09 20:21:43] [INFO]      └──────────────┴─────┴───────────────┘
+[2026-11-09 20:21:43] [INFO] [DONE] Completed BIZ_111 in 21432.0ms
+
+[2026-11-09 20:21:43] [INFO] ================================================================================
+[2026-11-09 20:21:43] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_112
+[2026-11-09 20:21:43] [INFO] ================================================================================
+[2026-11-09 20:21:56] [INFO] [1. Clean] Ingested & cleaned 17 raw tables in 12938.3ms
+[2026-11-09 20:21:56] [INFO] [2. Unify] Identified 3 unified tables in 8.6ms: ['unified_so_chi_tiet_ban_hang_1', 'unified_so_chi_tiet_ban_hang_2026', 'unified_master_sales']
+[2026-11-09 20:21:56] [INFO] [3. Classify] Classified 20 tables in 137.9ms:
+[2026-11-09 20:21:56] [INFO]    -> unified_so_chi_tiet_ban_hang_1      | Role: sales_detail    | Rows: 98,586
+[2026-11-09 20:21:56] [INFO]    -> unified_so_chi_tiet_ban_hang_2026   | Role: sales_detail    | Rows: 14,739
+[2026-11-09 20:21:56] [INFO]    -> unified_master_sales                | Role: sales_flat      | Rows: 113,325
+[2026-11-09 20:21:56] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_112.duckdb
+[2026-11-09 20:21:57] [INFO] [4. DuckDB Load] Loaded 20 tables & views into DuckDB in 1219.4ms
+[2026-11-09 20:21:57] [INFO] [5. Cube Build] Built 1 Semantic Views in 8.8ms: ['cube_sales']
+[2026-11-09 20:21:57] [INFO] [6. Catalog] Inspected capabilities in 86.5ms:
+[2026-11-09 20:21:57] [INFO]    -> Date Window: [2025-04-01 -> 2026-07-31]
+[2026-11-09 20:21:57] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 70,778 | Revenue: 5,037,392,500 VND
+[2026-11-09 20:21:57] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:21:57] [INFO]    [SQL Benchmark] Top 3 sản phẩm bán chạy tháng 04/2025 (1-line SQL trên 113,325 dòng)
+[2026-11-09 20:21:57] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl FROM cube_sales WHERE thang = '2025-04' GROUP BY ten_san_pham ORDER BY sl DESC LIMIT 3
+[2026-11-09 20:21:57] [INFO]    Latency: 5.23ms | Rows: 3
+[2026-11-09 20:21:57] [INFO]      shape: (3, 2)
+[2026-11-09 20:21:57] [INFO]      ┌────────────────┬───────┐
+[2026-11-09 20:21:57] [INFO]      │ ten_san_pham   ┆ sl    │
+[2026-11-09 20:21:57] [INFO]      │ ---            ┆ ---   │
+[2026-11-09 20:21:57] [INFO]      │ str            ┆ f64   │
+[2026-11-09 20:21:57] [INFO]      ╞════════════════╪═══════╡
+[2026-11-09 20:21:57] [INFO]      │ Cà phê đen (M) ┆ 386.0 │
+[2026-11-09 20:21:57] [INFO]      │ Cà phê sữa (M) ┆ 352.0 │
+[2026-11-09 20:21:57] [INFO]      │ Bạc xỉu (M)    ┆ 349.0 │
+[2026-11-09 20:21:57] [INFO]      └────────────────┴───────┘
+[2026-11-09 20:21:57] [INFO]    [SQL Benchmark] Tổng hợp theo từng tháng (Top 3 tháng doanh thu cao nhất)
+[2026-11-09 20:21:57] [INFO]    Query: SELECT thang, COUNT(DISTINCT ma_don_hang) AS so_don, SUM(doanh_thu_chuan) AS doanh_thu FROM cube_sales GROUP BY thang ORDER BY doanh_thu DESC LIMIT 3
+[2026-11-09 20:21:57] [INFO]    Latency: 19.32ms | Rows: 3
+[2026-11-09 20:21:57] [INFO]      shape: (3, 3)
+[2026-11-09 20:21:57] [INFO]      ┌─────────┬────────┬────────────┐
+[2026-11-09 20:21:57] [INFO]      │ thang   ┆ so_don ┆ doanh_thu  │
+[2026-11-09 20:21:57] [INFO]      │ ---     ┆ ---    ┆ ---        │
+[2026-11-09 20:21:57] [INFO]      │ str     ┆ i64    ┆ f64        │
+[2026-11-09 20:21:57] [INFO]      ╞═════════╪════════╪════════════╡
+[2026-11-09 20:21:57] [INFO]      │ 2026-05 ┆ 4878   ┆ 3.470355e8 │
+[2026-11-09 20:21:57] [INFO]      │ 2026-07 ┆ 4806   ┆ 3.4569e8   │
+[2026-11-09 20:21:57] [INFO]      │ 2026-03 ┆ 4706   ┆ 3.383435e8 │
+[2026-11-09 20:21:57] [INFO]      └─────────┴────────┴────────────┘
+[2026-11-09 20:21:57] [INFO] [DONE] Completed BIZ_112 in 14478.6ms
+
+[2026-11-09 20:21:57] [INFO] ================================================================================
+[2026-11-09 20:21:57] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_113
+[2026-11-09 20:21:57] [INFO] ================================================================================
+[2026-11-09 20:22:00] [INFO] [1. Clean] Ingested & cleaned 1 raw tables in 2574.8ms
+[2026-11-09 20:22:00] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:22:00] [INFO] [3. Classify] Classified 1 tables in 5.4ms:
+[2026-11-09 20:22:00] [INFO]    -> sobanhang__sheet1                   | Role: sales_flat      | Rows: 32,994
+[2026-11-09 20:22:00] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_113.duckdb
+[2026-11-09 20:22:00] [INFO] [4. DuckDB Load] Loaded 1 tables & views into DuckDB in 67.9ms
+[2026-11-09 20:22:00] [INFO] [5. Cube Build] Built 1 Semantic Views in 3.5ms: ['cube_sales']
+[2026-11-09 20:22:00] [INFO] [6. Catalog] Inspected capabilities in 17.3ms:
+[2026-11-09 20:22:00] [INFO]    -> Date Window: [2025-02-01 -> 2026-08-09]
+[2026-11-09 20:22:00] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 32,994 | Revenue: 19,579,288,000 VND
+[2026-11-09 20:22:00] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:22:00] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:22:00] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:22:00] [INFO]    Latency: 4.38ms | Rows: 1
+[2026-11-09 20:22:00] [INFO]      shape: (1, 3)
+[2026-11-09 20:22:00] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:22:00] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:22:00] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:22:00] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:22:00] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:22:00] [INFO]      │ 32994  ┆ 32994   ┆ 1.9579e10 │
+[2026-11-09 20:22:00] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:22:00] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:22:00] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:22:00] [INFO]    Latency: 5.36ms | Rows: 3
+[2026-11-09 20:22:00] [INFO]      shape: (3, 3)
+[2026-11-09 20:22:00] [INFO]      ┌─────────────────────────────────┬────────┬───────────┐
+[2026-11-09 20:22:00] [INFO]      │ ten_san_pham                    ┆ sl     ┆ dthu      │
+[2026-11-09 20:22:00] [INFO]      │ ---                             ┆ ---    ┆ ---       │
+[2026-11-09 20:22:00] [INFO]      │ str                             ┆ f64    ┆ f64       │
+[2026-11-09 20:22:00] [INFO]      ╞═════════════════════════════════╪════════╪═══════════╡
+[2026-11-09 20:22:00] [INFO]      │ Dây điện Cadivi VCmd 2x2.5 cuộ… ┆ 979.0  ┆ 2.6993e9  │
+[2026-11-09 20:22:00] [INFO]      │ Dây điện Cadivi CV 2.5 cuộn 10… ┆ 982.0  ┆ 1.3069e9  │
+[2026-11-09 20:22:00] [INFO]      │ Gas Petrolimex 12kg             ┆ 1911.0 ┆ 9.92498e8 │
+[2026-11-09 20:22:00] [INFO]      └─────────────────────────────────┴────────┴───────────┘
+[2026-11-09 20:22:00] [INFO] [DONE] Completed BIZ_113 in 2731.2ms
+
+[2026-11-09 20:22:00] [INFO] ================================================================================
+[2026-11-09 20:22:00] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_114
+[2026-11-09 20:22:00] [INFO] ================================================================================
+[2026-11-09 20:22:02] [INFO] [1. Clean] Ingested & cleaned 1 raw tables in 2197.5ms
+[2026-11-09 20:22:02] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:22:02] [INFO] [3. Classify] Classified 1 tables in 9.7ms:
+[2026-11-09 20:22:02] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_114.duckdb
+[2026-11-09 20:22:02] [INFO] [4. DuckDB Load] Loaded 1 tables & views into DuckDB in 82.0ms
+[2026-11-09 20:22:02] [INFO] [5. Cube Build] Built 0 Semantic Views in 0.0ms: []
+[2026-11-09 20:22:02] [INFO] [6. Catalog] Inspected capabilities in 19.6ms:
+[2026-11-09 20:22:02] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:22:02] [INFO]    -> Item-level: False | Profit Metric: False | Orders: 0 | Revenue: 0 VND
+[2026-11-09 20:22:02] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:22:03] [INFO] [DONE] Completed BIZ_114 in 2368.6ms
+
+[2026-11-09 20:22:03] [INFO] ================================================================================
+[2026-11-09 20:22:03] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_115
+[2026-11-09 20:22:03] [INFO] ================================================================================
+[2026-11-09 20:22:06] [INFO] [1. Clean] Ingested & cleaned 19 raw tables in 3701.8ms
+[2026-11-09 20:22:06] [INFO] [2. Unify] Identified 1 unified tables in 2.2ms: ['unified_so_chi_tiet_ban_hang']
+[2026-11-09 20:22:06] [INFO] [3. Classify] Classified 20 tables in 105.5ms:
+[2026-11-09 20:22:06] [INFO]    -> unified_so_chi_tiet_ban_hang        | Role: sales_detail    | Rows: 28,721
+[2026-11-09 20:22:06] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_115.duckdb
+[2026-11-09 20:22:07] [INFO] [4. DuckDB Load] Loaded 20 tables & views into DuckDB in 300.5ms
+[2026-11-09 20:22:07] [INFO] [5. Cube Build] Built 1 Semantic Views in 3.8ms: ['cube_sales']
+[2026-11-09 20:22:07] [INFO] [6. Catalog] Inspected capabilities in 24.1ms:
+[2026-11-09 20:22:07] [INFO]    -> Date Window: [2025-02-01 -> 2026-05-16]
+[2026-11-09 20:22:07] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 8,580 | Revenue: 0 VND
+[2026-11-09 20:22:07] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:22:07] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:22:07] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:22:07] [INFO]    Latency: 4.22ms | Rows: 1
+[2026-11-09 20:22:07] [INFO]      shape: (1, 3)
+[2026-11-09 20:22:07] [INFO]      ┌────────┬─────────┬───────────────┐
+[2026-11-09 20:22:07] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu     │
+[2026-11-09 20:22:07] [INFO]      │ ---    ┆ ---     ┆ ---           │
+[2026-11-09 20:22:07] [INFO]      │ i64    ┆ i64     ┆ decimal[38,1] │
+[2026-11-09 20:22:07] [INFO]      ╞════════╪═════════╪═══════════════╡
+[2026-11-09 20:22:07] [INFO]      │ 8580   ┆ 24877   ┆ 0.0           │
+[2026-11-09 20:22:07] [INFO]      └────────┴─────────┴───────────────┘
+[2026-11-09 20:22:07] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:22:07] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:22:07] [INFO]    Latency: 4.50ms | Rows: 3
+[2026-11-09 20:22:07] [INFO]      shape: (3, 3)
+[2026-11-09 20:22:07] [INFO]      ┌───────────────────────────┬────────┬───────────────┐
+[2026-11-09 20:22:07] [INFO]      │ ten_san_pham              ┆ sl     ┆ dthu          │
+[2026-11-09 20:22:07] [INFO]      │ ---                       ┆ ---    ┆ ---           │
+[2026-11-09 20:22:07] [INFO]      │ str                       ┆ f64    ┆ decimal[38,1] │
+[2026-11-09 20:22:07] [INFO]      ╞═══════════════════════════╪════════╪═══════════════╡
+[2026-11-09 20:22:07] [INFO]      │ Thép Pomina D10 cây 11.7m ┆ 1864.0 ┆ 0.0           │
+[2026-11-09 20:22:07] [INFO]      │ Đinh 5 phân               ┆ 1389.0 ┆ 0.0           │
+[2026-11-09 20:22:07] [INFO]      │ Thép Pomina D12 cây 11.7m ┆ 1827.0 ┆ 0.0           │
+[2026-11-09 20:22:07] [INFO]      └───────────────────────────┴────────┴───────────────┘
+[2026-11-09 20:22:07] [INFO] [DONE] Completed BIZ_115 in 4488.6ms
+
+[2026-11-09 20:22:07] [INFO] ================================================================================
+[2026-11-09 20:22:07] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_116
+[2026-11-09 20:22:07] [INFO] ================================================================================
+[2026-11-09 20:22:12] [INFO] [1. Clean] Ingested & cleaned 4 raw tables in 4808.5ms
+[2026-11-09 20:22:12] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:22:12] [INFO] [3. Classify] Classified 4 tables in 20.3ms:
+[2026-11-09 20:22:12] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_116.duckdb
+[2026-11-09 20:22:12] [INFO] [4. DuckDB Load] Loaded 4 tables & views into DuckDB in 150.0ms
+[2026-11-09 20:22:12] [INFO] [5. Cube Build] Built 0 Semantic Views in 0.0ms: []
+[2026-11-09 20:22:12] [INFO] [6. Catalog] Inspected capabilities in 20.7ms:
+[2026-11-09 20:22:12] [INFO]    -> Date Window: [2025-05-01 -> 2026-09-03]
+[2026-11-09 20:22:12] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 12,230 | Revenue: 0 VND
+[2026-11-09 20:22:12] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:22:12] [INFO] [DONE] Completed BIZ_116 in 5107.0ms
+
+[2026-11-09 20:22:12] [INFO] ================================================================================
+[2026-11-09 20:22:12] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_117
+[2026-11-09 20:22:12] [INFO] ================================================================================
+[2026-11-09 20:22:15] [INFO] [1. Clean] Ingested & cleaned 23 raw tables in 3326.1ms
+[2026-11-09 20:22:15] [INFO] [2. Unify] Identified 1 unified tables in 1.7ms: ['unified_sobanhang_tháng']
+[2026-11-09 20:22:16] [INFO] [3. Classify] Classified 24 tables in 143.4ms:
+[2026-11-09 20:22:16] [INFO]    -> unified_sobanhang_tháng             | Role: sales_flat      | Rows: 33,822
+[2026-11-09 20:22:16] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_117.duckdb
+[2026-11-09 20:22:16] [INFO] [4. DuckDB Load] Loaded 24 tables & views into DuckDB in 332.6ms
+[2026-11-09 20:22:16] [INFO] [5. Cube Build] Built 1 Semantic Views in 7.3ms: ['cube_sales']
+[2026-11-09 20:22:16] [INFO] [6. Catalog] Inspected capabilities in 22.3ms:
+[2026-11-09 20:22:16] [INFO]    -> Date Window: [01/04/2026 -> 9/7]
+[2026-11-09 20:22:16] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 14,992 | Revenue: 0 VND
+[2026-11-09 20:22:16] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:22:16] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:22:16] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:22:16] [INFO]    Latency: 3.97ms | Rows: 1
+[2026-11-09 20:22:16] [INFO]      shape: (1, 3)
+[2026-11-09 20:22:16] [INFO]      ┌────────┬─────────┬───────────────┐
+[2026-11-09 20:22:16] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu     │
+[2026-11-09 20:22:16] [INFO]      │ ---    ┆ ---     ┆ ---           │
+[2026-11-09 20:22:16] [INFO]      │ i64    ┆ i64     ┆ decimal[38,1] │
+[2026-11-09 20:22:16] [INFO]      ╞════════╪═════════╪═══════════════╡
+[2026-11-09 20:22:16] [INFO]      │ 14992  ┆ 33822   ┆ 0.0           │
+[2026-11-09 20:22:16] [INFO]      └────────┴─────────┴───────────────┘
+[2026-11-09 20:22:16] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:22:16] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:22:16] [INFO]    Latency: 6.54ms | Rows: 3
+[2026-11-09 20:22:16] [INFO]      shape: (3, 3)
+[2026-11-09 20:22:16] [INFO]      ┌───────────────────────────┬────────┬───────────────┐
+[2026-11-09 20:22:16] [INFO]      │ ten_san_pham              ┆ sl     ┆ dthu          │
+[2026-11-09 20:22:16] [INFO]      │ ---                       ┆ ---    ┆ ---           │
+[2026-11-09 20:22:16] [INFO]      │ str                       ┆ f64    ┆ decimal[38,1] │
+[2026-11-09 20:22:16] [INFO]      ╞═══════════════════════════╪════════╪═══════════════╡
+[2026-11-09 20:22:16] [INFO]      │ Thép Pomina D12 cây 11.7m ┆ 1975.0 ┆ 0.0           │
+[2026-11-09 20:22:16] [INFO]      │ Thép cuộn phi 8 Hòa Phát  ┆ 2010.0 ┆ 0.0           │
+[2026-11-09 20:22:16] [INFO]      │ Thép Pomina D10 cây 11.7m ┆ 2736.0 ┆ 0.0           │
+[2026-11-09 20:22:16] [INFO]      └───────────────────────────┴────────┴───────────────┘
+[2026-11-09 20:22:16] [INFO] [DONE] Completed BIZ_117 in 4178.1ms
+
+[2026-11-09 20:22:16] [INFO] ================================================================================
+[2026-11-09 20:22:16] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_118
+[2026-11-09 20:22:16] [INFO] ================================================================================
+[2026-11-09 20:22:23] [INFO] [1. Clean] Ingested & cleaned 23 raw tables in 6674.9ms
+[2026-11-09 20:22:23] [INFO] [2. Unify] Identified 1 unified tables in 3.4ms: ['unified_so_chi_tiet_ban_hang']
+[2026-11-09 20:22:23] [INFO] [3. Classify] Classified 24 tables in 113.1ms:
+[2026-11-09 20:22:23] [INFO]    -> unified_so_chi_tiet_ban_hang        | Role: sales_detail    | Rows: 46,001
+[2026-11-09 20:22:23] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_118.duckdb
+[2026-11-09 20:22:24] [INFO] [4. DuckDB Load] Loaded 24 tables & views into DuckDB in 509.4ms
+[2026-11-09 20:22:24] [INFO] [5. Cube Build] Built 1 Semantic Views in 3.9ms: ['cube_sales']
+[2026-11-09 20:22:24] [INFO] [6. Catalog] Inspected capabilities in 23.3ms:
+[2026-11-09 20:22:24] [INFO]    -> Date Window: [2025-02-01 -> 2026-09-10]
+[2026-11-09 20:22:24] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 14,290 | Revenue: 0 VND
+[2026-11-09 20:22:24] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:22:24] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:22:24] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:22:24] [INFO]    Latency: 4.64ms | Rows: 1
+[2026-11-09 20:22:24] [INFO]      shape: (1, 3)
+[2026-11-09 20:22:24] [INFO]      ┌────────┬─────────┬───────────────┐
+[2026-11-09 20:22:24] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu     │
+[2026-11-09 20:22:24] [INFO]      │ ---    ┆ ---     ┆ ---           │
+[2026-11-09 20:22:24] [INFO]      │ i64    ┆ i64     ┆ decimal[38,1] │
+[2026-11-09 20:22:24] [INFO]      ╞════════╪═════════╪═══════════════╡
+[2026-11-09 20:22:24] [INFO]      │ 14290  ┆ 41198   ┆ 0.0           │
+[2026-11-09 20:22:24] [INFO]      └────────┴─────────┴───────────────┘
+[2026-11-09 20:22:24] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:22:24] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:22:24] [INFO]    Latency: 5.55ms | Rows: 3
+[2026-11-09 20:22:24] [INFO]      shape: (3, 3)
+[2026-11-09 20:22:24] [INFO]      ┌─────────────────────┬────────┬───────────────┐
+[2026-11-09 20:22:24] [INFO]      │ ten_san_pham        ┆ sl     ┆ dthu          │
+[2026-11-09 20:22:24] [INFO]      │ ---                 ┆ ---    ┆ ---           │
+[2026-11-09 20:22:24] [INFO]      │ str                 ┆ f64    ┆ decimal[38,1] │
+[2026-11-09 20:22:24] [INFO]      ╞═════════════════════╪════════╪═══════════════╡
+[2026-11-09 20:22:24] [INFO]      │ Kẽm buộc 1mm        ┆ 2650.0 ┆ 0.0           │
+[2026-11-09 20:22:24] [INFO]      │ Cát xây tô          ┆ 2949.0 ┆ 0.0           │
+[2026-11-09 20:22:24] [INFO]      │ Bạt xanh cam khổ 4m ┆ 1382.0 ┆ 0.0           │
+[2026-11-09 20:22:24] [INFO]      └─────────────────────┴────────┴───────────────┘
+[2026-11-09 20:22:24] [INFO] [DONE] Completed BIZ_118 in 7748.9ms
+
+[2026-11-09 20:22:24] [INFO] ================================================================================
+[2026-11-09 20:22:24] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_119
+[2026-11-09 20:22:24] [INFO] ================================================================================
+[2026-11-09 20:22:33] [INFO] [1. Clean] Ingested & cleaned 28 raw tables in 9094.5ms
+[2026-11-09 20:22:33] [INFO] [2. Unify] Identified 1 unified tables in 5.4ms: ['unified_danhsachhoadon']
+[2026-11-09 20:22:33] [INFO] [3. Classify] Classified 29 tables in 278.1ms:
+[2026-11-09 20:22:33] [INFO]    -> unified_danhsachhoadon              | Role: sales_header    | Rows: 34,047
+[2026-11-09 20:22:33] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_119.duckdb
+[2026-11-09 20:22:34] [INFO] [4. DuckDB Load] Loaded 29 tables & views into DuckDB in 938.2ms
+[2026-11-09 20:22:34] [INFO] [5. Cube Build] Built 2 Semantic Views in 13.8ms: ['cube_sales', 'cube_customers']
+[2026-11-09 20:22:34] [INFO] [6. Catalog] Inspected capabilities in 35.3ms:
+[2026-11-09 20:22:34] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:22:34] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 34,047 | Revenue: 2,674,210,900 VND
+[2026-11-09 20:22:34] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:22:34] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:22:34] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:22:34] [INFO]    Latency: 7.62ms | Rows: 1
+[2026-11-09 20:22:34] [INFO]      shape: (1, 3)
+[2026-11-09 20:22:34] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:22:34] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:22:34] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:22:34] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:22:34] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:22:34] [INFO]      │ 34047  ┆ 65731   ┆ 2.6742e9  │
+[2026-11-09 20:22:34] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:22:34] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:22:34] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:22:34] [INFO]    Latency: 2.65ms | Rows: 3
+[2026-11-09 20:22:34] [INFO]      shape: (3, 3)
+[2026-11-09 20:22:34] [INFO]      ┌─────────────────────────────────┬────────┬────────────┐
+[2026-11-09 20:22:34] [INFO]      │ ten_san_pham                    ┆ sl     ┆ dthu       │
+[2026-11-09 20:22:34] [INFO]      │ ---                             ┆ ---    ┆ ---        │
+[2026-11-09 20:22:34] [INFO]      │ str                             ┆ f64    ┆ f64        │
+[2026-11-09 20:22:34] [INFO]      ╞═════════════════════════════════╪════════╪════════════╡
+[2026-11-09 20:22:34] [INFO]      │ Salonpas cao dán hộp 24 gói x … ┆ 2182.0 ┆ 1.326785e8 │
+[2026-11-09 20:22:34] [INFO]      │ Kudos Vitamin C 1000mg viên sủ… ┆ 889.0  ┆ 1.16446e8  │
+[2026-11-09 20:22:34] [INFO]      │ Prospan siro ho chai 100ml      ┆ 1211.0 ┆ 1.12439e8  │
+[2026-11-09 20:22:34] [INFO]      └─────────────────────────────────┴────────┴────────────┘
+[2026-11-09 20:22:34] [INFO] [DONE] Completed BIZ_119 in 10421.6ms
+
+[2026-11-09 20:22:34] [INFO] ================================================================================
+[2026-11-09 20:22:34] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_120
+[2026-11-09 20:22:34] [INFO] ================================================================================
+[2026-11-09 20:22:47] [INFO] [1. Clean] Ingested & cleaned 27 raw tables in 12180.7ms
+[2026-11-09 20:22:47] [INFO] [2. Unify] Identified 1 unified tables in 2.4ms: ['unified_danhsachhoadon']
+[2026-11-09 20:22:47] [INFO] [3. Classify] Classified 28 tables in 301.8ms:
+[2026-11-09 20:22:47] [INFO]    -> unified_danhsachhoadon              | Role: sales_header    | Rows: 48,389
+[2026-11-09 20:22:47] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_120.duckdb
+[2026-11-09 20:22:48] [INFO] [4. DuckDB Load] Loaded 28 tables & views into DuckDB in 799.6ms
+[2026-11-09 20:22:48] [INFO] [5. Cube Build] Built 2 Semantic Views in 6.1ms: ['cube_sales', 'cube_customers']
+[2026-11-09 20:22:48] [INFO] [6. Catalog] Inspected capabilities in 33.9ms:
+[2026-11-09 20:22:48] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:22:48] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 48,389 | Revenue: 5,543,733,700 VND
+[2026-11-09 20:22:48] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:22:48] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:22:48] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:22:48] [INFO]    Latency: 11.98ms | Rows: 1
+[2026-11-09 20:22:48] [INFO]      shape: (1, 3)
+[2026-11-09 20:22:48] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:22:48] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:22:48] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:22:48] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:22:48] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:22:48] [INFO]      │ 48389  ┆ 90706   ┆ 5.5437e9  │
+[2026-11-09 20:22:48] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:22:48] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:22:48] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:22:48] [INFO]    Latency: 2.56ms | Rows: 3
+[2026-11-09 20:22:48] [INFO]      shape: (3, 3)
+[2026-11-09 20:22:48] [INFO]      ┌─────────────────────────────────┬────────┬───────────┐
+[2026-11-09 20:22:48] [INFO]      │ ten_san_pham                    ┆ sl     ┆ dthu      │
+[2026-11-09 20:22:48] [INFO]      │ ---                             ┆ ---    ┆ ---       │
+[2026-11-09 20:22:48] [INFO]      │ str                             ┆ f64    ┆ f64       │
+[2026-11-09 20:22:48] [INFO]      ╞═════════════════════════════════╪════════╪═══════════╡
+[2026-11-09 20:22:48] [INFO]      │ Costar Omega 3 1000mg lọ 100 v… ┆ 790.0  ┆ 3.55344e8 │
+[2026-11-09 20:22:48] [INFO]      │ Costar Glucosamine HCl 1500mg … ┆ 1155.0 ┆ 3.50787e8 │
+[2026-11-09 20:22:48] [INFO]      │ Doppelherz Ginkgo hộp 30 viên   ┆ 727.0  ┆ 2.79492e8 │
+[2026-11-09 20:22:48] [INFO]      └─────────────────────────────────┴────────┴───────────┘
+[2026-11-09 20:22:48] [INFO] [DONE] Completed BIZ_120 in 13483.4ms
+
+[2026-11-09 20:22:48] [INFO] ================================================================================
+[2026-11-09 20:22:48] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_121
+[2026-11-09 20:22:48] [INFO] ================================================================================
+[2026-11-09 20:22:55] [INFO] [1. Clean] Ingested & cleaned 7 raw tables in 6564.7ms
+[2026-11-09 20:22:55] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:22:55] [INFO] [3. Classify] Classified 7 tables in 67.2ms:
+[2026-11-09 20:22:55] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_121.duckdb
+[2026-11-09 20:22:55] [INFO] [4. DuckDB Load] Loaded 7 tables & views into DuckDB in 295.7ms
+[2026-11-09 20:22:55] [INFO] [5. Cube Build] Built 1 Semantic Views in 7.2ms: ['cube_sales']
+[2026-11-09 20:22:55] [INFO] [6. Catalog] Inspected capabilities in 86.5ms:
+[2026-11-09 20:22:55] [INFO]    -> Date Window: [2025-03-01 -> 2026-09-20]
+[2026-11-09 20:22:55] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 44,042 | Revenue: 4,948,483,900 VND
+[2026-11-09 20:22:55] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:22:55] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:22:55] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:22:55] [INFO]    Latency: 46.27ms | Rows: 1
+[2026-11-09 20:22:55] [INFO]      shape: (1, 3)
+[2026-11-09 20:22:55] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:22:55] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:22:55] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:22:55] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:22:55] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:22:55] [INFO]      │ 44042  ┆ 82920   ┆ 4.9485e9  │
+[2026-11-09 20:22:55] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:22:55] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:22:55] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:22:55] [INFO]    Latency: 38.63ms | Rows: 3
+[2026-11-09 20:22:55] [INFO]      shape: (3, 3)
+[2026-11-09 20:22:55] [INFO]      ┌─────────────────────────────────┬───────┬───────────┐
+[2026-11-09 20:22:55] [INFO]      │ ten_san_pham                    ┆ sl    ┆ dthu      │
+[2026-11-09 20:22:55] [INFO]      │ ---                             ┆ ---   ┆ ---       │
+[2026-11-09 20:22:55] [INFO]      │ str                             ┆ f64   ┆ f64       │
+[2026-11-09 20:22:55] [INFO]      ╞═════════════════════════════════╪═══════╪═══════════╡
+[2026-11-09 20:22:55] [INFO]      │ Costar Omega 3 1000mg lọ 100 v… ┆ 972.0 ┆ 4.36771e8 │
+[2026-11-09 20:22:55] [INFO]      │ Costar Glucosamine HCl 1500mg … ┆ 946.0 ┆ 2.97627e8 │
+[2026-11-09 20:22:55] [INFO]      │ Doppelherz Ginkgo hộp 30 viên   ┆ 702.0 ┆ 2.70155e8 │
+[2026-11-09 20:22:55] [INFO]      └─────────────────────────────────┴───────┴───────────┘
+[2026-11-09 20:22:55] [INFO] [DONE] Completed BIZ_121 in 7450.0ms
+
+[2026-11-09 20:22:55] [INFO] ================================================================================
+[2026-11-09 20:22:55] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_122
+[2026-11-09 20:22:55] [INFO] ================================================================================
+[2026-11-09 20:23:03] [INFO] [1. Clean] Ingested & cleaned 26 raw tables in 7391.0ms
+[2026-11-09 20:23:03] [INFO] [2. Unify] Identified 2 unified tables in 5.9ms: ['unified_donhang_chitiet_1', 'unified_donhang_chitiet_2026']
+[2026-11-09 20:23:03] [INFO] [3. Classify] Classified 28 tables in 207.9ms:
+[2026-11-09 20:23:03] [INFO]    -> unified_donhang_chitiet_1           | Role: sales_flat      | Rows: 94,478
+[2026-11-09 20:23:03] [INFO]    -> unified_donhang_chitiet_2026        | Role: sales_flat      | Rows: 9,185
+[2026-11-09 20:23:03] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_122.duckdb
+[2026-11-09 20:23:04] [INFO] [4. DuckDB Load] Loaded 28 tables & views into DuckDB in 1215.6ms
+[2026-11-09 20:23:04] [INFO] [5. Cube Build] Built 1 Semantic Views in 7.5ms: ['cube_sales']
+[2026-11-09 20:23:04] [INFO] [6. Catalog] Inspected capabilities in 72.4ms:
+[2026-11-09 20:23:04] [INFO]    -> Date Window: [2025-01-01 -> 2026-05-31]
+[2026-11-09 20:23:04] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 50,166 | Revenue: 4,264,141,800 VND
+[2026-11-09 20:23:04] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:23:04] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:23:04] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:23:04] [INFO]    Latency: 14.01ms | Rows: 1
+[2026-11-09 20:23:04] [INFO]      shape: (1, 3)
+[2026-11-09 20:23:04] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:23:04] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:23:04] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:23:04] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:23:04] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:23:04] [INFO]      │ 50166  ┆ 94478   ┆ 4.2641e9  │
+[2026-11-09 20:23:04] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:23:04] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:23:04] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:23:04] [INFO]    Latency: 5.84ms | Rows: 3
+[2026-11-09 20:23:04] [INFO]      shape: (3, 3)
+[2026-11-09 20:23:04] [INFO]      ┌─────────────────────────────────┬────────┬────────────┐
+[2026-11-09 20:23:04] [INFO]      │ ten_san_pham                    ┆ sl     ┆ dthu       │
+[2026-11-09 20:23:04] [INFO]      │ ---                             ┆ ---    ┆ ---        │
+[2026-11-09 20:23:04] [INFO]      │ str                             ┆ f64    ┆ f64        │
+[2026-11-09 20:23:04] [INFO]      ╞═════════════════════════════════╪════════╪════════════╡
+[2026-11-09 20:23:04] [INFO]      │ Pharmaton Essential hộp 30 viê… ┆ 1304.0 ┆ 2.73424e8  │
+[2026-11-09 20:23:04] [INFO]      │ Salonpas cao dán hộp 24 gói x … ┆ 4686.0 ┆ 2.545875e8 │
+[2026-11-09 20:23:04] [INFO]      │ Prospan siro ho chai 100ml      ┆ 2378.0 ┆ 2.20811e8  │
+[2026-11-09 20:23:04] [INFO]      └─────────────────────────────────┴────────┴────────────┘
+[2026-11-09 20:23:04] [INFO] [DONE] Completed BIZ_122 in 8967.3ms
+
+[2026-11-09 20:23:04] [INFO] ================================================================================
+[2026-11-09 20:23:04] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_123
+[2026-11-09 20:23:04] [INFO] ================================================================================
+[2026-11-09 20:23:08] [INFO] [1. Clean] Ingested & cleaned 17 raw tables in 3239.7ms
+[2026-11-09 20:23:08] [INFO] [2. Unify] Identified 0 unified tables in 0.1ms: []
+[2026-11-09 20:23:08] [INFO] [3. Classify] Classified 17 tables in 162.7ms:
+[2026-11-09 20:23:08] [INFO]    -> sqlite__san_pham                    | Role: dim_products    | Rows: 80
+[2026-11-09 20:23:08] [INFO]    -> sqlite__don_hang                    | Role: sales_header    | Rows: 33,630
+[2026-11-09 20:23:08] [INFO]    -> sqlite__chi_tiet_don                | Role: sales_detail    | Rows: 64,149
+[2026-11-09 20:23:08] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_123.duckdb
+[2026-11-09 20:23:09] [INFO] [4. DuckDB Load] Loaded 17 tables & views into DuckDB in 1056.3ms
+[2026-11-09 20:23:09] [INFO] [5. Cube Build] Built 3 Semantic Views in 13.9ms: ['cube_sales', 'cube_products', 'cube_customers']
+[2026-11-09 20:23:09] [INFO] [6. Catalog] Inspected capabilities in 80.7ms:
+[2026-11-09 20:23:09] [INFO]    -> Date Window: [2025-01-01 -> 2026-06-28]
+[2026-11-09 20:23:09] [INFO]    -> Item-level: True | Profit Metric: True | Orders: 33,630 | Revenue: 3,848,448,900 VND
+[2026-11-09 20:23:09] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:23:09] [INFO]    [SQL Benchmark] Tổng quan bán hàng từ SQLite (17 bảng gom về 1 view)
+[2026-11-09 20:23:09] [INFO]    Query: SELECT COUNT(*) AS so_dong, COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(DISTINCT ten_san_pham) AS so_sp, SUM(doanh_thu_chuan) AS doanh_thu FROM cube_sales
+[2026-11-09 20:23:09] [INFO]    Latency: 59.65ms | Rows: 1
+[2026-11-09 20:23:09] [INFO]      shape: (1, 4)
+[2026-11-09 20:23:09] [INFO]      ┌─────────┬────────┬───────┬───────────┐
+[2026-11-09 20:23:09] [INFO]      │ so_dong ┆ so_don ┆ so_sp ┆ doanh_thu │
+[2026-11-09 20:23:09] [INFO]      │ ---     ┆ ---    ┆ ---   ┆ ---       │
+[2026-11-09 20:23:09] [INFO]      │ i64     ┆ i64    ┆ i64   ┆ f64       │
+[2026-11-09 20:23:09] [INFO]      ╞═════════╪════════╪═══════╪═══════════╡
+[2026-11-09 20:23:09] [INFO]      │ 65195   ┆ 33630  ┆ 80    ┆ 3.8484e9  │
+[2026-11-09 20:23:09] [INFO]      └─────────┴────────┴───────┴───────────┘
+[2026-11-09 20:23:09] [INFO]    [SQL Benchmark] Top 3 sản phẩm có doanh thu cao nhất (kèm Giá vốn & Lãi gộp)
+[2026-11-09 20:23:09] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu, SUM(lai_gop) AS lai FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:23:09] [INFO]    Latency: 29.86ms | Rows: 3
+[2026-11-09 20:23:09] [INFO]      shape: (3, 4)
+[2026-11-09 20:23:09] [INFO]      ┌─────────────────────────────────┬───────┬───────────┬──────────────┐
+[2026-11-09 20:23:09] [INFO]      │ ten_san_pham                    ┆ sl    ┆ dthu      ┆ lai          │
+[2026-11-09 20:23:09] [INFO]      │ ---                             ┆ ---   ┆ ---       ┆ ---          │
+[2026-11-09 20:23:09] [INFO]      │ str                             ┆ f64   ┆ f64       ┆ f64          │
+[2026-11-09 20:23:09] [INFO]      ╞═════════════════════════════════╪═══════╪═══════════╪══════════════╡
+[2026-11-09 20:23:09] [INFO]      │ Costar Omega 3 1000mg lọ 100 v… ┆ 777.0 ┆ 3.49043e8 ┆ 1.08687374e8 │
+[2026-11-09 20:23:09] [INFO]      │ Costar Glucosamine HCl 1500mg … ┆ 818.0 ┆ 2.50567e8 ┆ 9.0180104e7  │
+[2026-11-09 20:23:09] [INFO]      │ Doppelherz Ginkgo hộp 30 viên   ┆ 561.0 ┆ 2.15562e8 ┆ 7.3440504e7  │
+[2026-11-09 20:23:09] [INFO]      └─────────────────────────────────┴───────┴───────────┴──────────────┘
+[2026-11-09 20:23:09] [INFO] [DONE] Completed BIZ_123 in 4792.6ms
+
+[2026-11-09 20:23:09] [INFO] ================================================================================
+[2026-11-09 20:23:09] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_124
+[2026-11-09 20:23:09] [INFO] ================================================================================
+[2026-11-09 20:23:27] [INFO] [1. Clean] Ingested & cleaned 13 raw tables in 17520.0ms
+[2026-11-09 20:23:27] [INFO] [2. Unify] Identified 0 unified tables in 0.1ms: []
+[2026-11-09 20:23:27] [INFO] [3. Classify] Classified 13 tables in 114.3ms:
+[2026-11-09 20:23:27] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_124.duckdb
+[2026-11-09 20:23:28] [INFO] [4. DuckDB Load] Loaded 13 tables & views into DuckDB in 699.9ms
+[2026-11-09 20:23:28] [INFO] [5. Cube Build] Built 1 Semantic Views in 3.0ms: ['cube_sales']
+[2026-11-09 20:23:28] [INFO] [6. Catalog] Inspected capabilities in 19.5ms:
+[2026-11-09 20:23:28] [INFO]    -> Date Window: [2025-01-01 -> 2026-05-25]
+[2026-11-09 20:23:28] [INFO]    -> Item-level: False | Profit Metric: False | Orders: 50,521 | Revenue: 0 VND
+[2026-11-09 20:23:28] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:23:28] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:23:28] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:23:28] [INFO]    Latency: 10.99ms | Rows: 1
+[2026-11-09 20:23:28] [INFO]      shape: (1, 3)
+[2026-11-09 20:23:28] [INFO]      ┌────────┬─────────┬───────────────┐
+[2026-11-09 20:23:28] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu     │
+[2026-11-09 20:23:28] [INFO]      │ ---    ┆ ---     ┆ ---           │
+[2026-11-09 20:23:28] [INFO]      │ i64    ┆ i64     ┆ decimal[38,1] │
+[2026-11-09 20:23:28] [INFO]      ╞════════╪═════════╪═══════════════╡
+[2026-11-09 20:23:28] [INFO]      │ 50521  ┆ 51238   ┆ 0.0           │
+[2026-11-09 20:23:28] [INFO]      └────────┴─────────┴───────────────┘
+[2026-11-09 20:23:28] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:23:28] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:23:28] [INFO]    Latency: 2.62ms | Rows: 0
+[2026-11-09 20:23:28] [INFO]      shape: (0, 3)
+[2026-11-09 20:23:28] [INFO]      ┌──────────────┬───────────────┬───────────────┐
+[2026-11-09 20:23:28] [INFO]      │ ten_san_pham ┆ sl            ┆ dthu          │
+[2026-11-09 20:23:28] [INFO]      │ ---          ┆ ---           ┆ ---           │
+[2026-11-09 20:23:28] [INFO]      │ null         ┆ decimal[38,1] ┆ decimal[38,1] │
+[2026-11-09 20:23:28] [INFO]      ╞══════════════╪═══════════════╪═══════════════╡
+[2026-11-09 20:23:28] [INFO]      └──────────────┴───────────────┴───────────────┘
+[2026-11-09 20:23:28] [INFO] [DONE] Completed BIZ_124 in 18486.1ms
+
+[2026-11-09 20:23:28] [INFO] ================================================================================
+[2026-11-09 20:23:28] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_125
+[2026-11-09 20:23:28] [INFO] ================================================================================
+[2026-11-09 20:23:34] [INFO] [1. Clean] Ingested & cleaned 1 raw tables in 6593.0ms
+[2026-11-09 20:23:34] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:23:34] [INFO] [3. Classify] Classified 1 tables in 16.0ms:
+[2026-11-09 20:23:34] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_125.duckdb
+[2026-11-09 20:23:34] [INFO] [4. DuckDB Load] Loaded 1 tables & views into DuckDB in 181.5ms
+[2026-11-09 20:23:34] [INFO] [5. Cube Build] Built 0 Semantic Views in 0.0ms: []
+[2026-11-09 20:23:34] [INFO] [6. Catalog] Inspected capabilities in 21.2ms:
+[2026-11-09 20:23:34] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:23:34] [INFO]    -> Item-level: False | Profit Metric: False | Orders: 0 | Revenue: 0 VND
+[2026-11-09 20:23:34] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:23:35] [INFO] [DONE] Completed BIZ_125 in 6926.1ms
+
+[2026-11-09 20:23:35] [INFO] ================================================================================
+[2026-11-09 20:23:35] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_126
+[2026-11-09 20:23:35] [INFO] ================================================================================
+[2026-11-09 20:23:41] [INFO] [1. Clean] Ingested & cleaned 1 raw tables in 6387.9ms
+[2026-11-09 20:23:41] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:23:41] [INFO] [3. Classify] Classified 1 tables in 19.7ms:
+[2026-11-09 20:23:41] [INFO]    -> sobanhang__sheet1                   | Role: sales_flat      | Rows: 66,429
+[2026-11-09 20:23:41] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_126.duckdb
+[2026-11-09 20:23:41] [INFO] [4. DuckDB Load] Loaded 1 tables & views into DuckDB in 143.7ms
+[2026-11-09 20:23:41] [INFO] [5. Cube Build] Built 1 Semantic Views in 14.5ms: ['cube_sales']
+[2026-11-09 20:23:41] [INFO] [6. Catalog] Inspected capabilities in 75.2ms:
+[2026-11-09 20:23:41] [INFO]    -> Date Window: [2025-01-01 -> 2026-06-06]
+[2026-11-09 20:23:41] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 66,429 | Revenue: 9,271,823,600 VND
+[2026-11-09 20:23:41] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:23:41] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:23:41] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:23:41] [INFO]    Latency: 52.17ms | Rows: 1
+[2026-11-09 20:23:41] [INFO]      shape: (1, 3)
+[2026-11-09 20:23:41] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:23:41] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:23:41] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:23:41] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:23:41] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:23:41] [INFO]      │ 66429  ┆ 66429   ┆ 9.2718e9  │
+[2026-11-09 20:23:41] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:23:41] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:23:41] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:23:41] [INFO]    Latency: 29.04ms | Rows: 3
+[2026-11-09 20:23:41] [INFO]      shape: (3, 3)
+[2026-11-09 20:23:41] [INFO]      ┌───────────────────────┬────────┬────────────┐
+[2026-11-09 20:23:41] [INFO]      │ ten_san_pham          ┆ sl     ┆ dthu       │
+[2026-11-09 20:23:41] [INFO]      │ ---                   ┆ ---    ┆ ---        │
+[2026-11-09 20:23:41] [INFO]      │ str                   ┆ f64    ┆ f64        │
+[2026-11-09 20:23:41] [INFO]      ╞═══════════════════════╪════════╪════════════╡
+[2026-11-09 20:23:41] [INFO]      │ Lẩu Thái tôm cá (nhỏ) ┆ 2979.0 ┆ 5.885755e8 │
+[2026-11-09 20:23:41] [INFO]      │ Lẩu Thái tôm cá (lớn) ┆ 1775.0 ┆ 5.3022e8   │
+[2026-11-09 20:23:41] [INFO]      │ Lẩu gà lá é           ┆ 2470.0 ┆ 4.709305e8 │
+[2026-11-09 20:23:41] [INFO]      └───────────────────────┴────────┴────────────┘
+[2026-11-09 20:23:42] [INFO] [DONE] Completed BIZ_126 in 6905.3ms
+
+[2026-11-09 20:23:42] [INFO] ================================================================================
+[2026-11-09 20:23:42] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_127
+[2026-11-09 20:23:42] [INFO] ================================================================================
+[2026-11-09 20:23:58] [INFO] [1. Clean] Ingested & cleaned 5 raw tables in 16402.9ms
+[2026-11-09 20:23:58] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:23:58] [INFO] [3. Classify] Classified 5 tables in 160.5ms:
+[2026-11-09 20:23:58] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_127.duckdb
+[2026-11-09 20:23:59] [INFO] [4. DuckDB Load] Loaded 5 tables & views into DuckDB in 516.6ms
+[2026-11-09 20:23:59] [INFO] [5. Cube Build] Built 3 Semantic Views in 16.6ms: ['cube_sales', 'cube_products', 'cube_customers']
+[2026-11-09 20:23:59] [INFO] [6. Catalog] Inspected capabilities in 99.0ms:
+[2026-11-09 20:23:59] [INFO]    -> Date Window: [2025-03-01 -> 2026-07-28]
+[2026-11-09 20:23:59] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 33,874 | Revenue: 0 VND
+[2026-11-09 20:23:59] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:23:59] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:23:59] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:23:59] [INFO]    Latency: 37.41ms | Rows: 1
+[2026-11-09 20:23:59] [INFO]      shape: (1, 3)
+[2026-11-09 20:23:59] [INFO]      ┌────────┬─────────┬───────────────┐
+[2026-11-09 20:23:59] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu     │
+[2026-11-09 20:23:59] [INFO]      │ ---    ┆ ---     ┆ ---           │
+[2026-11-09 20:23:59] [INFO]      │ i64    ┆ i64     ┆ decimal[38,1] │
+[2026-11-09 20:23:59] [INFO]      ╞════════╪═════════╪═══════════════╡
+[2026-11-09 20:23:59] [INFO]      │ 33874  ┆ 132182  ┆ 0.0           │
+[2026-11-09 20:23:59] [INFO]      └────────┴─────────┴───────────────┘
+[2026-11-09 20:23:59] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:23:59] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:23:59] [INFO]    Latency: 42.69ms | Rows: 3
+[2026-11-09 20:23:59] [INFO]      shape: (3, 3)
+[2026-11-09 20:23:59] [INFO]      ┌──────────────┬────────┬───────────────┐
+[2026-11-09 20:23:59] [INFO]      │ ten_san_pham ┆ sl     ┆ dthu          │
+[2026-11-09 20:23:59] [INFO]      │ ---          ┆ ---    ┆ ---           │
+[2026-11-09 20:23:59] [INFO]      │ str          ┆ f64    ┆ decimal[38,1] │
+[2026-11-09 20:23:59] [INFO]      ╞══════════════╪════════╪═══════════════╡
+[2026-11-09 20:23:59] [INFO]      │ SP0036       ┆ 3367.0 ┆ 0.0           │
+[2026-11-09 20:23:59] [INFO]      │ SP0024       ┆ 3942.0 ┆ 0.0           │
+[2026-11-09 20:23:59] [INFO]      │ SP0006       ┆ 5495.0 ┆ 0.0           │
+[2026-11-09 20:23:59] [INFO]      └──────────────┴────────┴───────────────┘
+[2026-11-09 20:23:59] [INFO] [DONE] Completed BIZ_127 in 17592.5ms
+
+[2026-11-09 20:23:59] [INFO] ================================================================================
+[2026-11-09 20:23:59] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_128
+[2026-11-09 20:23:59] [INFO] ================================================================================
+[2026-11-09 20:24:22] [INFO] [1. Clean] Ingested & cleaned 25 raw tables in 22946.6ms
+[2026-11-09 20:24:22] [INFO] [2. Unify] Identified 1 unified tables in 3.7ms: ['unified_danhsachhoadon']
+[2026-11-09 20:24:23] [INFO] [3. Classify] Classified 26 tables in 498.6ms:
+[2026-11-09 20:24:23] [INFO]    -> unified_danhsachhoadon              | Role: sales_header    | Rows: 26,505
+[2026-11-09 20:24:23] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_128.duckdb
+[2026-11-09 20:24:23] [INFO] [4. DuckDB Load] Loaded 26 tables & views into DuckDB in 725.1ms
+[2026-11-09 20:24:23] [INFO] [5. Cube Build] Built 2 Semantic Views in 8.7ms: ['cube_sales', 'cube_customers']
+[2026-11-09 20:24:23] [INFO] [6. Catalog] Inspected capabilities in 48.2ms:
+[2026-11-09 20:24:23] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:24:23] [INFO]    -> Item-level: True | Profit Metric: False | Orders: 26,505 | Revenue: 14,101,833,300 VND
+[2026-11-09 20:24:23] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:24:23] [INFO]    [SQL Benchmark] Tổng quan bán hàng (Doanh thu & Số đơn)
+[2026-11-09 20:24:23] [INFO]    Query: SELECT COUNT(DISTINCT ma_don_hang) AS so_don, COUNT(*) AS so_dong, SUM(doanh_thu_chuan) AS tong_dthu FROM cube_sales
+[2026-11-09 20:24:23] [INFO]    Latency: 20.63ms | Rows: 1
+[2026-11-09 20:24:23] [INFO]      shape: (1, 3)
+[2026-11-09 20:24:23] [INFO]      ┌────────┬─────────┬───────────┐
+[2026-11-09 20:24:23] [INFO]      │ so_don ┆ so_dong ┆ tong_dthu │
+[2026-11-09 20:24:23] [INFO]      │ ---    ┆ ---     ┆ ---       │
+[2026-11-09 20:24:23] [INFO]      │ i64    ┆ i64     ┆ f64       │
+[2026-11-09 20:24:23] [INFO]      ╞════════╪═════════╪═══════════╡
+[2026-11-09 20:24:23] [INFO]      │ 26505  ┆ 99650   ┆ 1.4102e10 │
+[2026-11-09 20:24:23] [INFO]      └────────┴─────────┴───────────┘
+[2026-11-09 20:24:23] [INFO]    [SQL Benchmark] Top 3 mặt hàng doanh thu cao nhất
+[2026-11-09 20:24:23] [INFO]    Query: SELECT ten_san_pham, SUM(so_luong_co_ban) AS sl, SUM(doanh_thu_chuan) AS dthu FROM cube_sales WHERE ten_san_pham IS NOT NULL GROUP BY ten_san_pham ORDER BY dthu DESC LIMIT 3
+[2026-11-09 20:24:23] [INFO]    Latency: 16.59ms | Rows: 3
+[2026-11-09 20:24:23] [INFO]      shape: (3, 3)
+[2026-11-09 20:24:23] [INFO]      ┌───────────────────────┬────────┬───────────┐
+[2026-11-09 20:24:23] [INFO]      │ ten_san_pham          ┆ sl     ┆ dthu      │
+[2026-11-09 20:24:23] [INFO]      │ ---                   ┆ ---    ┆ ---       │
+[2026-11-09 20:24:23] [INFO]      │ str                   ┆ f64    ┆ f64       │
+[2026-11-09 20:24:23] [INFO]      ╞═══════════════════════╪════════╪═══════════╡
+[2026-11-09 20:24:23] [INFO]      │ Lẩu Thái tôm cá (nhỏ) ┆ 4691.0 ┆ 8.85725e8 │
+[2026-11-09 20:24:23] [INFO]      │ Lẩu Thái tôm cá (lớn) ┆ 2592.0 ┆ 7.48315e8 │
+[2026-11-09 20:24:23] [INFO]      │ Lẩu gà lá é           ┆ 2715.0 ┆ 5.12709e8 │
+[2026-11-09 20:24:23] [INFO]      └───────────────────────┴────────┴───────────┘
+[2026-11-09 20:24:24] [INFO] [DONE] Completed BIZ_128 in 25035.5ms
+
+[2026-11-09 20:24:24] [INFO] ================================================================================
+[2026-11-09 20:24:24] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_129
+[2026-11-09 20:24:24] [INFO] ================================================================================
+[2026-11-09 20:25:03] [INFO] [1. Clean] Ingested & cleaned 5 raw tables in 38514.7ms
+[2026-11-09 20:25:03] [INFO] [2. Unify] Identified 0 unified tables in 0.0ms: []
+[2026-11-09 20:25:03] [INFO] [3. Classify] Classified 5 tables in 106.7ms:
+[2026-11-09 20:25:03] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_129.duckdb
+[2026-11-09 20:25:03] [INFO] [4. DuckDB Load] Loaded 5 tables & views into DuckDB in 487.5ms
+[2026-11-09 20:25:03] [INFO] [5. Cube Build] Built 2 Semantic Views in 6.9ms: ['cube_products', 'cube_customers']
+[2026-11-09 20:25:03] [INFO] [6. Catalog] Inspected capabilities in 31.3ms:
+[2026-11-09 20:25:03] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:25:03] [INFO]    -> Item-level: False | Profit Metric: False | Orders: 0 | Revenue: 0 VND
+[2026-11-09 20:25:03] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:25:03] [INFO] [DONE] Completed BIZ_129 in 39348.5ms
+
+[2026-11-09 20:25:03] [INFO] ================================================================================
+[2026-11-09 20:25:03] [INFO] STARTING SEMANTIC CUBE PIPELINE: BIZ_130
+[2026-11-09 20:25:03] [INFO] ================================================================================
+[2026-11-09 20:25:48] [INFO] [1. Clean] Ingested & cleaned 3 raw tables in 44232.3ms
+[2026-11-09 20:25:48] [INFO] [2. Unify] Identified 0 unified tables in 0.1ms: []
+[2026-11-09 20:25:48] [INFO] [3. Classify] Classified 3 tables in 56.1ms:
+[2026-11-09 20:25:48] [INFO] [4. DuckDB Load] Persisting database file to: E:\Competitions\ZaloChallenge\data\duckdb\biz_130.duckdb
+[2026-11-09 20:25:48] [INFO] [4. DuckDB Load] Loaded 3 tables & views into DuckDB in 562.0ms
+[2026-11-09 20:25:48] [INFO] [5. Cube Build] Built 0 Semantic Views in 0.1ms: []
+[2026-11-09 20:25:48] [INFO] [6. Catalog] Inspected capabilities in 33.2ms:
+[2026-11-09 20:25:48] [INFO]    -> Date Window: [None -> None]
+[2026-11-09 20:25:48] [INFO]    -> Item-level: False | Profit Metric: False | Orders: 0 | Revenue: 0 VND
+[2026-11-09 20:25:48] [INFO] [7. Benchmark Queries on cube_sales]:
+[2026-11-09 20:25:48] [INFO] [DONE] Completed BIZ_130 in 44899.9ms
+
+[2026-11-09 20:25:48] [INFO] ================================================================================
+[2026-11-09 20:25:48] [INFO] ALL BENCHMARKS COMPLETED in 355966.6ms (355.97s)
+[2026-11-09 20:25:48] [INFO] Summary: 30 succeeded, 0 failed
+[2026-11-09 20:25:48] [INFO] ================================================================================
