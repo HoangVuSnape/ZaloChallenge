@@ -95,7 +95,62 @@ Kiến trúc v2 ([03_architecture_v2_calendar_context_formatter.md](03_architect
 - Bỏ phiếu chỉ hiệu quả khi các ứng viên đa dạng; nếu cùng hiểu sai một luật nghiệp vụ, đồng thuận cao vẫn sai. DPC (pandas đối chiếu SQL) giảm rủi ro này nhưng tốn thời gian.
 - N ứng viên × vòng sửa lỗi làm tăng thời gian/câu.
 - Một số paper ✅ chưa ghi đủ số benchmark (đánh dấu trong checklist).
-- Một số paper ID trong [06_hf_skills_deep_research_update.md](06_hf_skills_deep_research_update.md) chưa được kiểm lại.
+- Một số paper ID trong [01_model_decision.md](01_model_decision.md) (HarnessSQL, ViHallu, ABISS, Query and Conquer…) chưa được kiểm lại bằng paper-scout.
+
+## 7. Cube semantic layer: còn phù hợp không?
+
+Khảo sát tài liệu chính thức Cube (đã gộp khảo sát ngày 2026-11-08/10 của Codex, nay xóa file riêng; bản gốc xem lịch sử git). Chưa chạy Cube.
+
+**Cube làm gì, từng bước (ai viết):**
+
+| # | Bước | Ai viết |
+|---|---|---|
+| 1 | Client gửi truy vấn JSON/SQL API, chỉ được gọi tên member đã khai báo | Người viết model |
+| 2 | Thay member của view bằng member của cube gốc | Tự động, từ `views`/`join_path` người viết |
+| 3 | Chọn đường join theo các `joins` có hướng; nhiều đường thì phải chỉ `join_path`, không có thì lỗi "Can't find join path" | Người khai báo join và quan hệ |
+| 4 | Nhiều bảng fact: mỗi fact một subquery tổng hợp, ghép bằng FULL JOIN trên dimension chung | Tự động; người khai báo join từng fact tới dimension chung |
+| 5 | Sinh SQL: bảng fact ở vế trái LEFT JOIN; dimension → SELECT/GROUP BY; measure `type`+`sql` → hàm tổng hợp; `filters` → `CASE WHEN` trong hàm tổng hợp | Người viết `sql`, `type`, `filters`; phần ghép tự động |
+| 6 | Chống fan-out: mọi cube có join phải khai `primary_key`; measure bên "một" của join one_to_many bị nhân và không dùng được pre-aggregation (docs không nói cơ chế chống đếm trùng) | Người khai khóa |
+| 7 | Khớp pre-aggregation (rollup trước, khớp đầu tiên thắng; measure không cộng được như count_distinct không khớp) | Người khai pre-aggregation |
+| 8-9 | Cache kết quả, rồi chạy trên Cube Store hoặc nguồn | Tự động |
+
+Phần AI (Analytics Chat, MCP `chat`, certified queries, evals, Semantic Model Agent) nằm trong Cube Cloud, dùng LLM do Cube cung cấp hoặc BYOM bản Enterprise, cần mạng; tài liệu không công bố số accuracy nào. AI sinh truy vấn trên semantic model, không phải SQL tự do. Phần dùng được offline chỉ là Cube Core: một bộ biên dịch có sẵn model do **người** viết (hoặc sinh bằng Jinja/Python).
+
+**Dữ kiện kỹ thuật bổ sung (nguồn: [docs.cube.dev](https://docs.cube.dev), [repo](https://github.com/cube-js/cube)):**
+
+- Có driver DuckDB (`CUBEJS_DB_DUCKDB_DATABASE_PATH`); mã driver có đường gọi `INSTALL`/`LOAD` extension, nên phải khóa version và chuẩn bị extension trước. Batching mặc định để build pre-aggregation không chạy với DuckDB read-only.
+- Cube Store là process riêng trong production, khác với image một container của cuộc thi. Tự host và có driver local không chứng minh chạy được dưới `--network none`.
+- Sinh model: Playground có nút Generate Data Model (thao tác giao diện); YAML hỗ trợ Jinja/Python để sinh lúc biên dịch. `meta.ai_context` tối đa 2.000 ký tự, chỉ ở view/member.
+- Licence: backend Apache-2.0, client MIT; phải rà licence toàn bộ image và dependency.
+- Hai SQLite được khảo sát không khai khóa ([raw-table profile](../02_data_normalization/00_raw_table_profile.md)); không tự coi một cột hay vị trí dòng là khóa nghiệp vụ.
+- Ví dụ vì sao không có một bộ lọc "đơn hợp lệ" chung: rulebook train loại đơn có hàng trả khi tính doanh thu nhưng vẫn tính vào công nợ ([rulebook](../../data/raw/train/rulebook.md) mục 1, 4, 5); rulebook khác nhau theo split.
+
+**Bằng chứng định lượng (chỉ bài có số):**
+
+| Nguồn | Thiết lập | Kết quả | Độ tin |
+|---|---|---|---|
+| Rumiantsau & Fokeev, [2604.25149](https://arxiv.org/abs/2604.25149) (repo benchmark nằm ở `cubedevinc`, tức gần nhà cung cấp) | Contoso Retail trên ClickHouse, 100 câu, 3 model lớn; schema vs schema + **tài liệu markdown 4 KB viết tay** về measure, quy ước, luật phân biệt | 45,5–50,5% → 67,7–68,7% (+17 đến +23 điểm); đổi model trong cùng hạng không khác biệt | Có kiểm định (p < 0,01) nhưng "semantic layer" thực chất là tài liệu ngữ cảnh, không có bước biên dịch |
+| dbt Labs, [blog 2026](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026) | 11 câu, 20 lượt/model, ACME Insurance | Claude Sonnet 4.6 90,0% → 98,2%; GPT-5.3-Codex 84,1% → 100% | Nhà cung cấp, mẫu nhỏ; câu nhiều join thì semantic layer 0% còn text-to-SQL 48–100% |
+| AtScale, [BigDataWire 2024](https://bigdatawire.com/2024/08/15/atscale-claims-text-to-sql-breakthrough-with-semantic-layer) | TPC-DS, Gemini 1.5 Pro | 20% → 92,5%, chấm tay | Nhà cung cấp |
+
+Chưa đọc được phần thân PDF 2604.25149 (số bảng, cách chấm, câu semantic layer làm hỏng). Chưa thấy số nào so sánh semantic layer **tự sinh** với baseline, và không có số cho model ≤ 15B.
+
+**Đối chiếu ràng buộc DataMate:**
+
+- Mức tăng đo được đến từ **ngữ cảnh nghiệp vụ viết sẵn** (công thức, luật, từ đồng nghĩa). DataMate đã có đúng thứ đó ở dạng rule cards từ `/data/rulebook.md` + profile bảng; phần biên dịch của Cube không được chứng minh là nguồn của mức tăng.
+- Bảng đổi theo split, không có người viết model: phải tự sinh model bằng LLM 9B, và model sai (khóa, grain, measure) làm hỏng mọi câu. Cube còn đòi `primary_key` mà SQLite của train không khai khóa.
+- Chỉ truy vấn được member đã khai báo; câu hỏi cần giá trị gốc, danh sách, công thức động phải có đường SQL tự do, nên vẫn cần DuckDB trực tiếp.
+- Cube Core + Cube Store trong một container offline chưa ai kiểm; còn 2 ngày đến 16/11. Phần AI không chạy offline.
+- Sai là −1, nên một lớp trung gian có thể "trả lời tự tin nhưng sai" (dbt: 0% ở câu nhiều join) là rủi ro lớn hơn lợi ích.
+
+**Kết luận: bỏ Cube làm thành phần; chỉ mượn 4 ý, không thêm thành phần mới.**
+
+1. *Measure có filter* (`CASE WHEN` trong hàm tổng hợp): viết rule card thành **đoạn SQL mẫu có tên** (doanh thu, công nợ… mỗi cái một bộ lọc) và đưa vào prompt, thay vì chỉ mô tả bằng lời. Rẻ, không cần engine.
+2. *Kiểm fan-out*: sau khi sinh ứng viên SQL có join, so số dòng/tổng tiền trước và sau join; lệch thì ứng viên bị loại khỏi phiếu. Thay cho cơ chế `primary_key` của Cube.
+3. *Mô tả + từ đồng nghĩa trên cột* (`ai_context`): đã có trong catalog v2; giữ.
+4. *Certified queries và evals*: tương ứng few-shot lấy từ câu train chạy đúng và chấm theo kết quả thực thi trên holdout train (đã nằm trong kế hoạch ngày 2).
+
+**Chỉnh v2:** không đổi kiến trúc. Chỉ thêm (1) và (2) vào bước rule cards và bước bỏ phiếu. Hướng "semantic layer nhẹ" trong 00_cube mục 6 nhánh B chỉ đáng làm nếu holdout train cho thấy câu sai chủ yếu do luật nghiệp vụ; hiện chưa có số đo.
 
 > [!INFO] **Agent Attribution**
-> Nghiên cứu bởi **Claude Code (anthropic/claude-opus-5-5)** ngày 2026-11-14 qua HF Papers API, PapersWithCode chat, OpenReview API và web search (ACL Anthology, PVLDB, SIGMOD, AAAI, WWW). Chưa chạy thử phương pháp nào.
+> Nghiên cứu bởi **Claude Code (anthropic/claude-opus-5-5)** ngày 2026-11-14 qua HF Papers API, PapersWithCode chat, OpenReview API và web search (ACL Anthology, PVLDB, SIGMOD, AAAI, WWW). Mục 7 (Cube) bổ sung bởi **Claude Code (claude-sonnet-5-5)** cùng ngày, từ tài liệu chính thức Cube và web search; chỉ đọc được abstract của 2604.25149. Chưa chạy thử phương pháp nào.

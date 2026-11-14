@@ -52,6 +52,15 @@ Phân tích và đề xuất: [07_paper_research.md](07_paper_research.md). File
 | Draft-Conditioned Constrained Decoding | ICML 2026 | Nháp tự do rồi mới ép dạng | Hợp với thiết kế, không cần code |
 | SEED | ICDEW 2025 | Tự sinh evidence nghiệp vụ | Rule cards đã làm việc này |
 
+## 🟡 Cube semantic layer (mục 7 của 07)
+
+| Mục | Ý tưởng | Vì sao chỉ mượn ý |
+|---|---|---|
+| Cube Core / Cloud AI · [docs](https://docs.cube.dev) | Measure có filter → rule card thành SQL mẫu có tên; kiểm fan-out thay `primary_key`; `ai_context` ≈ mô tả cột; certified queries/evals ≈ few-shot + chấm holdout | Cần model viết tay, chỉ truy vấn member khai báo, AI chỉ ở Cloud và không offline. Effort S nếu chỉ mượn ý |
+| Rumiantsau & Fokeev · [2604.25149](https://arxiv.org/abs/2604.25149) | Tài liệu ngữ cảnh viết tay 4 KB: 45,5–50,5% → 67,7–68,7% (Contoso, 100 câu, 3 model lớn) | Bằng chứng cho ngữ cảnh nghiệp vụ, không cho phần biên dịch; gần nhà cung cấp; chưa đọc phần thân |
+| dbt semantic layer benchmark · [blog](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026) | 90,0 → 98,2% / 84,1 → 100% | Nhà cung cấp, 11 câu; câu nhiều join semantic layer 0% |
+| AtScale · [BigDataWire](https://bigdatawire.com/2024/08/15/atscale-claims-text-to-sql-breakthrough-with-semantic-layer) | TPC-DS 20% → 92,5% | Nhà cung cấp, chấm tay |
+
 ## ❌ Loại
 
 Mã lý do: **TRAIN** cần SFT/RL · **SIZE** model vượt 15B hoặc nhiều checkpoint · **BENCH** chỉ là benchmark/dataset · **TASK** khác bài toán · **DUP** ý chính đã có ở paper ✅ · **SCALE** cho DB hàng nghìn cột · **OLD** thời tiền LLM · **NOCODE** không repo và không có gì mới.
@@ -73,4 +82,4 @@ Mã lý do: **TRAIN** cần SFT/RL · **SIZE** model vượt 15B hoặc nhiều 
 - [ ] Repo của NOAH, SMART, SEED, PRACTIQ.
 - [ ] Ghi số benchmark cho Query and Conquer, CHESS, TrustSQL, ProbGate.
 - [ ] KDD, COLM 2025–2026; shared task VLSP về Table QA.
-- [ ] Các paper ID trong `06_hf_skills_deep_research_update.md`.
+- [ ] Các paper ID trong `01_model_decision.md` (HarnessSQL 2610.12274, ViHallu 2601.04711, ABISS 2607.23340).

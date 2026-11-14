@@ -15,9 +15,12 @@ tags: [architecture, calendar, context-window, formatter, fallback, research]
 
 Sơ đồ (tách 2 luồng + điểm chung ở giữa): `.archify/architecture-datamate-v2-20261111-171610/datamate.html` (finalize `pass`, 4 cổng pass, `diagnostics: []`, đã kiểm tra trực quan `review-2`). Bản trước: `.archify/architecture-datamate-v2-20261111-163300/datamate.html`.
 
+> [!NOTE]
+> **Thay đổi theo [07_paper_research.md](07_paper_research.md) (2026-11-14), chưa phản ánh trong thân bài dưới đây:** (1) cắt preprocess ở bước 3.1 còn loader tối thiểu → DuckDB + profile bảng; (2) planner sinh N ứng viên SQL và bỏ phiếu theo kết quả thực thi, policy = tỷ lệ đồng thuận, d3-mini bỏ nếu đủ (thay mục 3.5); (3) rule cards viết thành đoạn SQL mẫu có tên và thêm kiểm fan-out cho ứng viên có join (07 mục 7); (4) đặt trần token thinking; (5) không dùng Cube. Khi hai bên khác nhau, 07 là bản mới hơn.
+
 ## 1. Mục tiêu
 
-Trả lời bốn việc của Tuấn: (1) vẽ lại kiến trúc có preprocess chạy trước, vòng lặp planner ↔ DuckDB và fallback; (2) đo context window; (3) map cụm thời gian tương đối với `as_of_date`; (4) ép đầu ra đúng format cuộc thi. Chọn model là mục 7 và **chưa kết luận**.
+Trả lời bốn việc của Tuấn: (1) vẽ lại kiến trúc có preprocess chạy trước, vòng lặp planner ↔ DuckDB và fallback; (2) đo context window; (3) map cụm thời gian tương đối với `as_of_date`; (4) ép đầu ra đúng format cuộc thi. Chọn model nằm ở [01_model_decision.md](01_model_decision.md) (chưa có model `ACCEPTED`).
 
 ## 2. Bối cảnh và ràng buộc
 
@@ -81,17 +84,11 @@ Schema từng type (draft 2020-12, `additionalProperties: false`): `number`, `pe
 
 Thang xử lý lỗi: ép schema → validator → gọi lại ≤ 2 lần kèm lỗi → abstain. Formatter chỉ ép **dạng**, không quyết định **giá trị**; phần làm tròn tiền về đồng và phần trăm 2 chữ số do code tính.
 
-## 7. Model: kết quả nghiên cứu và điều chưa biết
+## 7. Model
 
-Không có kết luận chọn model trong tài liệu này.
+Kết luận chọn model, bằng chứng (SEA-HELM, Table 33, ngân sách tham số, đo token trên train) và kế hoạch thực nghiệm đã chuyển sang [01_model_decision.md](01_model_decision.md). Phần dưới chỉ giữ chi tiết kỹ thuật chưa có ở đó.
 
-- **SEA-HELM** (leaderboard.sea-lion.ai, 18/09/2026, tiếng Việt): xem hai trang đã đọc, không thấy Qwen3-8B. Các model ≤ 15B có trong bảng: SEA-LION v4.5 (Gemma E2B) 61,95; Gemma 4 E2B 61,19; MERaLiON 2 10B 51,89; Tiny Aya Water 3B 32,15. Gemma 4 31B 77,09 và Qwen 3.6 27B 76,12 vượt trần 15B. Bảng không cho biết Qwen3-8B, Qwen3.5-9B, Gemma 4 12B cái nào tốt hơn cho DataMate.
-- Ứng viên còn trong trần, theo `01_inference_model_candidates.md`: Qwen3-8B (8,19B, Apache-2.0), Qwen3.5-9B (9,65B), Gemma 4 12B (11,96B; commit mới nhất 30/10/2026 sau cutoff, bản trước cutoff `707f0a3b…` 20/07/2026; cần kiểm giấy phép), Ministral-3-8B/14B. Chưa có số so sánh tiếng Việt trực tiếp.
-- **Qwen3-8B tiếng Việt (báo cáo Qwen3, do nhà phát hành tự đo, arXiv 2505.09388, Table 33, chế độ thinking):** trung bình 63,5 trên MLogiQA, INCLUDE, MT-AIME24, PolyMath; Qwen3-14B 66,1; Qwen3-4B 58,6. Các bộ này đo suy luận và kiến thức, không đo đọc bảng hay sinh SQL, nên không dự báo PA của DataMate. Không tìm thấy số tương đương cho Qwen3.5-9B, Gemma 4 12B hay Ministral-3 trên tiếng Việt.
-- **Gemma 4 12B, bản trước cutoff `707f0a3b8a3c7ad586ed01e27eafbad8a27dd0f7` (2026-07-20):** tag `license:apache-2.0` (card trỏ thêm tới điều khoản Gemma 4 cần đọc), `safetensors.total` = 11.959.730.224 (BF16), một file `model.safetensors`. Cộng với d3-mini (4.539.918.336 gồm 4.539.265.536 shards + 652.800 `readout.safetensors`) sẽ là 16.499.648.560, **vượt 15B**, nên Gemma 4 12B chỉ vừa nếu không dùng d3-mini (hoặc dùng helper nhỏ hơn). Tổng v1 Qwen3-8B + d3-mini = 12.730.653.696; thêm vn-spell 12.956.604.672; còn 2.043.395.328.
 - **Chữ Trung:** tokenizer Qwen3-8B có 31.079/151.669 token chứa ký tự CJK (20,5%). README, rulebook, csv, câu hỏi và đáp án train không chứa CJK. `SamplingParams` của vLLM 0.10.1.1 có `logit_bias` (bị kẹp ±100), `allowed_token_ids`, `bad_words` và `logits_processors`; guided decoding là một logits processor riêng. Có thể đặt bias âm cho 31.079 token CJK, nhưng **chưa kiểm** hai processor chạy cùng nhau, ảnh hưởng tốc độ và việc lọc này không làm hỏng token tiếng Việt chung byte với ký tự khác.
-
-Đề xuất quy trình quyết định: benchmark có đôi trên cùng tập con train đã giữ riêng theo business (không dùng public test), cùng prompt, cùng thang fallback; đo PA, tỷ lệ JSON sai, tỷ lệ ký tự CJK, giây/câu, VRAM. Chọn model cao nhất PA, không phải cao nhất leaderboard.
 
 ## 8. Rủi ro và trường hợp biên
 
