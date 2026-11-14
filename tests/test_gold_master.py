@@ -113,6 +113,42 @@ class TestCatalogueNamedByBareName(unittest.TestCase):
         self.assertEqual(rows, [("SP1", "Cà phê sữa"), ("SP2", "Trà đào")])
 
 
+class TestCatalogueAttributesFromASecondList(unittest.TestCase):
+    """A pharmacy keeps hoạt chất / kê đơn in a drug list beside the catalogue (biz_120, answer-path 28)."""
+
+    def test_drug_list_attributes_join_the_catalogue_by_code(self):
+        orders = ["Mã đơn,Ngày bán,Mã hàng,Tên hàng,Số lượng,Thành tiền",
+                  "HD1,01/03/2026,SP1,Panadol,2,50000", "HD2,02/03/2026,SP2,Cetirizin 10mg,1,30000"]
+        catalogue = ["Mã hàng,Tên hàng,Nhóm hàng", "SP1,Panadol,Giảm đau", "SP2,Cetirizin 10mg,Dị ứng",
+                     "SP3,Khẩu trang,Vật tư"]
+        drugs = ["Mã hàng,Hoạt chất,Thuốc kê đơn", "SP1,Paracetamol,False", "SP2,Cetirizin,True"]
+        readme = ["# Nhà thuốc", "", "## Cột trong `DanhSachThuoc.csv`", "",
+                  "- **Hoạt chất**: hoạt chất", "- **Thuốc kê đơn**: thuốc kê đơn"]
+        con, binding, avail, _ = build({"DonHang.csv": orders, "DanhMucHang.csv": catalogue,
+                                        "DanhSachThuoc.csv": drugs, "README.md": readme})
+        self.assertEqual(len(binding.product_attribute_sources), 1, binding.notes)
+        self.assertIn("gold_product.active_ingredient", avail.columns)
+        rows = con.execute("SELECT product_key, product_name, product_group, active_ingredient, prescription_flag "
+                           "FROM gold_product ORDER BY 1").fetchall()
+        self.assertEqual(rows, [("SP1", "Panadol", "Giảm đau", "Paracetamol", False),
+                                ("SP2", "Cetirizin 10mg", "Dị ứng", "Cetirizin", True),
+                                ("SP3", "Khẩu trang", "Vật tư", None, None)])
+
+
+class TestCustomerNamedLikeATotal(unittest.TestCase):
+    """"Tống Nhung Phong" folds to "tong ..." like a "Tổng cộng" row; its customer code keeps it (biz_128)."""
+
+    def test_surname_tong_is_a_customer_and_a_total_row_is_not(self):
+        orders = ["Mã đơn,Ngày bán,Mã KH,Tên khách hàng,Tên hàng,Số lượng,Thành tiền",
+                  "HD1,01/03/2026,KH1,Tống Nhung Phong,Cà phê sữa,2,50000",
+                  "HD2,02/03/2026,KH2,An,Trà đào,1,30000"]
+        customers = ["Mã khách hàng,Tên khách hàng,Nhóm khách hàng", "KH1,Tống Nhung Phong,thân thiết",
+                     "KH2,An,lẻ", ",Tổng cộng,"]
+        con, _, _, _ = build({"DonHang.csv": orders, "DanhSachKhachHang.csv": customers})
+        rows = con.execute("SELECT customer_key, customer_name, customer_group FROM gold_customer ORDER BY 1").fetchall()
+        self.assertEqual(rows, [("KH1", "Tống Nhung Phong", "thân thiết"), ("KH2", "An", "lẻ")])
+
+
 class TestNoSalesNoMaster(unittest.TestCase):
     def test_catalogue_alone_still_gives_products(self) -> None:
         con, binding, avail, cubes = build({"DanhMucHang.csv": CATALOGUE})

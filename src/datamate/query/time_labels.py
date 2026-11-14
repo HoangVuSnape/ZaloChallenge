@@ -32,6 +32,7 @@ ROW_YTD = "tu dau nam tu dau nam toi nay"
 ROW_NO_YEAR = "thang m quy q khong ghi nam"
 ROW_TET = "tet nam y dip tet mua tet"
 ROW_UNTIL = "den het ngay x tinh den hom nay"
+ROW_PRICE_WINDOW = "hieu ung tang gia"
 
 
 class TimeLabelError(ValueError):
@@ -205,6 +206,10 @@ def resolve_time_label(label: TimeLabel, as_of: dt.date, rulebook: str, calendar
             row = _row(rows, ROW_LAST_N, k)
             end = as_of if "ke ca hom nay" in row else as_of - one_day
             return DateRange(end - (label.n - 1) * one_day, end)
+        case "days_from":
+            assert label.date is not None and label.n is not None
+            _expect(_row(rows, ROW_PRICE_WINDOW, k), ("n ngay ke tu d", "tinh ca d"), k)
+            return DateRange(label.date, label.date + (label.n - 1) * one_day)
         case "until":
             _expect(_row(rows, ROW_UNTIL, k), ("tu dau du lieu",), k)
             return DateRange(None, label.date or as_of)

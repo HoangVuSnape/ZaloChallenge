@@ -21,7 +21,9 @@ from datamate.semantic.gold import ColumnSource, GoldAvailability, GoldColumn, G
 from datamate.semantic.metadata import Vocabulary
 from datamate.semantic.vn_sql import date_sql, fold_sql, number_sql, register_vn_functions
 
-BUILT_TABLES = ("gold_order_line", "gold_order", "gold_product", "gold_customer", "gold_payment")
+BUILT_TABLES = ("gold_order_line", "gold_order", "gold_product", "gold_customer", "gold_payment",
+                "gold_purchase_line", "gold_delivery", "gold_stock_balance", "gold_unit_conversion",
+                "gold_sale_lot")
 _DATETIME_FORMATS = "['%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%d/%m/%Y']"
 
 
@@ -103,6 +105,9 @@ def order_level_concepts(spec: GoldSpec) -> frozenset[str]:
 LABEL_CONCEPTS = ("order_id", "product_name", "entity_name", "product_key")
 
 
+QUANTITY_CONCEPTS = ("quantity", "base_quantity", "purchase_quantity", "lot_quantity")
+
+
 def data_rows_sql(source: SilverSource, total_row: str | None) -> str:
     """The source's rows minus total rows: no quantity and a total label in a label cell.
 
@@ -114,9 +119,15 @@ def data_rows_sql(source: SilverSource, total_row: str | None) -> str:
     if total_row is None or not labels:
         return src
     label = " OR ".join(f"REGEXP_MATCHES({fold_sql(q(c))}, '{total_row}')" for c in labels)
-    qty = source.col("quantity")
-    no_qty = f"{number_sql(q(qty), source.mark('quantity'))} IS NULL" if qty is not None else "TRUE"
-    return f"SELECT * FROM ({src}) WHERE NOT (COALESCE({label}, FALSE) AND {no_qty})"
+    # Any quantity cell makes a goods row: "Cống bê tông" folds to "cong ..." like a "Cộng" total, and a
+    # delivery or receipt list counts in base or received units, not in ``quantity``.
+    quantities = [(c, k) for k in QUANTITY_CONCEPTS if (c := source.col(k)) is not None]
+    no_qty = " AND ".join(f"{number_sql(q(c), source.mark(k))} IS NULL" for c, k in quantities) or "TRUE"
+    # A row with a customer code is a customer, not a total: "Tống Nhung Phong" folds to "tong ..." like
+    # "Tổng cộng", and a customer list has no quantity to tell them apart.
+    code = source.col("customer_key")
+    no_code = f" AND NULLIF(TRIM(CAST({q(code)} AS VARCHAR)), '') IS NULL" if code is not None else ""
+    return f"SELECT * FROM ({src}) WHERE NOT (COALESCE({label}, FALSE) AND {no_qty}{no_code})"
 
 
 def lines_sql(line: SilverSource, total_row: str | None = None, group_concepts: frozenset[str] = frozenset()) -> str:
@@ -423,6 +434,212 @@ def _payment_sql(binding: GoldBinding, spec: GoldSpec, avail: GoldAvailability, 
             f"WHERE {required}")
 
 
+def _merge_product_attributes(con: duckdb.DuckDBPyConnection, binding: GoldBinding, spec: GoldSpec,
+                              avail: GoldAvailability, vocab: Vocabulary) -> None:
+    """Fill ``gold_product`` columns the catalogue lacks from ``product_attribute_sources``, by product
+    code (first row per code in file order); a value the catalogue already has is never replaced."""
+    if binding.product_source is None:
+        return
+    own = binding.sources[binding.product_source].concepts
+    for name in binding.product_attribute_sources:
+        s = binding.sources[name]
+        key = s.col("product_key")
+        if key is None:
+            continue
+        for column in spec.tables["gold_product"].columns.values():
+            source = avail.columns.get(column.ref)
+            if source is None or source.kind != "from" or source.name in own or column.name == "product_key":
+                continue
+            c = s.col(source.name)
+            if c is None:
+                continue
+            value = cast_sql(q(c), column.type, s.mark(source.name), q(SHEET_YEAR))
+            _ = con.execute(
+                f"UPDATE gold_product SET {q(column.name)} = x.v FROM ("
+                f"SELECT {cast_sql(q(key), GoldType.VARCHAR)} AS k, FIRST({value} ORDER BY _src, _ord) AS v "
+                f"FROM ({data_rows_sql(s, _total_row(vocab))}) GROUP BY 1) x "
+                f"WHERE x.k = gold_product.product_key AND gold_product.{q(column.name)} IS NULL")
+
+
+def _purchase_line_sql(binding: GoldBinding, spec: GoldSpec, avail: GoldAvailability, vocab: Vocabulary) -> str | None:
+    """``gold_purchase_line``: one row per goods-receipt line; receipt-level cells the line table lacks
+    (date, supplier, status, total) come from the receipt list by receipt id. Rows without a receipt id,
+    date, product or quantity are not lines (totals, blank rows)."""
+    if binding.purchase_line_source is None:
+        return None
+    line = binding.sources[binding.purchase_line_source]
+    head = binding.sources[binding.purchase_header_source] if binding.purchase_header_source else None
+    cols = _Columns(spec, "gold_purchase_line", avail)
+
+    def concept(name: str, gtype: GoldType) -> str | None:
+        for alias, s in (("l", line), ("h", head)):
+            if s is not None and (c := s.col(name)) is not None:
+                return cast_sql(f"{alias}.{q(c)}", gtype, s.mark(name), f"{alias}.{q(SHEET_YEAR)}")
+        return None
+
+    def expr(column: GoldColumn, source: ColumnSource) -> str | None:
+        if column.name == "purchase_line_no":
+            return "ROW_NUMBER() OVER (ORDER BY l._src, l._ord)"
+        if source.kind == "derive":
+            if source.name == "price_times_quantity":
+                qty = concept("purchase_quantity", GoldType.DOUBLE)
+                price = concept("purchase_unit_price", GoldType.BIGINT)
+                return f"CAST(ROUND(({qty}) * ({price})) AS BIGINT)" if qty and price else None
+            return None
+        return concept(source.name, column.type)
+
+    source = f"({data_rows_sql(line, _total_row(vocab))}) l"
+    if head is not None and (hk := head.col("purchase_id")) is not None and (lk := line.col("purchase_id")):
+        first = (f"SELECT * EXCLUDE (_rn) FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY "
+                 f"{cast_sql(q(hk), GoldType.VARCHAR)} ORDER BY _src, _ord) AS _rn "
+                 f"FROM ({data_rows_sql(head, _total_row(vocab))})) WHERE _rn = 1")
+        source += (f" LEFT JOIN ({first}) h ON {cast_sql(f'h.{q(hk)}', GoldType.VARCHAR)} = "
+                   f"{cast_sql(f'l.{q(lk)}', GoldType.VARCHAR)}")
+    required = " AND ".join(f"{q(c)} IS NOT NULL" for c in spec.tables["gold_purchase_line"].required)
+    return f"SELECT * FROM (SELECT\n    {cols.select(expr)}\nFROM {source})\nWHERE {required}"
+
+
+def _delivery_sql(binding: GoldBinding, spec: GoldSpec, avail: GoldAvailability, vocab: Vocabulary) -> str | None:
+    """``gold_delivery``: one row per delivery batch of an order. A delivery list names each product of a
+    batch on its own row, so rows are grouped by (order, batch); without a batch column a batch is one
+    delivery day of the order, numbered in date order (rulebook §6 "mỗi đợt của mỗi đơn là một đợt")."""
+    if binding.delivery_source is None:
+        return None
+    s = binding.sources[binding.delivery_source]
+    cols = _Columns(spec, "gold_delivery", avail)
+
+    def expr(column: GoldColumn, source: ColumnSource) -> str | None:
+        c = s.col(source.name) if source.kind == "from" else None
+        return cast_sql(q(c), column.type, s.mark(source.name), q(SHEET_YEAR)) if c is not None else None
+
+    rows = f"SELECT {cols.select(expr)} FROM ({data_rows_sql(s, _total_row(vocab))})"
+    batch = "delivery_batch" if s.col("delivery_batch") is not None else "delivery_date"
+    grouped = (f"SELECT order_id, {'delivery_batch' if batch == 'delivery_batch' else 'NULL'} AS given_batch, "
+               f"MIN(delivery_date) AS delivery_date, ANY_VALUE(driver) AS driver, "
+               f"ANY_VALUE(vehicle_plate) AS vehicle_plate FROM ({rows}) "
+               f"WHERE order_id IS NOT NULL AND delivery_date IS NOT NULL GROUP BY order_id, {batch}")
+    return (f"SELECT order_id, CAST(COALESCE(given_batch, ROW_NUMBER() OVER (PARTITION BY order_id "
+            f"ORDER BY delivery_date)) AS BIGINT) AS delivery_batch, delivery_date, driver, vehicle_plate "
+            f"FROM ({grouped})")
+
+
+def _stock_sql(binding: GoldBinding, spec: GoldSpec, avail: GoldAvailability, vocab: Vocabulary,
+               built: set[str]) -> str | None:
+    """``gold_stock_balance``: the stock snapshot, one row per product, dated at the README data end (the
+    report is "tồn cuối ngày cuối có dữ liệu"); without that date, the last order day. A snapshot named by
+    product name only takes the catalogue's code for that name when there is one."""
+    if binding.stock_source is None:
+        return None
+    s = binding.sources[binding.stock_source]
+    if binding.data_end_date is not None:
+        day = f"TIMESTAMP '{binding.data_end_date.isoformat()}'"
+    elif "gold_order" in built:
+        day = "(SELECT CAST(MAX(order_date) AS TIMESTAMP) FROM gold_order)"
+    else:
+        return None
+    qty = s.col("stock_on_hand")
+    if qty is None:
+        return None
+    key_col = s.col("product_key")
+    name_col = s.col("product_name") or s.col("entity_name")
+    if key_col is not None:
+        key = cast_sql(f"r.{q(key_col)}", GoldType.VARCHAR)
+    elif name_col is not None:
+        name = cast_sql(f"r.{q(name_col)}", GoldType.VARCHAR)
+        key = name
+        if "gold_product" in built:
+            key = (f"COALESCE((SELECT MIN(g.product_key) FROM gold_product g WHERE "
+                   f"LOWER(REGEXP_REPLACE(TRIM(g.product_name), '\\s+', ' ', 'g')) = "
+                   f"LOWER(REGEXP_REPLACE(TRIM({name}), '\\s+', ' ', 'g'))), {name})")
+    else:
+        return None
+    name_expr = cast_sql(f"r.{q(name_col)}", GoldType.VARCHAR) if name_col is not None else "NULL"
+    amount = number_sql(f"r.{q(qty)}", s.mark("stock_on_hand"))
+    return (f"SELECT * FROM (SELECT {key} AS product_key, {day} AS stock_date, "
+            f"CAST({amount} AS DOUBLE) AS stock_on_hand, {name_expr} AS stock_product_name "
+            f"FROM ({data_rows_sql(s, _total_row(vocab))}) r) "
+            f"WHERE product_key IS NOT NULL AND stock_on_hand IS NOT NULL")
+
+
+def _product_key_of_name(name: str, built: set[str]) -> str:
+    """The catalogue code of a product named ``name`` (case and spacing ignored), else the name itself."""
+    if "gold_product" not in built:
+        return name
+    return (f"COALESCE((SELECT MIN(g.product_key) FROM gold_product g WHERE "
+            f"LOWER(REGEXP_REPLACE(TRIM(g.product_name), '\\s+', ' ', 'g')) = "
+            f"LOWER(REGEXP_REPLACE(TRIM({name}), '\\s+', ' ', 'g'))), {name})")
+
+
+def _unit_conversion_sql(binding: GoldBinding, vocab: Vocabulary, built: set[str]) -> str | None:
+    """``gold_unit_conversion``: one row per (product, big unit) with the base units it holds, from the unit
+    list and from README items ("1 thùng = 24 lon"); the unit list wins for a pair both give."""
+    parts: list[str] = []
+    if binding.unit_source is not None:
+        s = binding.sources[binding.unit_source]
+        unit, factor = s.col("big_unit"), s.col("factor_to_base")
+        key_col, name_col = s.col("product_key"), s.col("product_name")
+        if unit is not None and factor is not None and (key_col or name_col):
+            key = (cast_sql(f"r.{q(key_col)}", GoldType.VARCHAR) if key_col
+                   else _product_key_of_name(cast_sql(f"r.{q(name_col)}", GoldType.VARCHAR), built))
+            parts.append(f"SELECT {key} AS product_key, {cast_sql(f'r.{q(unit)}', GoldType.VARCHAR)} AS big_unit, "
+                         f"CAST({number_sql(f'r.{q(factor)}', s.mark('factor_to_base'))} AS DOUBLE) AS factor_to_base, "
+                         f"0 AS _pri FROM ({data_rows_sql(s, _total_row(vocab))}) r")
+    if binding.unit_factors and "gold_product" in built:
+        rows = ", ".join(f"('{p}', '{u}', {f})" for (p, u), f in sorted(binding.unit_factors.items())
+                         if "'" not in p + u)
+        if rows:
+            parts.append(f"SELECT g.product_key, t.u AS big_unit, CAST(t.f AS DOUBLE) AS factor_to_base, 1 AS _pri "
+                         f"FROM (VALUES {rows}) t(p, u, f) JOIN gold_product g ON {fold_sql('g.product_name')} = t.p")
+    if not parts:
+        return None
+    union = " UNION ALL ".join(parts)
+    return (f"SELECT product_key, big_unit, factor_to_base, CAST(NULL AS VARCHAR) AS base_unit FROM ("
+            f"SELECT *, ROW_NUMBER() OVER (PARTITION BY product_key, LOWER(TRIM(big_unit)) ORDER BY _pri) AS _rn "
+            f"FROM ({union}) WHERE product_key IS NOT NULL AND big_unit IS NOT NULL AND factor_to_base > 0) "
+            f"WHERE _rn = 1")
+
+
+def _sale_lot_sql(binding: GoldBinding, vocab: Vocabulary) -> str | None:
+    """``gold_sale_lot``: one row per (order, lot) with the base units the sale took and the units returned."""
+    if binding.sale_lot_source is None:
+        return None
+    s = binding.sources[binding.sale_lot_source]
+    oid, lot, qty = s.col("order_id"), s.col("lot_no"), s.col("lot_quantity")
+    if oid is None or lot is None or qty is None:
+        return None
+    ret = s.col("returned_quantity")
+    returned = f"SUM({number_sql(q(ret), s.mark('returned_quantity'))})" if ret is not None else "NULL"
+    return (f"SELECT {cast_sql(q(oid), GoldType.VARCHAR)} AS order_id, CAST(NULL AS VARCHAR) AS product_key, "
+            f"{cast_sql(q(lot), GoldType.VARCHAR)} AS lot_no, "
+            f"CAST(SUM({number_sql(q(qty), s.mark('lot_quantity'))}) AS DOUBLE) AS lot_quantity, "
+            f"CAST({returned} AS DOUBLE) AS returned_quantity "
+            f"FROM ({data_rows_sql(s, _total_row(vocab))}) GROUP BY 1, 3 HAVING order_id IS NOT NULL "
+            f"AND lot_no IS NOT NULL")
+
+
+def _stock_from_lots_sql(binding: GoldBinding, built: set[str]) -> str | None:
+    """Stock at the data end from lots, when the shop keeps no stock report: every lot received by then,
+    minus what sales took from it, plus what customers returned into it (README: "Hàng khách trả về lại
+    lô đã bán"), summed per product. Needs receipt lines with lots and the sales-by-lot list."""
+    if binding.data_end_date is None or not {"gold_purchase_line", "gold_sale_lot", "gold_order"} <= built:
+        return None
+    end = f"DATE '{binding.data_end_date.isoformat()}'"
+    return f"""
+        WITH lots AS (
+            SELECT lot_no, MIN(product_key) AS product_key, SUM(COALESCE(purchase_base_quantity, purchase_quantity))
+                   AS received
+            FROM gold_purchase_line WHERE lot_no IS NOT NULL AND purchase_date <= {end} GROUP BY lot_no),
+        taken AS (
+            SELECT s.lot_no, SUM(s.lot_quantity) AS sold, SUM(COALESCE(s.returned_quantity, 0)) AS returned
+            FROM gold_sale_lot s JOIN gold_order o ON o.order_id = s.order_id
+            WHERE o.order_date <= {end} GROUP BY s.lot_no)
+        SELECT l.product_key, CAST({end} AS TIMESTAMP) AS stock_date,
+               CAST(SUM(l.received - COALESCE(t.sold, 0) + COALESCE(t.returned, 0)) AS DOUBLE) AS stock_on_hand,
+               CAST(NULL AS VARCHAR) AS stock_product_name
+        FROM lots l LEFT JOIN taken t ON t.lot_no = l.lot_no
+        WHERE l.product_key IS NOT NULL GROUP BY l.product_key"""
+
+
 def build_gold(con: duckdb.DuckDBPyConnection, binding: GoldBinding, spec: GoldSpec,
                vocab: Vocabulary) -> GoldAvailability:
     """Create the gold sales and master tables the binding supports; returns what is available.
@@ -453,11 +670,39 @@ def build_gold(con: duckdb.DuckDBPyConnection, binding: GoldBinding, spec: GoldS
             built.discard(table)
             continue
         _ = con.execute(f"CREATE OR REPLACE TABLE {table} AS {sql}")
+    if "gold_product" in built:
+        _merge_product_attributes(con, binding, spec, avail, vocab)
+    units = _unit_conversion_sql(binding, vocab, built) if "gold_unit_conversion" in built else None
+    if units is None:
+        built.discard("gold_unit_conversion")
+    else:
+        _ = con.execute(f"CREATE OR REPLACE TABLE gold_unit_conversion AS {units}")
+    for table, make in (("gold_purchase_line", _purchase_line_sql), ("gold_delivery", _delivery_sql)):
+        sql = make(binding, spec, avail, vocab) if table in built else None
+        if sql is None:
+            built.discard(table)
+        else:
+            _ = con.execute(f"CREATE OR REPLACE TABLE {table} AS {sql}")
+    lots = _sale_lot_sql(binding, vocab) if "gold_sale_lot" in built else None
+    if lots is None:
+        built.discard("gold_sale_lot")
+    else:
+        _ = con.execute(f"CREATE OR REPLACE TABLE gold_sale_lot AS {lots}")
+    stock = _stock_sql(binding, spec, avail, vocab, built) if "gold_stock_balance" in built else None
+    derived: dict[str, ColumnSource] = {}
+    if stock is None and (stock := _stock_from_lots_sql(binding, built)) is not None:
+        derived = {f"gold_stock_balance.{c}": ColumnSource("derive", "stock_from_lots")
+                   for c in ("product_key", "stock_date", "stock_on_hand")}
+    if stock is None:
+        built.discard("gold_stock_balance")
+    else:
+        _ = con.execute(f"CREATE OR REPLACE TABLE gold_stock_balance AS {stock}")
+        built.add("gold_stock_balance")
     payments = _payment_sql(binding, spec, avail, vocab) if "gold_payment" in built else None
     if payments is None:
         built.discard("gold_payment")
     else:
         _ = con.execute(f"CREATE OR REPLACE TABLE gold_payment AS {payments}")
     # Only the sales and master tables are built so far: report the others as unavailable.
-    return GoldAvailability({k: v for k, v in avail.columns.items() if k.partition(".")[0] in built},
-                            frozenset(built))
+    columns = {k: v for k, v in avail.columns.items() if k.partition(".")[0] in built}
+    return GoldAvailability({**columns, **derived}, frozenset(built))

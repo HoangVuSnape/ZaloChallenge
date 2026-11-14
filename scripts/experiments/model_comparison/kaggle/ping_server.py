@@ -11,6 +11,7 @@ Không in API key ra màn hình.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import sys
@@ -18,6 +19,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_PROMPT = (
@@ -39,7 +41,7 @@ def load_dotenv(path: Path) -> dict[str, str]:
     return values
 
 
-def call(base_url: str, api_key: str, path: str, body: dict | None = None, timeout: float = 300) -> dict:
+def call(base_url: str, api_key: str, path: str, body: dict[str, Any] | None = None, timeout: float = 300) -> dict[str, Any]:
     req = urllib.request.Request(
         base_url.rstrip("/") + path,
         data=json.dumps(body).encode() if body is not None else None,
@@ -57,9 +59,10 @@ def call(base_url: str, api_key: str, path: str, body: dict | None = None, timeo
 
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]  # console Windows
+        if isinstance(stream, io.TextIOWrapper):  # Windows console
+            stream.reconfigure(encoding="utf-8")
     env = {**load_dotenv(ROOT / ".env"), **os.environ}
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--base-url", default=env.get("VLLM_BASE_URL"), help="vd https://xxx.ngrok-free.dev/v1")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT)
     ap.add_argument("--thinking", action="store_true", help="bật chế độ thinking của Qwen3")

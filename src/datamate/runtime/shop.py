@@ -12,7 +12,13 @@ from datamate.query import Catalogs, SmeGold
 from datamate.semantic.absence import data_evidence
 from datamate.semantic.binding import bind_sme, load_silver
 from datamate.semantic.gold_builder import build_gold
-from datamate.semantic.gold_cubes import build_cube_sales, build_debt_cubes, build_fact_cubes, build_master_cubes
+from datamate.semantic.gold_cubes import (
+    build_cube_sales,
+    build_debt_cubes,
+    build_fact_cubes,
+    build_master_cubes,
+    build_stock_cubes,
+)
 
 
 def build_sme_gold(folder: Path, catalogs: Catalogs) -> SmeGold:
@@ -29,4 +35,5 @@ def build_sme_gold(folder: Path, catalogs: Catalogs) -> SmeGold:
     _ = build_master_cubes(con, avail)
     _ = build_fact_cubes(con, avail)
     _ = build_debt_cubes(con, avail)
+    _ = build_stock_cubes(con, avail)
     return SmeGold(con, avail, catalogs, data_evidence(binding, readme, catalogs.vocabulary))

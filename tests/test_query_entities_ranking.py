@@ -14,7 +14,9 @@ Shop, March 2025 (HD5 cancelled, ignored), plus one April order:
 import datetime as dt
 import unittest
 
-from datamate.linking import match_score
+import duckdb
+
+from datamate.linking import EntityIndex, EntitySource, match_score
 from datamate.query import Executed, Failure, answer_question, execute_metric_query
 from tests.query_helpers import RULEBOOK, FakeModel, sme_gold
 
@@ -118,6 +120,33 @@ class TestEntityLinking(unittest.TestCase):
         ok, _ = ask("doanh thu cà phê sữa tháng 3/2025",
                     mq("doanh_thu", filters=[{"dimension": "mat_hang", "value": "Cà phê sữa"}]))
         self.assertEqual(ok.answer.value, 60000)
+
+    def test_one_common_word_is_no_mention_of_a_long_name(self):
+        # folded "thang"/"tong"/"bao" are words of the question, not the customers "Hồ Khoa Thắng"... (ticket 29)
+        for question, name in (("Cho hỏi tháng 9/2025 thu được bao nhiêu tiền từ các thuốc phải kê đơn?",
+                                "Hồ Khoa Thắng"),
+                               ("Thuốc có hoạt chất Ibuprofen tháng 9/2025 bán được tổng cộng bao nhiêu tiền?",
+                                "Tống Chi Hoàng"),
+                               ("Thuốc có hoạt chất Loratadin bán được tổng cộng bao nhiêu tiền?", "Vũ Cường Bảo")):
+            with self.subTest(name=name):
+                self.assertIsNone(match_score(question, name))
+        # two shared words still match a longer name (a partial or misspelt mention)
+        self.assertIsNotNone(match_score("doanh thu trà đào tháng 3", "Trà đào cam sả (M)"))
+        self.assertIsNotNone(match_score("khách Vo Thao Khan mua bao nhiêu", "Võ Thảo Khánh"))
+        # a short value keeps matching on one word
+        self.assertIsNotNone(match_score("mat hang chanh da thu ve bao nhieu", "Chanh đá"))
+
+    def test_a_stored_code_links_through_its_label(self):
+        # biz_127 stores channels as codes; the question says "qua điện thoại" / "tại quầy" (ticket 29)
+        con = duckdb.connect()
+        _ = con.execute("CREATE TABLE c AS SELECT * FROM (VALUES ('store'), ('phone'), ('zalo_oa')) t(kenh_ban)")
+        index = EntityIndex.build(con, [EntitySource("kenh_ban", "c", "kenh_ban",
+                                                     labels={"store": "Tại quầy", "phone": "Điện thoại"})])
+        found = index.candidates("doanh thu các đơn bán qua điện thoại tháng 2/2026")
+        self.assertEqual([(c.value, c.score) for c in found], [("phone", 1.0)])
+        self.assertEqual([c.value for c in index.candidates("dthu cac don ban tai quay")], ["store"])
+        self.assertEqual([c.value for c in index.candidates("đơn bán qua Zalo OA")], ["zalo_oa"])
+        self.assertEqual(index.values("kenh_ban"), {"store", "phone", "zalo_oa"})
 
     def test_value_not_in_question_is_rejected(self):
         result, _ = ask("doanh thu tháng 3/2025", mq("doanh_thu", filters=[{"dimension": "mat_hang",

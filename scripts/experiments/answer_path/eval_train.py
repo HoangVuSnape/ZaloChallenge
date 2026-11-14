@@ -262,7 +262,7 @@ def main(argv: Sequence[str] | None = None) -> Path:
     ctx = ContextParams(token_budget=args.token_budget, reasoning_max_chars=args.reasoning_max_chars,
                         few_shot_k=args.few_shot_k, max_candidates=args.max_candidates,
                         **({"count_tokens": count_tokens} if count_tokens else {}))
-    settings = RunSettings(k=args.k, deadline_s=float("inf"), context=ctx)
+    settings = RunSettings(k=args.k, deadline_s=30 * 24 * 3600.0, context=ctx)   # "no deadline"; inf would write Infinity (invalid JSON) to run.json
 
     run_dir = args.out / (f"{dt.datetime.now(dt.UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
                           + (f"-{args.tag}" if args.tag else ""))

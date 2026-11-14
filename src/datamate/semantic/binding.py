@@ -16,8 +16,9 @@ into DuckDB views. Design: docs/01_architecture/cube_specs/08_gold_layer_spec.md
 
 from __future__ import annotations
 
+import datetime as dt
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -154,8 +155,18 @@ class GoldBinding:
     header_coverage: float | None = None
     returns_sources: list[str] = field(default_factory=lambda: [])
     product_source: str | None = None      # product catalogue; None: gold_product comes from the lines
+    # other product-grain lists keyed by product code that add catalogue attributes (DanhSachThuoc: hoạt
+    # chất, thuốc kê đơn); merged into gold_product by code
+    product_attribute_sources: list[str] = field(default_factory=lambda: [])
     customer_source: str | None = None     # customer list; None: gold_customer comes from the orders
     payment_source: str | None = None      # one row per payment of an order (sổ quỹ, phiếu thu): công nợ
+    purchase_line_source: str | None = None    # goods-receipt lines (sổ nhập hàng, chi tiết phiếu nhập)
+    purchase_header_source: str | None = None  # receipts by id: date, supplier, status, total (phiếu nhập)
+    delivery_source: str | None = None         # delivery list (sổ giao hàng, bảng kê phiếu giao hàng)
+    stock_source: str | None = None            # stock snapshot per product (báo cáo tồn kho), at data end
+    unit_source: str | None = None             # big unit -> base units per product (đơn vị quy đổi)
+    sale_lot_source: str | None = None         # which lots each sale took goods from (đơn hàng - lô)
+    data_end_date: dt.date | None = None       # README "Dữ liệu có đến hết ..." (a snapshot's day)
     status_evidence: tuple[str, ...] = ()
     unit_factors: dict[tuple[str, str], float] = field(default_factory=lambda: {})   # (folded product, folded unit)
     notes: list[str] = field(default_factory=lambda: [])
@@ -177,7 +188,10 @@ class GoldBinding:
         # Master data: the catalogue / customer list when the shop keeps one, else what the sales
         # tables carry (built from gold_order_line / gold_order, see gold_builder).
         if self.product_source:
-            result["gold_product"] = frozenset(self.sources[self.product_source].concepts)
+            concepts = set(self.sources[self.product_source].concepts)
+            for name in self.product_attribute_sources:
+                concepts |= set(self.sources[name].concepts) & product_concepts(gold)
+            result["gold_product"] = frozenset(concepts)
         elif line is not None:
             result["gold_product"] = frozenset(set(line.concepts) & DERIVED_PRODUCT_CONCEPTS)
         if self.customer_source:
@@ -186,6 +200,21 @@ class GoldBinding:
             result["gold_customer"] = frozenset(order_bound & DERIVED_CUSTOMER_CONCEPTS)
         if self.payment_source:
             result["gold_payment"] = frozenset(self.sources[self.payment_source].concepts)
+        if self.purchase_line_source:
+            concepts = set(self.sources[self.purchase_line_source].concepts)
+            if self.purchase_header_source:
+                concepts |= set(self.sources[self.purchase_header_source].concepts) & PURCHASE_HEADER_CONCEPTS
+            result["gold_purchase_line"] = frozenset(concepts)
+        if self.delivery_source:
+            result["gold_delivery"] = frozenset(self.sources[self.delivery_source].concepts)
+        if self.stock_source:
+            result["gold_stock_balance"] = frozenset(self.sources[self.stock_source].concepts)
+        if self.sale_lot_source:
+            result["gold_sale_lot"] = frozenset(self.sources[self.sale_lot_source].concepts)
+        if self.unit_source:
+            result["gold_unit_conversion"] = frozenset(self.sources[self.unit_source].concepts)
+        elif self.unit_factors:   # README "1 thùng = 24 lon" items only
+            result["gold_unit_conversion"] = frozenset({"product_name", "big_unit", "factor_to_base"})
         return result
 
     def to_dict(self) -> dict[str, Any]:
@@ -193,7 +222,11 @@ class GoldBinding:
             "line_source": self.line_source, "header_source": self.header_source,
             "header_coverage": self.header_coverage, "returns_sources": self.returns_sources,
             "product_source": self.product_source, "customer_source": self.customer_source,
-            "payment_source": self.payment_source,
+            "payment_source": self.payment_source, "product_attribute_sources": list(self.product_attribute_sources),
+            "purchase_line_source": self.purchase_line_source, "purchase_header_source": self.purchase_header_source,
+            "delivery_source": self.delivery_source, "stock_source": self.stock_source,
+            "unit_source": self.unit_source, "sale_lot_source": self.sale_lot_source,
+            "data_end_date": self.data_end_date.isoformat() if self.data_end_date else None,
             "status_evidence": list(self.status_evidence),
             "unit_factors": {f"{p} | {u}": f for (p, u), f in self.unit_factors.items()},
             "notes": self.notes,
@@ -520,6 +553,161 @@ def choose_payment_source(con: duckdb.DuckDBPyConnection, binding: GoldBinding, 
     binding.payment_source = book.name
 
 
+# In a goods-receipt table (it has a receipt id and no order id) the generic sales concepts mean the
+# receipt's own: "Số lượng" is the quantity received, "Đơn giá" the purchase price, "Trạng thái" the
+# receipt status. Headers name them alike in sales and purchase exports.
+PURCHASE_ALIASES = {"quantity": "purchase_quantity", "unit": "purchase_unit", "unit_price": "purchase_unit_price",
+                    "line_amount": "purchase_line_amount", "order_status": "purchase_status",
+                    "line_no": "purchase_line_no", "order_date": "purchase_date"}
+# Receipt-level concepts a header table (phiếu nhập) gives every line of the receipt.
+PURCHASE_HEADER_CONCEPTS = frozenset({"purchase_date", "purchase_status", "supplier", "purchase_total"})
+_PURCHASE_MONEY = frozenset({"purchase_unit_price", "purchase_line_amount"})
+
+
+def _used_sources(binding: GoldBinding) -> set[str | None]:
+    return {binding.line_source, binding.header_source, binding.product_source, binding.customer_source,
+            binding.payment_source, *binding.returns_sources, *binding.product_attribute_sources}
+
+
+# A table whose cells are all purchase facts but whose receipt number matched the sales "số phiếu"
+# header: its order id is the receipt id (sổ tay nhập hàng: Số phiếu, Ngày nhập, SL nhập, Giá nhập).
+_PURCHASE_FACTS = frozenset({"purchase_date", "purchase_quantity", "purchase_unit_price", "purchase_line_amount",
+                             "supplier", "purchase_unit"})
+# Facts only a sale has; "Thành tiền" / "Đơn giá" (line_amount, unit_price) also head purchase books and are
+# renamed by PURCHASE_ALIASES once the table is read as one.
+_SALES_FACTS = frozenset({"order_date", "order_datetime", "customer_name", "customer_key", "order_goods_amount"})
+
+
+def choose_purchase_sources(con: duckdb.DuckDBPyConnection, binding: GoldBinding, vocab: Vocabulary) -> None:
+    """Goods-receipt lines, and the receipt list that dates them when the lines carry no date.
+
+    Lines: a receipt-id table (no order id) of grain ``purchase_line`` naming the product; a table with
+    prices beats a lot list of the same receipts, then the dated one, then the larger. Header: another
+    receipt-id table without quantities that carries receipt-level concepts, the dated one first.
+    """
+    grain = vocab.grains.get("purchase_line")
+    if grain is None:
+        return
+    used = _used_sources(binding)
+    for s in binding.sources.values():
+        concepts = set(s.concepts)
+        if (s.name not in used and "order_id" in concepts and "purchase_id" not in concepts
+                and len(concepts & _PURCHASE_FACTS) >= 2 and not concepts & _SALES_FACTS
+                and s.name != binding.line_source):
+            s.concepts["purchase_id"] = replace(s.concepts.pop("order_id"), concept="purchase_id")
+            binding.notes.append(f"{s.name}: order id read as receipt id (only purchase facts)")
+    books = [s for s in binding.sources.values()
+             if s.name not in used and "purchase_id" in s.concepts and "order_id" not in s.concepts]
+    for s in books:
+        for old, new in PURCHASE_ALIASES.items():
+            if old in s.concepts and new not in s.concepts:
+                s.concepts[new] = replace(s.concepts.pop(old), concept=new)
+    lines = [s for s in books if s.satisfies(grain) and {"product_key", "product_name"} & set(s.concepts)]
+    lines.sort(key=lambda s: (bool(_PURCHASE_MONEY & set(s.concepts)), "purchase_date" in s.concepts,
+                              s.readme_described, s.rows), reverse=True)
+    if not lines:
+        return
+    line = lines[0]
+    binding.purchase_line_source = line.name
+    if len(lines) > 1:
+        binding.notes.append(f"other purchase line tables: {[s.name for s in lines[1:]]}")
+    heads = [s for s in books if s is not line and "purchase_quantity" not in s.concepts
+             and PURCHASE_HEADER_CONCEPTS & set(s.concepts)]
+    heads.sort(key=lambda s: ("purchase_date" in s.concepts, len(PURCHASE_HEADER_CONCEPTS & set(s.concepts)),
+                              s.rows), reverse=True)
+    if heads:
+        head = heads[0]
+        binding.purchase_header_source = head.name
+        if ("purchase_date" not in line.concepts and "purchase_date" not in head.concepts
+                and (column := _payment_time_fallback(con, head)) is not None):
+            # a receipt list dated by a bare "Thời gian": its only date column is the receipt date
+            head.concepts["purchase_date"] = ColumnBinding(column, "purchase_date", "fallback",
+                                                           "only date column of the receipt list")
+
+
+def choose_delivery_source(binding: GoldBinding, vocab: Vocabulary) -> None:
+    """The delivery list (grain ``delivery``): order id and delivery date or batch per row."""
+    grain = vocab.grains.get("delivery")
+    if grain is None:
+        return
+    used = _used_sources(binding) | {binding.purchase_line_source, binding.purchase_header_source}
+    lists = [s for s in binding.sources.values() if s.name not in used and s.satisfies(grain)
+             and "delivery_date" in s.concepts]
+    lists.sort(key=lambda s: ("delivery_batch" in s.concepts, s.readme_described, s.rows), reverse=True)
+    if lists:
+        binding.delivery_source = lists[0].name
+
+
+def choose_stock_source(binding: GoldBinding, vocab: Vocabulary) -> None:
+    """The stock snapshot (grain ``stock``): one row per product with what is on hand at the data end.
+
+    A stock card (thẻ kho: one row per movement, with the voucher's order id) is not a snapshot and is not
+    taken; neither is a source already read as sales, purchases or the catalogue.
+    """
+    grain = vocab.grains.get("stock")
+    if grain is None:
+        return
+    used = _used_sources(binding) | {binding.purchase_line_source, binding.purchase_header_source,
+                                     binding.delivery_source}
+    snapshots = [s for s in binding.sources.values() if s.name not in used and s.satisfies(grain)
+                 and not {"order_id", "purchase_id"} & set(s.concepts)]
+    snapshots.sort(key=lambda s: ("product_key" in s.concepts, s.readme_described, s.rows), reverse=True)
+    if snapshots:
+        binding.stock_source = snapshots[0].name
+
+
+def choose_unit_source(binding: GoldBinding, vocab: Vocabulary) -> None:
+    """The unit list (grain ``unit_conversion``): product, big unit and how many base units it holds."""
+    grain = vocab.grains.get("unit_conversion")
+    if grain is None:
+        return
+    used = _used_sources(binding) | {binding.purchase_line_source, binding.purchase_header_source,
+                                     binding.delivery_source, binding.stock_source}
+    lists = [s for s in binding.sources.values() if s.name not in used and s.satisfies(grain)
+             and {"product_key", "product_name"} & set(s.concepts)]
+    lists.sort(key=lambda s: ("product_key" in s.concepts, s.readme_described, s.rows), reverse=True)
+    if lists:
+        binding.unit_source = lists[0].name
+
+
+def choose_sale_lot_source(binding: GoldBinding, vocab: Vocabulary) -> None:
+    """The sales-by-lot list (grain ``sale_lot``): order id, lot and the base units taken from it."""
+    grain = vocab.grains.get("sale_lot")
+    if grain is None:
+        return
+    used = _used_sources(binding) | {binding.purchase_line_source, binding.purchase_header_source,
+                                     binding.delivery_source, binding.stock_source, binding.unit_source}
+    lists = [s for s in binding.sources.values() if s.name not in used and s.satisfies(grain)]
+    lists.sort(key=lambda s: (s.readme_described, s.rows), reverse=True)
+    if lists:
+        binding.sale_lot_source = lists[0].name
+
+
+def product_concepts(gold: GoldSpec) -> frozenset[str]:
+    """Concepts the ``gold_product`` columns are read from."""
+    return frozenset(s for col in gold.tables["gold_product"].columns.values() for s in col.sources)
+
+
+def choose_product_attribute_sources(binding: GoldBinding, gold: GoldSpec) -> None:
+    """Product lists besides the catalogue that only add catalogue attributes, keyed by product code.
+
+    A source qualifies when it binds ``product_key``, every concept it binds is a ``gold_product``
+    concept (no stock count, purchase or sale), and it brings a concept the catalogue lacks. A stock
+    report (``stock_on_hand``) or a purchase line therefore never feeds the catalogue.
+    """
+    if binding.product_source is None:
+        return
+    allowed = product_concepts(gold)
+    have = set(binding.sources[binding.product_source].concepts)
+    for name, s in sorted(binding.sources.items()):
+        concepts = set(s.concepts)
+        if name == binding.product_source or "product_key" not in concepts or not concepts <= allowed:
+            continue
+        if concepts - have - {"product_name", "entity_name"}:
+            binding.product_attribute_sources.append(name)
+            binding.notes.append(f"gold_product attributes {sorted(concepts - have)} from {name}")
+
+
 def bind_sme(con: duckdb.DuckDBPyConnection, tables: Mapping[str, CleanedTable], loaded: Mapping[str, str],
              doc: ReadmeDoc | None, vocab: Vocabulary, gold: GoldSpec) -> GoldBinding:
     """Discover the gold binding of one SME whose silver tables are already loaded in ``con``."""
@@ -532,10 +720,18 @@ def bind_sme(con: duckdb.DuckDBPyConnection, tables: Mapping[str, CleanedTable],
         bind_columns(con, source, [by_db[t] for t in source.tables], doc, vocab)
     binding = GoldBinding(sources)
     if doc is not None:
-        binding.status_evidence = readme_facts(doc, vocab).status_evidence
+        facts = readme_facts(doc, vocab)
+        binding.status_evidence = facts.status_evidence
+        binding.data_end_date = facts.data_end_date
         binding.unit_factors = {(fold(u.product), fold(u.big_unit)): u.factor for u in doc.unit_conversions}
     choose_sources(con, binding, vocab, gold)
+    choose_product_attribute_sources(binding, gold)
     choose_payment_source(con, binding, vocab)
+    choose_purchase_sources(con, binding, vocab)
+    choose_delivery_source(binding, vocab)
+    choose_stock_source(binding, vocab)
+    choose_unit_source(binding, vocab)
+    choose_sale_lot_source(binding, vocab)
     return binding
 
 

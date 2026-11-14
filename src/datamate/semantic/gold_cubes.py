@@ -43,13 +43,14 @@ def spelling_key_sql(expr: str) -> str:
     return f"NULLIF({fold_sql(expr)}, '')"
 
 
-def product_sql() -> str:
+def product_sql(name: str = "l.product_name") -> str:
     """Product identity of a sales line: one member per product code when the shop keeps real codes (a
-    code that differs from the name somewhere), else per spelling key of the name, so names that differ
-    only in how they are written are one item ("COSTAR OMEGA 3" and "Costar Omega 3" with one code)."""
-    by_name = f"'n:' || {spelling_key_sql('l.product_name')}"
+    code that differs from the name somewhere, or a code on a line without a name), else per spelling key
+    of the name, so names that differ only in how they are written are one item ("COSTAR OMEGA 3" and
+    "Costar Omega 3" with one code). ``name``: the line's product name expression."""
+    by_name = f"'n:' || {spelling_key_sql(name)}"
     return (f"CASE WHEN (SELECT COUNT(*) FROM gold_order_line WHERE product_key IS NOT NULL "
-            f"AND CAST(product_key AS VARCHAR) <> product_name) > 0 "
+            f"AND (product_name IS NULL OR CAST(product_key AS VARCHAR) <> product_name)) > 0 "
             f"THEN COALESCE(CAST(l.product_key AS VARCHAR), {by_name}) ELSE {by_name} END")
 
 
@@ -69,7 +70,7 @@ def customer_sql(has_customer_key: bool) -> str:
 
 def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bool = True,
                    order_columns: frozenset[str] | None = None, is_walk_in: str | None = None,
-                   has_customer_table: bool = False) -> str:
+                   has_customer_table: bool = False, has_product_names: bool = False) -> str:
     """SELECT producing ``CUBE_SALES_COLUMNS`` from ``gold_order`` (and ``gold_order_line`` if built).
 
     ``counts_as_revenue`` is a SQL predicate over the cube's own columns (``trang_thai_don``...).
@@ -77,28 +78,39 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
     test tables may not). ``order_columns``: the columns ``gold_order`` has (``None``: every gold column).
     ``is_walk_in``: the walk-in predicate over the cube's columns; a walk-in order belongs to no customer
     group (rulebook §1 "Doanh thu theo nhóm khách"). ``has_customer_table``: ``gold_customer`` is built, so
-    an order without its own group takes its customer's group from there.
+    an order without its own group (or name) takes its customer's from there. ``has_product_names``:
+    ``gold_product`` has names, so a sales line with a product code and no name takes the catalogue's name.
     """
     def order_col(name: str) -> str:
         return f"o.{name}" if order_columns is None or name in order_columns else "NULL"
 
     group = order_col("customer_group")
+    customer_name = "o.customer_name"
     if has_customer_table and has_customer_key:
         group = (f"COALESCE({group}, (SELECT MIN(c.customer_group) FROM gold_customer c "
                  f"WHERE c.customer_key = o.customer_key))")
+        # an order with a customer code and no name (sales export without names) takes the list's name
+        customer_name = ("COALESCE(o.customer_name, (SELECT MIN(c.customer_name) FROM gold_customer c "
+                         "WHERE c.customer_key = o.customer_key))")
     if has_lines:
         source = "gold_order o LEFT JOIN gold_order_line l ON l.order_id = o.order_id"
+        name = "l.product_name"
+        if has_product_names:
+            source += (" LEFT JOIN (SELECT CAST(product_key AS VARCHAR) AS product_key, MIN(product_name) AS "
+                       "product_name FROM gold_product WHERE product_key IS NOT NULL GROUP BY 1) gp "
+                       "ON gp.product_key = CAST(l.product_key AS VARCHAR)")
+            name = "COALESCE(l.product_name, gp.product_name)"
         line = {
-            "ma_san_pham": "l.product_key", "ten_san_pham": "l.product_name", "don_vi": "l.unit",
+            "ma_san_pham": "l.product_key", "ten_san_pham": name, "don_vi": "l.unit",
             "so_luong": "l.quantity", "so_luong_co_ban": "COALESCE(l.base_quantity, l.quantity)",
             "don_gia": "CAST(l.unit_price AS DOUBLE)",
             "thanh_tien": ("CAST(CASE WHEN l.order_id IS NULL THEN o.order_goods_amount "
                            "ELSE l.line_amount END AS DOUBLE)"),
             "gia_von": "CAST(l.cost_per_sale_unit AS DOUBLE)",
             # rulebook §6 cà phê: a drink whose name ends in (M) / (L), any case
-            "san_pham": product_sql(),
-            "size_mon": ("CASE WHEN REGEXP_MATCHES(UPPER(TRIM(l.product_name)), '\\(M\\)$') THEN 'size_m' "
-                         "WHEN REGEXP_MATCHES(UPPER(TRIM(l.product_name)), '\\(L\\)$') THEN 'size_l' END"),
+            "san_pham": product_sql(name),
+            "size_mon": (f"CASE WHEN REGEXP_MATCHES(UPPER(TRIM({name})), '\\(M\\)$') THEN 'size_m' "
+                         f"WHEN REGEXP_MATCHES(UPPER(TRIM({name})), '\\(L\\)$') THEN 'size_l' END"),
         }
     else:
         source = "gold_order o"
@@ -132,7 +144,7 @@ def cube_sales_sql(has_lines: bool, counts_as_revenue: str, has_customer_key: bo
             {line["thanh_tien"]} AS thanh_tien,
             {line["gia_von"]} AS gia_von,
             {line["thanh_tien"]} - {line["so_luong"]} * {line["gia_von"]} AS lai_gop,
-            o.customer_name AS ten_khach_hang,
+            {customer_name} AS ten_khach_hang,
             {"CAST(o.customer_key AS VARCHAR)" if has_customer_key else "NULL"} AS ma_khach_hang,
             {customer_sql(has_customer_key)} AS khach_hang,
             o.payment_method AS phuong_thuc_thanh_toan,
@@ -183,7 +195,8 @@ def build_cube_sales(con: duckdb.DuckDBPyConnection, avail: GoldAvailability, me
     walk_in = metrics.predicates.get(WALK_IN_PREDICATE)
     sql = cube_sales_sql("gold_order_line" in avail.tables, metrics.predicates[REVENUE_PREDICATE].sql,
                          "customer_key" in order_columns, frozenset(order_columns),
-                         walk_in.sql if walk_in else None, _has_column(con, avail, "gold_customer", "customer_group"))
+                         walk_in.sql if walk_in else None, _has_column(con, avail, "gold_customer", "customer_group"),
+                         _has_column(con, avail, "gold_product", "product_name"))
     _ = con.execute(f"CREATE OR REPLACE VIEW cube_sales AS {sql}")
     return True
 
@@ -342,3 +355,64 @@ def build_debt_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) ->
     last += "UNION ALL SELECT MAX(order_date) FROM gold_order))"
     _ = con.execute(f"CREATE OR REPLACE VIEW cube_debt_state AS SELECT * FROM {DEBT_STATE_MACRO}({last})")
     return {"cube_debt", "cube_debt_payments", "cube_debt_state"}
+
+
+# ---- tồn kho (answer-path 15) -----------------------------------------------------------------
+STOCK_STATE_MACRO = "cube_stock_at"
+
+
+def _stock_rows_sql(has_sales: bool, has_products: bool, has_cost: bool) -> str:
+    """One row per product of the stock snapshot, as the sales cube names it (``san_pham``) so ``mat_hang``
+    filters it: by product code, else by the spelling of the name, else a name-only member."""
+    name = ("COALESCE((SELECT MIN(g.product_name) FROM gold_product g WHERE g.product_key = b.product_key), "
+            "b.stock_product_name, b.product_key)") if has_products else "COALESCE(b.stock_product_name, b.product_key)"
+    # outer columns qualified (r.): unqualified, they would bind to cube_sales inside the subqueries
+    member = f"'n:' || {spelling_key_sql('r.ten_san_pham')}"
+    if has_sales:
+        member = (f"COALESCE((SELECT MIN(s.san_pham) FROM cube_sales s WHERE CAST(s.ma_san_pham AS VARCHAR) = "
+                  f"r.ma_san_pham), (SELECT MIN(s.san_pham) FROM cube_sales s WHERE "
+                  f"{spelling_key_sql('s.ten_san_pham')} = {spelling_key_sql('r.ten_san_pham')}), {member})")
+    cost = ("(SELECT MIN(g.cost_per_base_unit) FROM gold_product g WHERE g.product_key = b.product_key)"
+            if has_products and has_cost else "NULL")
+    display = ("COALESCE((SELECT MIN(s.ten_san_pham_chuan) FROM cube_sales s WHERE s.san_pham = n.san_pham), "
+               "n.ten_san_pham)") if has_sales else "n.ten_san_pham"
+    return f"""
+        WITH r AS (
+            SELECT b.product_key AS ma_san_pham, {name} AS ten_san_pham,
+                   STRFTIME(b.stock_date, '%Y-%m-%d') AS ngay_ton, b.stock_on_hand AS ton_kho,
+                   CAST({cost} AS DOUBLE) AS gia_von_co_ban
+            FROM gold_stock_balance b),
+        n AS (SELECT *, {member} AS san_pham FROM r)
+        SELECT n.ma_san_pham, n.ten_san_pham, n.san_pham, {display} AS ten_san_pham_chuan, n.ngay_ton,
+               n.ton_kho, n.gia_von_co_ban,
+               CASE WHEN n.ton_kho > 0 THEN n.ton_kho * n.gia_von_co_ban END AS gia_tri_ton
+        FROM n"""
+
+
+def build_stock_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) -> set[str]:
+    """``cube_stock``: the stock snapshot by product. It is a state at one day, the snapshot's: queries
+    call ``cube_stock_at(day)``, which has rows only for that day, so another day abstains (the
+    movements that would move the snapshot to another day are not modelled)."""
+    if "gold_stock_balance" not in avail.tables:
+        return set()
+    has_sales = bool(con.execute("SELECT COUNT(*) FROM information_schema.tables "
+                                 "WHERE table_name = 'cube_sales'").fetchone()[0])
+    has_products = "gold_product" in avail.tables
+    has_cost = "gold_product.cost_per_base_unit" in avail.columns
+    _ = con.execute(f"CREATE OR REPLACE TABLE cube_stock_rows AS {_stock_rows_sql(has_sales, has_products, has_cost)}")
+    _ = con.execute(f"CREATE OR REPLACE MACRO {STOCK_STATE_MACRO}(day_end) AS TABLE "
+                    f"SELECT * FROM cube_stock_rows WHERE CAST(ngay_ton AS DATE) = CAST(day_end AS DATE)")
+    _ = con.execute("CREATE OR REPLACE VIEW cube_stock AS SELECT * FROM cube_stock_rows")
+    if "gold_unit_conversion" not in avail.tables:
+        return {"cube_stock"}
+    # rulebook §5 "Tồn theo đơn vị lớn": whole big units, and the rest in base units (never a middle unit)
+    _ = con.execute("""
+        CREATE OR REPLACE TABLE cube_stock_units_rows AS
+        SELECT s.*, u.big_unit AS don_vi_lon, u.factor_to_base AS he_so,
+               FLOOR(s.ton_kho / u.factor_to_base) AS ton_chan,
+               s.ton_kho - FLOOR(s.ton_kho / u.factor_to_base) * u.factor_to_base AS ton_le
+        FROM cube_stock_rows s JOIN gold_unit_conversion u ON u.product_key = s.ma_san_pham""")
+    _ = con.execute("CREATE OR REPLACE MACRO cube_stock_units_at(day_end) AS TABLE SELECT * FROM "
+                    "cube_stock_units_rows WHERE CAST(ngay_ton AS DATE) = CAST(day_end AS DATE)")
+    _ = con.execute("CREATE OR REPLACE VIEW cube_stock_units AS SELECT * FROM cube_stock_units_rows")
+    return {"cube_stock", "cube_stock_units"}

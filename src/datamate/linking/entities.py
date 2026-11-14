@@ -12,7 +12,7 @@ from __future__ import annotations
 import difflib
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 import duckdb
@@ -40,6 +40,7 @@ class IndexedValue:
     is_code: bool
     tokens: tuple[str, ...]
     member: str | None = None   # the dimension member this spelling belongs to (one product, one customer)
+    text: str | None = None     # what the question is matched against when not ``value`` (a code's label)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +80,10 @@ def match_score(question: str, value: str, *, is_code: bool = False,
         return (EXACT, (start, start + len(v_tokens))) if start is not None and verbatim else None
     if start is not None:
         return (EXACT if verbatim else FOLDED), (start, start + len(v_tokens))
-    if not set(v_tokens) & {t for t in tokens if len(t) > 1}:
+    shared = set(v_tokens) & {t for t in tokens if len(t) > 1}
+    # A value of three or more words needs two of them in the question: one shared word is too often a
+    # common word that folds like a name ("tháng"/"Thắng", "tổng"/"Tống", "bao"/"Bảo"), not a mention.
+    if not shared or (len(set(v_tokens)) >= 3 and len(shared) < 2):
         return None
     target = " ".join(v_tokens)
     best: tuple[float, tuple[int, int]] | None = None
@@ -101,6 +105,8 @@ class EntitySource:
     column: str
     is_code: bool = False
     member: str | None = None   # column identifying the member a value belongs to, if not the value itself
+    where: str | None = None    # SQL over the cube: rows that are not members of the dimension (its ``exclude``)
+    labels: Mapping[str, str] | None = None   # stored code -> how people say it ("phone" -> "Điện thoại")
 
 
 class EntityIndex:
@@ -114,13 +120,19 @@ class EntityIndex:
         entries: list[IndexedValue] = []
         for s in sources:
             member = f"CAST({s.member} AS VARCHAR)" if s.member else "NULL"
+            where = f" AND {s.where}" if s.where else ""
             rows = con.execute(f"SELECT DISTINCT CAST({s.column} AS VARCHAR), {member} FROM {s.cube} "
-                               f"WHERE {s.column} IS NOT NULL ORDER BY 1, 2").fetchall()
+                               f"WHERE {s.column} IS NOT NULL{where} ORDER BY 1, 2").fetchall()
             for value, key in rows:
                 text = str(value).strip()
                 if text:
+                    member = None if key is None else str(key)
                     entries.append(IndexedValue(s.dimension, text, f"{s.cube}.{s.column}", s.is_code,
-                                                tuple(fold(text).split()), None if key is None else str(key)))
+                                                tuple(fold(text).split()), member))
+                    label = (s.labels or {}).get(text)
+                    if label:   # the label also links, to the stored code (a filter compares codes)
+                        entries.append(IndexedValue(s.dimension, text, f"{s.cube}.{s.column}", False,
+                                                    tuple(fold(label).split()), member, label))
         return cls(entries)
 
     def values(self, dimension: str) -> set[str]:
@@ -133,7 +145,7 @@ class EntityIndex:
         found: list[EntityCandidate] = []
         members: dict[tuple[str, str], str | None] = {}
         for e in self.entries:
-            hit = match_score(question, e.value, is_code=e.is_code, q_tokens=q_tokens)
+            hit = match_score(question, e.text or e.value, is_code=e.is_code, q_tokens=q_tokens)
             if hit is not None and hit[0] >= params.min_score:
                 found.append(EntityCandidate(e.dimension, e.value, e.provenance, round(hit[0], 4), hit[1]))
                 # a spelling shared by two members has no single member: it stays its own candidate

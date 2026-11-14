@@ -39,11 +39,14 @@ from datamate.semantic.gold import GoldAvailability, GoldSpec, load_gold
 from datamate.semantic.metadata import (
     Aggregation,
     AnswerFormat,
+    Dimension,
     Measure,
     MetricCatalog,
+    Predicate,
     RuleStatus,
     Vocabulary,
     check_rules,
+    sql_columns,
     load_metrics,
     load_vocabulary,
 )
@@ -125,11 +128,25 @@ class SmeGold:
             sources: list[EntitySource] = []
             for name in self.available_dimensions():
                 d = self.catalogs.metrics.dimensions[name]
-                sources.append(EntitySource(name, d.cube, d.column, member=d.member))
+                # rows the dimension excludes (walk-in customers, service fee) are no members: not linkable
+                where = " AND ".join(f"NOT COALESCE({p.sql}, FALSE)" for p in self._exclusions(d)) or None
+                sources.append(EntitySource(name, d.cube, d.column, member=d.member, where=where,
+                                            labels=d.labels or None))
                 if d.code:
-                    sources.append(EntitySource(name, d.cube, d.code, is_code=True, member=d.member))
+                    sources.append(EntitySource(name, d.cube, d.code, is_code=True, member=d.member, where=where))
             self._index = EntityIndex.build(self.con, sources)
         return self._index
+
+    def _exclusions(self, d: Dimension) -> list[Predicate]:
+        """The dimension's ``exclude`` predicates the linking index can evaluate: no as-of date, and every
+        column present in the dimension's cube (others are skipped, the compiler refuses them anyway)."""
+        cube = self.catalogs.metrics.cubes[d.cube]
+        out: list[Predicate] = []
+        for name in d.exclude:
+            p = self.catalogs.metrics.predicates[name]
+            if ":as_of_date" not in p.sql and sql_columns(p.sql) <= cube.columns:
+                out.append(p)
+        return out
 
     def dimension_values(self) -> dict[str, set[str]]:
         index = self.entity_index()
@@ -386,12 +403,12 @@ def _series_labels(grain: str, rng: DateRange) -> list[str] | None:
     return out
 
 
-def _monotonic(query: MetricQuery, rows: list[tuple[Any, ...]], rng: DateRange | None, as_of: dt.date,
-               sql: str, rulebook: str) -> Executed | Failure:
-    """Strictly increasing / decreasing over every period of the range; a missing period abstains."""
+def _series_values(query: MetricQuery, rows: list[tuple[Any, ...]], rng: DateRange | None, as_of: dt.date,
+                   sql: str) -> list[float] | Failure:
+    """The value of every whole period of the range, in time order; a missing or unfinished period abstains."""
     assert query.group_by is not None and query.group_by.time_grain is not None
     if rng is None or rng.start is None:
-        return Failure("invalid_query", "is_monotonic needs a bounded period", sql, rng)
+        return Failure("invalid_query", f"{query.output} needs a bounded period", sql, rng)
     if rng.end > as_of:
         return Failure("partial_period", f"series ends after today {as_of}", sql, rng)
     expected = _series_labels(query.group_by.time_grain, rng)
@@ -401,7 +418,29 @@ def _monotonic(query: MetricQuery, rows: list[tuple[Any, ...]], rng: DateRange |
     labels = [str(r[0]) for r in rows]
     if labels != expected:
         return Failure("incomplete_series", f"periods with a value {labels} != {expected}", sql, rng)
-    values = [float(r[1]) for r in rows]
+    return [float(r[1]) for r in rows]
+
+
+def _series(query: MetricQuery, measure: Measure, rows: list[tuple[Any, ...]], rng: DateRange | None,
+            as_of: dt.date, sql: str, rulebook: str) -> Executed | Failure:
+    """The measure of each period (``doanh thu từng tháng``), oldest first, as a list of numbers."""
+    values = _series_values(query, rows, rng, as_of, sql)
+    if isinstance(values, Failure):
+        return values
+    try:
+        out = [format_value(v, measure.answer, rulebook) for v in values]
+        check_format_rule("list", rulebook)
+    except FormatError as err:
+        return Failure(err.kind, err.detail, sql, rng)
+    return Executed("list", out, sql, [list(r) for r in rows], rng)
+
+
+def _monotonic(query: MetricQuery, rows: list[tuple[Any, ...]], rng: DateRange | None, as_of: dt.date,
+               sql: str, rulebook: str) -> Executed | Failure:
+    """Strictly increasing / decreasing over every period of the range; a missing period abstains."""
+    values = _series_values(query, rows, rng, as_of, sql)
+    if isinstance(values, Failure):
+        return values
     pairs = list(zip(values, values[1:]))
     ok = all(b > a for a, b in pairs) if query.trend == "increasing" else all(b < a for a, b in pairs)
     try:
@@ -511,6 +550,8 @@ def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, 
         return _having(query, rows, rng, sql, rulebook)
     if query.output == "is_monotonic":
         return _monotonic(query, rows, rng, as_of_date, sql, rulebook)
+    if query.output == "series":
+        return _series(query, measure, rows, rng, as_of_date, sql, rulebook)
     if not rows:
         return Failure("empty", f"no group has a value for {rng.to_dict() if rng else 'all data'}", sql, rng)
     try:

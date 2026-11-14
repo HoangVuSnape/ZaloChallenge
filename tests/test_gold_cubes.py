@@ -79,6 +79,36 @@ class TestCubeSalesOnGold(unittest.TestCase):
         self.assertEqual(one(con, "SELECT ca_ban_hang FROM cube_sales WHERE ma_don_hang = 'HD3'"), "khac")
         self.assertEqual(one(con, "SELECT so_luong_co_ban FROM cube_sales WHERE ma_don_hang = 'HD4'"), 10.0)
 
+    def test_lines_without_names_take_the_catalogue_name(self):
+        # Like biz_123: sales lines carry only the product code, the name lives in the product catalogue.
+        con = duckdb.connect()
+        _ = con.execute(ORDERS)
+        _ = con.execute(LINES.replace("'Cà phê'", "NULL").replace("'Trà'", "NULL"))
+        _ = con.execute("CREATE TABLE gold_product AS SELECT * FROM (VALUES ('SP1', 'Cà phê'), ('SP2', 'Trà (L)')) "
+                        "t(product_key, product_name)")
+        tables = frozenset({"gold_order", "gold_order_line", "gold_product"})
+        assert build_cube_sales(con, GoldAvailability({}, tables), METRICS)
+        rows = con.execute("SELECT DISTINCT san_pham, ten_san_pham, ten_san_pham_chuan, size_mon FROM cube_sales "
+                           "WHERE ma_san_pham IS NOT NULL ORDER BY 1").fetchall()
+        self.assertEqual(rows, [("SP1", "Cà phê", "Cà phê", None), ("SP2", "Trà (L)", "Trà (L)", "size_l")])
+
+    def test_orders_without_customer_names_take_the_list_name(self):
+        # Like biz_123: orders carry only the customer code, the name lives in the customer list.
+        con = duckdb.connect()
+        _ = con.execute("CREATE TABLE gold_order AS SELECT * FROM (VALUES "
+                        "('HD1', DATE '2025-03-01', TIMESTAMP '2025-03-01 09:00:00', 'KH1', NULL, 'Hoàn thành', "
+                        "'hoan_thanh', 300, NULL, 'tien mat'), "
+                        "('HD2', DATE '2025-03-02', TIMESTAMP '2025-03-02 09:00:00', NULL, 'Khách lẻ', 'Hoàn thành', "
+                        "'hoan_thanh', 200, NULL, 'tien mat')) t(order_id, order_date, order_datetime, customer_key, "
+                        "customer_name, status_raw, status, order_goods_amount, customer_group, payment_method)")
+        _ = con.execute("CREATE TABLE gold_customer AS SELECT * FROM (VALUES ('KH1', 'Đỗ Đức An', 'thân thiết')) "
+                        "t(customer_key, customer_name, customer_group)")
+        tables = frozenset({"gold_order", "gold_customer"})
+        assert build_cube_sales(con, GoldAvailability({}, tables), METRICS)
+        rows = con.execute("SELECT ma_don_hang, ten_khach_hang, ten_khach_hang_chuan, nhom_khach FROM cube_sales "
+                           "ORDER BY 1").fetchall()
+        self.assertEqual(rows, [("HD1", "Đỗ Đức An", "Đỗ Đức An", "thân thiết"), ("HD2", "Khách lẻ", None, None)])
+
     def test_header_only_gold_gives_one_row_per_order(self):
         con = connect(with_lines=False)
         self.assertEqual(one(con, "SELECT COUNT(*) FROM cube_sales"), 4)

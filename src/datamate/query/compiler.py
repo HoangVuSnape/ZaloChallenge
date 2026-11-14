@@ -210,7 +210,7 @@ def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | N
 
     ``value`` (and the sides of ``compare`` / ``share_of_total``, compiled as ``value``): one row ``value``.
     ``top_k`` / ``argmax`` / ``argmin``: ranked rows ``label, value, tie``. ``having_count``: one row
-    ``hits, members``. ``is_monotonic``: rows ``label, value`` in time order.
+    ``hits, members``. ``is_monotonic``, ``series``: rows ``label, value`` in time order.
     """
     measure = catalog.measures[query.measure]
     where = _where(catalog, query, measure, rng, as_of)
@@ -230,7 +230,7 @@ def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | N
         threshold = query.having.threshold / 100 if measure.answer.type == "percent" else query.having.threshold
         return (f"SELECT COUNT(*) FILTER (WHERE value {query.having.op} {threshold!r}) AS hits, "
                 f"COUNT(*) AS members FROM ({groups})")
-    if query.output == "is_monotonic":
+    if query.output in ("is_monotonic", "series"):
         return f"SELECT label, value FROM ({groups}) ORDER BY label ASC"
     direction = "ASC" if query.output == "argmin" else "DESC"
     limit = query.k if query.output == "top_k" else 1

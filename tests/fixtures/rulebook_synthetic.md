@@ -51,6 +51,9 @@ Viết lại ngắn gọn, chỉ giữ các dòng mà `metrics.yaml`, resolver t
 | Luật | Mặc định |
 |---|---|
 | Lãi gộp | doanh thu trừ số lượng nhân giá vốn ghi trên dòng bán |
+| Tồn theo đơn vị lớn | list 2 số [số đơn vị lớn nguyên, số đơn vị cơ bản lẻ]; không có phần lẻ thì số thứ hai là 0 |
+| Giá trị hàng tồn kho | tồn hết hôm nay của từng mặt hàng nhân giá vốn một đơn vị cơ bản ghi trong danh mục hàng; chỉ tính hàng còn tồn |
+| Hiệu ứng tăng giá | so số lượng N ngày kể từ D (tính cả D) với N ngày ngay trước D |
 
 ## 6. Theo ngành
 | Luật | Mặc định |

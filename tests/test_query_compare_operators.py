@@ -240,6 +240,45 @@ class TestIsMonotonic(Case):
         self.expect_failure(self.months("2025-03-01", "2025-03-31"), "invalid_query")      # one point
 
 
+class TestDaysFrom(Case):
+    """``days_from``: "N ngày kể từ ngày D" counts D; the code adds the days (rulebook "Hiệu ứng tăng giá")."""
+
+    def test_window_from_a_day_against_the_days_right_before(self):
+        # Mar 2-8 (M1 2500, M2 1000, M3 500) = 4000 vs Feb 23 - Mar 1 (F3 1000): +300 %
+        self.expect(cmp("pct_change", {"kind": "preceding"}, time={"kind": "days_from", "date": "2025-03-02", "n": 7}),
+                    "percent", 300.0)
+        self.expect(mq(time={"kind": "days_from", "date": "2025-03-02", "n": 7}), "number", 4000)
+
+    def test_window_needs_its_rulebook_row(self):
+        changed = RULEBOOK.replace("N ngày kể từ D (tính cả D)", "N ngày sau D")
+        result = self.run_query(mq(time={"kind": "days_from", "date": "2025-03-02", "n": 7}), rulebook=changed)
+        self.assertIsInstance(result, Failure)
+        assert isinstance(result, Failure)
+        self.assertEqual(result.kind, "rule_changed")
+
+
+class TestSeries(Case):
+    """``series``: the measure of each whole period, oldest first ("doanh thu từng tháng")."""
+
+    def months(self, start, end, **kw):
+        return mq(output="series", group_by={"time_grain": "month"},
+                  time={"kind": "range", "start": start, "end": end}, **kw)
+
+    def test_value_of_each_month_in_time_order(self):
+        self.expect(self.months("2025-01-01", "2025-03-31"), "list", [2000, 3000, 8000])
+        self.expect(self.months("2025-02-01", "2025-03-31", filters=[SANG]), "list", [2500, 6500])
+
+    def test_unsafe_series_abstain(self):
+        self.expect_failure(self.months("2024-12-01", "2025-02-28"), "incomplete_series")   # no data in Dec
+        self.expect_failure(self.months("2025-02-01", "2025-04-30"), "partial_period")     # April not over
+        self.expect_failure(self.months("2025-01-15", "2025-03-31"), "invalid_query")      # cuts January
+
+    def test_series_needs_a_time_grain_and_a_period(self):
+        self.expect_failure(mq(output="series", group_by={"dimension": "mat_hang"}), "invalid_query")
+        self.expect_failure(mq(output="series", group_by={"time_grain": "month"}, time=None), "invalid_query")
+        self.expect_failure(mq(output="series"), "invalid_query")
+
+
 class TestValueFilters(Case):
     def test_order_level_threshold_before_counting_or_summing(self):
         at_least = {"measure": "doanh_thu", "op": ">=", "value": 1000}

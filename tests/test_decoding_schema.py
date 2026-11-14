@@ -33,6 +33,11 @@ class TestDecodingSchema(unittest.TestCase):
         self.assertEqual(query["properties"]["reasoning"], {"type": "string"})
         self.assertIn("reasoning", query["required"])
 
+    def test_no_linked_value_still_forces_empty_filters_after_stripping(self):
+        # without candidates the only valid filters is []; the bound must survive decoding_schema
+        sent = decoding_schema(answer_schema(["doanh_thu"], {}, ["cong_no"]))
+        self.assertEqual(sent["anyOf"][0]["properties"]["filters"], {"type": "array", "const": []})
+
     def test_a_property_named_like_a_keyword_is_kept(self):
         schema = {"type": "object", "properties": {"pattern": {"type": "string", "pattern": "^a$"},
                                                    "maximum": {"type": "integer", "maximum": 3}}}

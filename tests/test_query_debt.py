@@ -93,6 +93,14 @@ class TestDebt(unittest.TestCase):
                                          group_by={"dimension": "khach_hang"}, k=2), GOLD, AS_OF, RULEBOOK)
         self.assertIsInstance(result, Failure)
 
+    def test_walk_in_name_is_not_a_linkable_customer(self):
+        # "Khách lẻ" (D4) is no member of khach_hang (rulebook §3): a question about "khách" must not link it
+        self.assertNotIn("Khách lẻ", GOLD.dimension_values()["khach_hang"])
+        linked = [c.value for c in GOLD.entity_index().candidates("top 3 khách có công nợ lớn nhất")]
+        self.assertNotIn("Khách lẻ", linked)
+        self.expect(mq("con_no", output="top_k", time=UNTIL_10, group_by={"dimension": "khach_hang"}, k=2),
+                    "table", {"columns": ["khach_hang", "so_tien_no"], "rows": [["Bình", 500], ["An", 300]]})
+
     def test_no_payment_book_no_debt(self):
         gold = sme_gold([ORDERS], {"gold_order"})
         self.assertEqual(build_debt_cubes(gold.con, gold.availability), set())

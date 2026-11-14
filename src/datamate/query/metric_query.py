@@ -14,7 +14,8 @@ from typing import Any, cast
 
 from datamate.semantic.metadata import MetricCatalog
 
-OUTPUTS = ("value", "top_k", "argmax", "argmin", "compare", "share_of_total", "having_count", "is_monotonic")
+OUTPUTS = ("value", "top_k", "argmax", "argmin", "compare", "share_of_total", "having_count", "is_monotonic",
+           "series")
 # The model's other answer: the shop does not record what the question needs (rulebook §7). It names
 # the concepts; code decides whether data absence is established (``semantic.absence``).
 UNANSWERABLE = "unanswerable"
@@ -33,13 +34,14 @@ ADDITIVE_AGGS = frozenset({"sum", "count", "count_distinct"})
 # "preceding": the same number of days right before the asked period (rulebook §2 "so với trước Tết").
 # Only for periods whose length is not a calendar unit; "tháng trước" is a month label, not this.
 PRECEDING = "preceding"
-PRECEDING_BASES = frozenset({"day", "range", "last_n_days", "holiday"})
+PRECEDING_BASES = frozenset({"day", "range", "last_n_days", "days_from", "holiday"})
 # Optional fields each output requires; every other one of them must be null.
 _OPTIONAL_FIELDS = ("group_by", "k", "compare", "having", "trend")
 _OUTPUT_NEEDS: dict[str, frozenset[str]] = {
     "value": frozenset(), "top_k": frozenset({"group_by", "k"}), "argmax": frozenset({"group_by"}),
     "argmin": frozenset({"group_by"}), "compare": frozenset({"compare"}), "share_of_total": frozenset(),
     "having_count": frozenset({"group_by", "having"}), "is_monotonic": frozenset({"group_by", "trend"}),
+    "series": frozenset({"group_by"}),
 }
 
 # Time label kinds -> (required fields, optional fields). Absolute kinds come first; the relative
@@ -62,6 +64,8 @@ TIME_KINDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "last_year": (frozenset(), frozenset()),
     "year_to_date": (frozenset(), frozenset()),
     "last_n_days": (frozenset({"n"}), frozenset()),
+    # "N ngày kể từ ngày D" (rulebook "Hiệu ứng tăng giá": D counted): code adds the days, not the model
+    "days_from": (frozenset({"date", "n"}), frozenset()),
     "until": (frozenset(), frozenset({"date"})),
     "holiday": (frozenset({"name"}), frozenset({"year"})),
 }
@@ -407,11 +411,11 @@ def _check_combination(q: MetricQuery, catalog: MetricCatalog) -> None:
             raise QueryError("invalid_query", "share_of_total needs a filter or value filter for its numerator")
         if not additive:
             raise QueryError("invalid_query", f"share_of_total needs an additive measure, not {q.measure!r}")
-    if q.output == "is_monotonic":
+    if q.output in ("is_monotonic", "series"):
         if q.group_by is None or q.group_by.time_grain is None:
-            raise QueryError("invalid_query", "is_monotonic needs group_by.time_grain")
+            raise QueryError("invalid_query", f"{q.output} needs group_by.time_grain")
         if q.time is None:
-            raise QueryError("invalid_query", "is_monotonic needs a time label covering the series")
+            raise QueryError("invalid_query", f"{q.output} needs a time label covering the series")
     if q.compare is not None:
         c = q.compare
         if c.member is None and q.time is None:
@@ -509,8 +513,10 @@ def metric_query_schema(available: Iterable[str], dimension_values: Mapping[str,
             "reasoning": {"type": "string", "maxLength": reasoning_max_chars},
             "output": {"enum": list(OUTPUTS)},
             "measure": {"enum": measures},
+            # no linked value: filters can only be empty. ``const`` survives ``decoding_schema``; the former
+            # ``maxItems: 0`` was stripped for xgrammar and left filters free-form (answer-path 25)
             "filters": ({"type": "array", "items": {"anyOf": filter_items}} if filter_items
-                        else {"type": "array", "maxItems": 0}),
+                        else {"type": "array", "const": []}),
             "time": {"anyOf": [{"type": "null"}, *variants]},
             "group_by": {"anyOf": group_items},
             "k": {"anyOf": [{"type": "null"}, {"type": "integer", "minimum": 1, "maximum": 100}]},

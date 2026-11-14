@@ -108,8 +108,10 @@ def failed_at(submission: Mapping[str, Any], log: Mapping[str, Any], points: int
 class Tracer:
     """Writes ``traces/<id>.json`` as answers arrive; keeps a small row per question for the report."""
 
-    def __init__(self, folder: Path, refs: Mapping[str, Mapping[str, Any]], scorer: Callable[..., int],
+    def __init__(self, folder: Path, refs: Mapping[str, Mapping[str, Any]], scorer: Callable[..., int] | None,
                  recorder: RecordingModel | None, labels: Mapping[str, Mapping[str, Any]] | None = None) -> None:
+        """``scorer=None``: a split without answers (public test). ``points`` is then null and ``failed_at``
+        is ``answered`` for any non-abstain answer (not a judgement of correctness), else the abstain stage."""
         self.folder = folder
         folder.mkdir(parents=True, exist_ok=True)
         self.refs, self.scorer, self.recorder, self.labels = refs, scorer, recorder, labels or {}
@@ -118,8 +120,12 @@ class Tracer:
     def __call__(self, question: Mapping[str, Any], submission: Mapping[str, Any], log: Mapping[str, Any]) -> None:
         qid = str(question["id"])
         ref = self.refs.get(qid, {})
-        points = self.scorer(submission, ref)
-        where = failed_at(submission, log, points)
+        if self.scorer is None:
+            points = None
+            where = "answered" if submission.get("type") != "abstain" else failed_at(submission, log, 0)
+        else:
+            points = self.scorer(submission, ref)
+            where = failed_at(submission, log, points)
         label = self.labels.get(qid) or {}
         trace = {
             "id": qid, "business_id": question.get("business_id"), "question": question.get("question"),

@@ -47,6 +47,19 @@ cubes:
     grain: payment
     columns: [ma_don_hang, ngay_dat, khach_hang, ten_khach_hang, ma_khach_hang, ten_khach_hang_chuan,
               phuong_thuc_thanh_toan, kenh_ban, trang_thai_don, ngay_tra, so_tien]
+  cube_stock:
+    # stock snapshot (báo cáo tồn kho) at the data end, by product: queried as cube_stock_at(day), which has
+    # rows only on the snapshot's day; mat_hang filters it (san_pham as in cube_sales)
+    grain: product
+    state: true
+    columns: [ma_san_pham, ten_san_pham, san_pham, ten_san_pham_chuan, ngay_ton, ton_kho, gia_von_co_ban,
+              gia_tri_ton]
+  cube_stock_units:
+    # the snapshot per (product, big unit): whole big units and the rest in base units; cube_stock_units_at(day)
+    grain: product
+    state: true
+    columns: [ma_san_pham, ten_san_pham, san_pham, ten_san_pham_chuan, ngay_ton, ton_kho, gia_von_co_ban,
+              gia_tri_ton, don_vi_lon, he_so, ton_chan, ton_le]
   cube_debt_state:
     # what is still owed at the end of one day: queried as cube_debt_state_at(day)
     grain: order
@@ -167,6 +180,8 @@ dimensions:
     description: "Kênh bán ghi trên đơn (tại quầy, online, sàn...)."
     synonyms: ["kênh", "kênh bán", "kênh bán hàng", "sàn"]
     column: kenh_ban
+    # codes some exports store; the question says "tại quầy", "qua điện thoại"
+    labels: {store: "Tại quầy", phone: "Điện thoại", zalo_oa: "Zalo OA"}
     requires: [sales_channel]
   nhan_vien:
     cube: cube_sales
@@ -240,6 +255,24 @@ dimensions:
     column: ngay_tra
     grains: [day, week_mon, month, quarter, year]
     requires: [payment_time]
+  thoi_diem_ton:
+    cube: cube_stock
+    description: "Ngày của số tồn (cuối ngày đó)."
+    column: ngay_ton
+    grains: [day]
+    requires: [stock_on_hand]
+  thoi_diem_ton_quy_doi:
+    cube: cube_stock_units
+    description: "Ngày của số tồn theo đơn vị lớn (cuối ngày đó)."
+    column: ngay_ton
+    grains: [day]
+    requires: [stock_on_hand]
+  don_vi_lon:
+    cube: cube_stock_units
+    description: "Đơn vị lớn câu hỏi đếm chẵn (hộp, vỉ, lốc, thùng...): luôn lọc theo đơn vị câu hỏi nêu."
+    synonyms: ["đơn vị lớn", "chẵn"]
+    column: don_vi_lon
+    requires: [stock_on_hand]
   thoi_diem_con_no:
     cube: cube_debt_state
     description: "Ngày tính số còn nợ (đến hết ngày đó)."
@@ -418,6 +451,49 @@ measures:
     rule: {section: "5", anchor: "Giá bán X ngày D",
            expect: ["mot don vi co ban", "truoc chiet khau dong", "ca dong cua don huy"]}
     synonyms: ["giá bán", "bán giá bao nhiêu", "đơn giá"]
+
+  # ---- tồn kho (answer-path 15): state at the end of the snapshot's day (the data end) ----
+  ton_kho:
+    cube: cube_stock
+    description: "Số tồn kho cuối ngày theo đơn vị cơ bản (\"còn bao nhiêu trong kho\", \"tồn kho cuối ngày hôm nay\"); time null hoặc until hôm nay."
+    synonyms: ["tồn kho", "tồn", "còn trong kho", "còn lại trong kho"]
+    agg: sum
+    expr: ton_kho
+    requires: [stock_on_hand]
+    answer: {type: number, round: 2}
+  gia_tri_ton_kho:
+    cube: cube_stock
+    description: "Giá trị hàng tồn kho cuối ngày: tồn từng mặt hàng nhân giá vốn một đơn vị cơ bản trong danh mục, chỉ hàng còn tồn."
+    synonyms: ["giá trị tồn kho", "tiền hàng trong kho", "tiền vốn trong kho"]
+    agg: sum
+    expr: gia_tri_ton
+    requires: [stock_on_hand, cost_per_sale_unit]
+    answer: {type: number, round: 0}
+    rule: {section: "5", anchor: "Giá trị hàng tồn kho", expect: ["het hom nay", "gia von mot don vi co ban", "chi tinh hang con ton"]}
+
+  ton_kho_chan:
+    cube: cube_stock_units
+    description: "Số đơn vị lớn nguyên trong tồn kho cuối ngày (lọc mat_hang và don_vi_lon)."
+    agg: sum
+    expr: ton_chan
+    requires: [stock_on_hand]
+    answer: {type: number, round: 0}
+  ton_kho_le:
+    cube: cube_stock_units
+    description: "Phần lẻ của tồn kho tính bằng đơn vị cơ bản (lọc mat_hang và don_vi_lon)."
+    agg: sum
+    expr: ton_le
+    requires: [stock_on_hand]
+    answer: {type: number, round: 2}
+  ton_kho_theo_don_vi_lon:
+    cube: cube_stock_units
+    description: "Tồn cuối ngày theo đơn vị lớn: [số đơn vị lớn nguyên, số đơn vị cơ bản lẻ] (\"mấy hộp chẵn, mấy viên lẻ\"); filter mat_hang và don_vi_lon là đơn vị lớn câu hỏi nêu."
+    agg: bundle
+    parts: [ton_kho_chan, ton_kho_le]
+    requires: [stock_on_hand]
+    answer: {type: list}
+    synonyms: ["chẵn lẻ", "hộp chẵn", "vỉ chẵn", "đơn vị lớn nguyên"]
+    rule: {section: "5", anchor: "Tồn theo đơn vị lớn", expect: ["list 2 so", "don vi lon nguyen", "don vi co ban le"]}
 
   # ---- công nợ (answer-path 15) ----
   # State measures (cube_debt_state): "đến hết ngày X" is time {kind: until, date: X}; no time label is today.

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "threshold": 0.5,
+  "intercept": 0.8841831119694266,
+  "features": [
+    {
+      "name": "link_score",
+      "weight": 0.658079,
+      "default": 0.0
+    },
+    {
+      "name": "mean_logprob",
+      "weight": 0.747878,
+      "default": 0.0
+    },
+    {
+      "name": "regex_agrees",
+      "weight": 0.367535,
+      "default": 0.0
+    },
+    {
+      "name": "regex_disagrees",
+      "weight": 0.476921,
+      "default": 0.0
+    },
+    {
+      "name": "type=percent",
+      "weight": -0.673879,
+      "default": 0.0
+    },
+    {
+      "name": "type=string",
+      "weight": -0.024882,
+      "default": 0.0
+    },
+    {
+      "name": "type=date",
+      "weight": 0.861768,
+      "default": 0.0
+    },
+    {
+      "name": "type=boolean",
+      "weight": 0.341958,
+      "default": 0.0
+    },
+    {
+      "name": "type=list",
+      "weight": -1.060989,
+      "default": 0.0
+    },
+    {
+      "name": "type=table",
+      "weight": -0.904006,
+      "default": 0.0
+    },
+    {
+      "name": "type=unanswerable",
+      "weight": -1.884183,
+      "default": 0.0
+    }
+  ],
+  "fitted_on": {
+    "eval_run": "data/derived/answer_path_eval/20261113T133915Z-2a2b76ec-full-test-debt",
+    "model": "qwen3-8b (hosted, guided_json, k=1)",
+    "holdout_pa_before": 0.4731,
+    "holdout_pa_after": 0.5376,
+    "ticket": "answer-path 32",
+    "fitted_at": "2026-11-14",
+    "train_questions": 305,
+    "l2": 1.0,
+    "holdout_excluded": true
+  }
+}

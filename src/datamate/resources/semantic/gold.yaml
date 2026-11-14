@@ -222,6 +222,7 @@ tables:
       product_key:          {type: VARCHAR, from: [product_key, product_name], references: gold_product.product_key}
       lot_no:               {type: VARCHAR, required: true}
       lot_quantity:         {type: DOUBLE, required: true, description: in base units}
+      returned_quantity:    {type: DOUBLE, description: "in base units, put back into the lot it was sold from"}
 
   gold_stock_balance:
     grain: stock
