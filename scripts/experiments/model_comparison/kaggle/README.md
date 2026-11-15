@@ -6,7 +6,8 @@ Dev-only. Dùng để thử model trong lúc phát triển, **không** phải đ
 |---|---|---|
 | `01_upload_qwen3_8b_to_kaggle_dataset.ipynb` | Accelerator **None**, Internet **On** | Một lần. Tải từ HF, đẩy lên Kaggle Dataset private. |
 | `02_host_qwen3_8b_ngrok.ipynb` | **GPU T4 x2**, Internet **On**, Add Input dataset ở bước 01 | Mỗi lần cần server. |
-| `03_host_qwen3_5_9b_ngrok.ipynb` | **GPU T4 x2**, Internet **On**, không cần dataset | Thử Qwen3.5-9B. **Chưa chạy thật trên T4**; xem mục dưới. |
+| `03_host_qwen3_5_9b_ngrok.ipynb` | **GPU T4 x2**, Internet **On**, Add Input dataset ở bước 05 (không có thì tự tải từ HF) | Thử Qwen3.5-9B. **Chưa chạy thật trên T4**; xem mục dưới. |
+| `05_upload_qwen3_5_9b_to_kaggle_dataset.ipynb` | Accelerator **None**, Internet **On** | Một lần. Đẩy Qwen3.5-9B (~19 GB, cùng sha với 03) lên dataset private `<username>/qwen3-5-9b`. |
 
 ## Qwen3.5-9B (notebook 03, thử nghiệm)
 

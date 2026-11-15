@@ -6,7 +6,7 @@
 #   python -c "from pathlib import Path; from datamate.engines import weights_sha256; print(weights_sha256(Path('models/<path>')))"
 
 [select]
-answer_model = "qwen3-14b"
+answer_model = "qwen3-8b"
 
 [[model]]
 name = "qwen3-14b"
