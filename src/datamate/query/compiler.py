@@ -175,7 +175,13 @@ def group_key(catalog: MetricCatalog, measure: Measure, group: GroupBy) -> Group
     if name := _name_key(catalog, measure, dim):
         label = (f"COALESCE({label}, (SELECT MIN({dim.cube}.{dim.column}) FROM {dim.cube} WHERE {ALIAS}.{key} IS NULL"
                  f" AND {_norm(f'{dim.cube}.{name}')} = {_norm(f'{ALIAS}.{name}')}))")
-    return GroupKey(label, label, label, False)
+    tie = label
+    if dim.code:
+        tie = f"(SELECT MIN({dim.cube}.{dim.code}) FROM {dim.cube} WHERE {dim.cube}.{key} = {ALIAS}.{key})"
+        if name:
+            tie = (f"COALESCE({tie}, (SELECT MIN({dim.cube}.{dim.code}) FROM {dim.cube} WHERE {ALIAS}.{key} IS NULL"
+                   f" AND {_norm(f'{dim.cube}.{name}')} = {_norm(f'{ALIAS}.{name}')}))")
+    return GroupKey(label, label, tie, False)
 
 
 def _value_filter_sql(catalog: MetricCatalog, measure: Measure, vf: ValueFilter, as_of: dt.date) -> str:

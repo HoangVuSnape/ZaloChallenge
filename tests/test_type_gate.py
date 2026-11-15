@@ -125,6 +125,65 @@ class TestTypeGate(unittest.TestCase):
         self.assertTrue(check_answer_gate("Doanh thu tháng 3 là bao nhiêu?", "number", 0).keep)
         self.assertTrue(check_answer_gate("Có tăng không?", "boolean", False, output="value").keep)
 
+    def test_strips_entity_disambiguation_suffix(self):
+        # ticket 43: strip phone numbers and codes from string, list, table outputs
+        dec_str = check_answer_gate("Khách nào nợ nhiều nhất?", "string", "Cao Long Minh (0321806537)")
+        self.assertTrue(dec_str.keep)
+        self.assertEqual(dec_str.sanitized_value, "Cao Long Minh")
+
+        dec_str2 = check_answer_gate("Ai mua nhiều nhất?", "string", "Hoàng Trung Hương - 0971 618 698")
+        self.assertTrue(dec_str2.keep)
+        self.assertEqual(dec_str2.sanitized_value, "Hoàng Trung Hương")
+
+        raw_list = ["Cao Long Minh (0321806537)", "Ông Quang Hoàng", "Hoàng Trung Hương - 0971 618 698"]
+        dec_list = check_answer_gate("Top 3 khách hàng", "list", raw_list)
+        self.assertTrue(dec_list.keep)
+        self.assertEqual(dec_list.sanitized_value, ["Cao Long Minh", "Ông Quang Hoàng", "Hoàng Trung Hương"])
+
+        raw_table = {
+            "columns": ["khach_hang", "so_tien_no"],
+            "rows": [["Từ Hải Thanh 0359470831", 123000], ["Vũ Khánh Tâm (0914849701)", 101000]],
+        }
+        dec_table = check_answer_gate("Bảng nợ", "table", raw_table)
+        self.assertTrue(dec_table.keep)
+        self.assertEqual(dec_table.sanitized_value, {
+            "columns": ["khach_hang", "so_tien_no"],
+            "rows": [["Từ Hải Thanh", 123000], ["Vũ Khánh Tâm", 101000]],
+        })
+
+    def test_blocks_missing_cost_profit_measure(self):
+        # ticket 45: shop lacks cost / profit measure
+        dec = check_answer_gate(
+            "Cho hỏi tháng 3/2025 cửa hàng lãi gộp bao nhiêu tiền?",
+            "number",
+            233276100,
+            available_measures=["doanh_thu", "so_luong"],
+        )
+        self.assertFalse(dec.keep)
+        self.assertIn("shop_lacks_cost_profit_measure", dec.reason)
+
+    def test_blocks_missing_gender_dimension(self):
+        # ticket 45: shop lacks gender dimension
+        dec = check_answer_gate(
+            "Khách nam mua bao nhiêu tiền trong tháng qua?",
+            "number",
+            50000000,
+            available_dimensions=["khach_hang", "san_pham"],
+        )
+        self.assertFalse(dec.keep)
+        self.assertIn("shop_lacks_gender_dimension", dec.reason)
+
+    def test_blocks_missing_cancel_reason_dimension(self):
+        # ticket 45: shop lacks cancel reason
+        dec = check_answer_gate(
+            "Bao nhiêu đơn bị huỷ vì giao trễ?",
+            "number",
+            12,
+            available_dimensions=["trang_thai_don"],
+        )
+        self.assertFalse(dec.keep)
+        self.assertIn("shop_lacks_cancel_reason_dimension", dec.reason)
+
 
 
 if __name__ == "__main__":

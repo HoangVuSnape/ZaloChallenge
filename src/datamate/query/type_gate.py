@@ -56,6 +56,49 @@ DEBT_PATTERN = re.compile(
     re.I,
 )
 
+COST_PROFIT_PATTERN = re.compile(
+    r'\b(lai gop|loi nhuan|gia von|tien von|nhap binh quan|gia nhap)\b',
+    re.I,
+)
+
+GENDER_PATTERN = re.compile(
+    r'\b(khach nam|khach nu|nam mua|nu mua|gioi tinh|phu nu|dan ong)\b',
+    re.I,
+)
+
+CANCEL_REASON_PATTERN = re.compile(
+    r'\b(ly do huy|ly do tra|vi giao tre|tai sao huy)\b',
+    re.I,
+)
+
+CUSTOMER_GROUP_PATTERN = re.compile(
+    r'\b(nhom than thiet|khach vip|hang khach|phan hang|nhom khach)\b',
+    re.I,
+)
+
+# Regex to strip disambiguation suffixes (phone numbers, IDs) from display names (Rulebook §9, ticket 43)
+_PHONE_OR_CODE_SUFFIX = re.compile(
+    r"\s*(\([\d\s\.\-]+\)|[-\–]\s*[\d\s\.\-]+|\b\d{9,11}\b)\s*$",
+    re.IGNORECASE,
+)
+
+
+def strip_entity_disambiguation(val: Any) -> Any:
+    """Strip phone numbers or ID suffixes appended for entity disambiguation (Rulebook §9, ticket 43)."""
+    if isinstance(val, str):
+        return _PHONE_OR_CODE_SUFFIX.sub("", val).strip()
+    if isinstance(val, list):
+        return [strip_entity_disambiguation(x) if isinstance(x, str) else x for x in val]
+    if isinstance(val, dict) and "rows" in val:
+        return {
+            "columns": val.get("columns"),
+            "rows": [
+                [strip_entity_disambiguation(cell) if isinstance(cell, str) else cell for cell in row]
+                for row in val["rows"]
+            ],
+        }
+    return val
+
 
 def is_subjective_question(question: str) -> bool:
     """Return True if question asks for subjective sentiment/personality (Rulebook §7)."""
@@ -81,6 +124,26 @@ def is_employee_question(question: str) -> bool:
 def is_debt_question(question: str) -> bool:
     """Return True if question asks about debt / loan / credit."""
     return bool(DEBT_PATTERN.search(fold(question)))
+
+
+def is_cost_profit_question(question: str) -> bool:
+    """Return True if question asks for gross profit, cost of goods, or purchase price."""
+    return bool(COST_PROFIT_PATTERN.search(fold(question)))
+
+
+def is_gender_question(question: str) -> bool:
+    """Return True if question asks for customer gender breakdown."""
+    return bool(GENDER_PATTERN.search(fold(question)))
+
+
+def is_cancel_reason_question(question: str) -> bool:
+    """Return True if question asks for cancellation or return reason."""
+    return bool(CANCEL_REASON_PATTERN.search(fold(question)))
+
+
+def is_customer_group_question(question: str) -> bool:
+    """Return True if question asks for customer loyalty group or tier."""
+    return bool(CUSTOMER_GROUP_PATTERN.search(fold(question)))
 
 
 # Outputs that sum or count over a filtered set: an exact 0 there almost always means the filter matched no
@@ -130,13 +193,14 @@ def check_answer_gate(
         sval = str(value).strip()
         if not sval or sval.lower() in ("null", "none"):
             return GateDecision(keep=False, reason="empty_or_null_string")
-        sanitized_val = sval
+        sanitized_val = strip_entity_disambiguation(sval)
 
     if answer_type == "list":
         if not isinstance(value, list) or len(value) == 0:
             return GateDecision(keep=False, reason="empty_or_invalid_list")
         if all(x is None or str(x).strip().lower() in ("null", "none", "") for x in value):
             return GateDecision(keep=False, reason="all_null_list_elements")
+        sanitized_val = strip_entity_disambiguation(value)
 
     if answer_type == "table":
         if not isinstance(value, dict) or "columns" not in value or "rows" not in value:
@@ -147,6 +211,7 @@ def check_answer_gate(
         # Check if entity column (first column in each row) is entirely null or string 'None'
         if all(r[0] is None or str(r[0]).strip().lower() in ("none", "null", "") for r in rows):
             return GateDecision(keep=False, reason="table_entity_all_null")
+        sanitized_val = strip_entity_disambiguation(value)
 
     # 2. Subjective Query Interception (Rulebook §7)
     if is_subjective_question(question):
@@ -179,6 +244,26 @@ def check_answer_gate(
     if is_debt_question(question):
         if available_measures is not None and not any(m in available_measures for m in ("con_no", "tra_no", "no_them", "so_khach_no")):
             return GateDecision(keep=False, reason="shop_lacks_debt_measure")
+
+    # Cost / Profit Measure Check (Ticket 45: Safe Abstain)
+    if is_cost_profit_question(question):
+        if available_measures is not None and not any(m in available_measures for m in ("gia_von", "lai_gop", "loi_nhuan", "gia_nhap", "tien_von")):
+            return GateDecision(keep=False, reason="shop_lacks_cost_profit_measure")
+
+    # Gender Dimension Check (Ticket 45: Safe Abstain)
+    if is_gender_question(question):
+        if available_dimensions is not None and not any(d in available_dimensions for d in ("gioi_tinh", "gender")):
+            return GateDecision(keep=False, reason="shop_lacks_gender_dimension")
+
+    # Cancellation Reason Check (Ticket 45: Safe Abstain)
+    if is_cancel_reason_question(question):
+        if available_dimensions is not None and not any(d in available_dimensions for d in ("ly_do_huy", "ly_do", "cancel_reason")):
+            return GateDecision(keep=False, reason="shop_lacks_cancel_reason_dimension")
+
+    # Customer Group Check (Ticket 45: Safe Abstain)
+    if is_customer_group_question(question):
+        if available_dimensions is not None and not any(d in available_dimensions for d in ("nhom_khach_hang", "nhom_khach", "customer_group")):
+            return GateDecision(keep=False, reason="shop_lacks_customer_group_dimension")
 
     # 4. Type-Agreement Check against question wording
     expected = expected_answer_type(question)

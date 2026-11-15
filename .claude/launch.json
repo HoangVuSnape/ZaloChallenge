@@ -5,8 +5,8 @@
       "name": "tracer-sql-probe",
       "runtimeExecutable": "uv",
       "runtimeArgs": ["run", "python", "scripts/tracer_web.py", "--port", "8765",
-                      "--source", "Câu đúng - shard 2 (Kaggle 1)=data/derived/regression_sets/right_8b_kaggle/shard2:54",
-                      "--source", "Câu đúng - shard 3 (Kaggle 1)=data/derived/regression_sets/right_8b_kaggle/shard3:46"],
+                      "--source", "Public - chạy lại shard 2 (Kaggle 1)=data/derived/public_test_shards_v2/shard2:366",
+                      "--source", "Public - shard 4 (Kaggle 2)=data/derived/public_test_shards_v2/shard4:143"],
       "env": {"PYTHONIOENCODING": "utf-8"},
       "port": 8765
     }

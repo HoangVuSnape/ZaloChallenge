@@ -6,6 +6,16 @@ Dev-only. Dùng để thử model trong lúc phát triển, **không** phải đ
 |---|---|---|
 | `01_upload_qwen3_8b_to_kaggle_dataset.ipynb` | Accelerator **None**, Internet **On** | Một lần. Tải từ HF, đẩy lên Kaggle Dataset private. |
 | `02_host_qwen3_8b_ngrok.ipynb` | **GPU T4 x2**, Internet **On**, Add Input dataset ở bước 01 | Mỗi lần cần server. |
+| `03_host_qwen3_5_9b_ngrok.ipynb` | **GPU T4 x2**, Internet **On**, không cần dataset | Thử Qwen3.5-9B. **Chưa chạy thật trên T4**; xem mục dưới. |
+
+## Qwen3.5-9B (notebook 03, thử nghiệm)
+
+Ticket: `.scratch/answer-path/issues/47-host-qwen3-5-9b-kaggle.md`. Qwen3.5-9B (9,65B tham số, Apache-2.0, HF sha `c2022362…`) có kiến trúc lai Gated DeltaNet + attention nên cần **vLLM ≥ 0.17 (engine V1)**; notebook 02 (vLLM 0.9.2, V0) không load được.
+
+- Tự tải weights từ HF vào `/tmp` (ghim `HF_REVISION`), hoặc dùng dataset Kaggle nào có `model_type == "qwen3_5"`.
+- VRAM đủ trên T4 x2 (~9,7 GB weights/GPU). Rủi ro là kernel Triton trên Turing (sm_75) và fp16; cuối notebook có bảng *Nếu lỗi*.
+- Dùng chung `NGROK_DOMAIN` với 02 thì chỉ chạy một trong hai cùng lúc.
+- Gọi từ máy team: `eval_train ... --endpoint-model qwen3.5-9b --structured structured_outputs` (vLLM mới dùng `structured_outputs` thay `guided_json`; ô test in ra mode đúng).
 
 ## Secrets (Add-ons → Secrets, bật cho từng notebook)
 

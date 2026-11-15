@@ -30,9 +30,11 @@ Chuẩn bị sản phẩm nộp chính thức trước hạn chót 23:59 ngày 1
 | **2** | **[17](issues/17-submission-readiness.md)** | Đóng gói Image & Kiểm tra tính tất định | Build Docker image, chạy `--network none` trên máy GPU, đo giây/câu, nộp thử bài | `ready-for-human` *(hoãn sang 15/11)* |
 | **3** | **[38](issues/38-conservative-calibrator-threshold.md)** | Ngưỡng calibrator thận trọng + tín hiệu câu lạ | Thêm `few_shot_top`; chọn ngưỡng bằng leave-one-business-out theo P25 PA từng shop; sửa default `mean_logprob`. Không cần GPU, chạy song song với 17 | `done` |
 | **4** | **[41](issues/41-zero-answer-gate.md)** | Chặn đáp án tổng bằng 0 | Train: đáp án 0 sai 50/53; chặn ở `value`/`share_of_total`/`having_count`, chừa `compare`. Train PA 0,7323 → 0,7483 | `done` |
-| **5** | **[43](issues/43-entity-name-formatting.md)** | Tên trong đáp án dính mã/SĐT | `list` PA 0,45; bỏ phần `(…)` khi gold dùng tên | `ready-for-agent` |
+| **5** | **[43](issues/43-entity-name-formatting.md)** | Tên trong đáp án dính mã/SĐT | `list`/`table` dính SĐT; bóc đuôi `(...)` theo Rulebook §9, tăng +6đ ròng trên Kaggle | `resolved` ✅ |
 | **6** | **[42](issues/42-dropped-constraint-unanswerable.md)** | Ràng buộc trên thuộc tính thiếu bị bỏ lặng lẽ | 14 câu gold `unanswerable` bị trả số (giới tính, địa chỉ, lý do huỷ, lãi gộp); trường `unmapped` + từ chủ quan | `done` |
 | **7** | **[44](issues/44-unsold-items-count.md)** | Đếm mặt hàng không bán được | Mẫu "mặt hàng ế" (~12 câu train) mà metric query không diễn đạt được; output `unsold_count` | `done` |
+| **8** | **[45](issues/45-missing-attribute-code-gate.md)** | Code Gate chặn thuộc tính thiếu (Safe Abstain) | Chặn lãi gộp, giá vốn, giới tính, lý do hủy, nhóm khách khi shop thiếu; đưa về abstain | `resolved` ✅ |
+| **9** | **[46](issues/46-ranking-tie-breaker.md)** | Tie-breaker chuẩn trong SQL Compiler | Thêm `ORDER BY {measure} DESC, {tie} ASC, {label} ASC` với code của dimension ngoài | `resolved` ✅ |
 
 ---
 
@@ -51,6 +53,7 @@ Chuẩn bị sản phẩm nộp chính thức trước hạn chót 23:59 ngày 1
 | **[24](issues/24-measure-endpoint-latency.md)** | Đo độ trễ endpoint Kaggle | Đã có số đo thực tế từ đợt chạy ticket 31 | `needs-triage` |
 | **[19](issues/19-bounded-repair-loop.md)** | Vòng sửa có giới hạn (sinh lại khi lỗi) | Đã làm R2/R3 (+0,018 PA trên log train) và 1 lượt gọi lại model; lượt gọi lại chưa đo, chờ endpoint | `claimed` |
 | **[39](issues/39-dynamic-sql-probe.md)** | Thử SQL động trên gold (đo trần, `free-stack`) | Spike xong: SQL ≤15B thua metric (14B PA 0,13 vs 0,71); SQL làm kiểm chứng có tín hiệu mạnh; Gemini Flash SQL 0,84 nhưng không nộp được | `done` |
+| **[47](issues/47-host-qwen3-5-9b-kaggle.md)** | Notebook Kaggle host Qwen3.5-9B (vLLM 0.17, T4 x2) | Notebook 03 đã viết, chưa chạy thật; rủi ro kernel GDN trên Turing | `claimed` |
 | **[40](issues/40-sft-dataset-metric-query.md)** | Bộ dữ liệu SFT cho 8B sinh metric query | Sau 16/11: nhãn tự kiểm (2.396 câu) + teacher cho câu thiếu; chia theo shop seed42; không thinking | `ready-for-agent` |
 
 ---
@@ -78,3 +81,5 @@ Chuẩn bị sản phẩm nộp chính thức trước hạn chót 23:59 ngày 1
 - [x] **34**: Đóng gói `few_shot_pool.jsonl` (313 mẫu, chấm dứt zero-shot)
 - [x] **35**: Tái đánh giá Train & Public Shards với bộ gate và few-shot mới
 - [x] **36**: Tinh chỉnh Calibrator & Domain/Shop Gating (lọc bỏ 82 câu lỗi, chặn thảm họa dev_012, PA holdout +0.065)
+
+> **Public test 15/11 (lần 2):** PA **0,335** (lần trước 0,251), Qwen3-8B trên Kaggle với pipeline ticket 19, 38, 41–46. File nộp: `data/derived/public_test_shards_v2/merged_calibrated/submission.jsonl` (637 trả lời, 363 abstain). Điểm public chỉ để theo dõi, không dùng để chỉnh ngưỡng hay luật.
