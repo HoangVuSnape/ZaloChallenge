@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "tracer-sql-probe",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "scripts/tracer_web.py", "--port", "8765",
+                      "--source", "Câu đúng - shard 1=data/derived/regression_sets/right_8b_kaggle/shard1:100",
+                      "--source", "Câu đúng - shard 2=data/derived/regression_sets/right_8b_kaggle/shard2:100"],
+      "env": {"PYTHONIOENCODING": "utf-8"},
+      "port": 8765
+    }
+  ]
+}

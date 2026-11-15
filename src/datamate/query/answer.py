@@ -87,7 +87,7 @@ STAGE_OF_KIND: dict[str, str] = {
     "invalid_query": "model_output", "invalid_time_label": "model_output", "measure_unavailable": "model_output",
     "rule_changed": "rulebook", "rule_missing": "rulebook", "unsupported_answer_type": "rulebook",
     "absence_unverified": "absence", "absence_not_established": "absence",
-    "gate_rejected": "gate",
+    "gate_rejected": "gate", "unmapped_constraint": "gate",
 }
 
 
@@ -159,6 +159,13 @@ def _run(attempt: _Attempt, gold: SmeGold, candidates: list[EntityCandidate], al
         decoded, attempt.repaired = repair_query(decoded)
         query = parse_metric_query(decoded, gold.catalogs.metrics, available, allowed)
         attempt.query = query.to_dict()
+        unmapped = [u.strip() for u in cast(Mapping[str, Any], decoded).get("unmapped") or []
+                    if isinstance(u, str) and u.strip()]
+        if unmapped:
+            # the query drops a constraint of the question: its number answers a wider question (answer-path 42)
+            attempt.query["unmapped"] = unmapped
+            attempt.result = Failure("unmapped_constraint", f"constraints not in the query: {unmapped}")
+            return
         linked = (*query.filters, *((query.compare.member,) if query.compare and query.compare.member else ()))
         scores = [c.score for f in linked for c in candidates if (c.dimension, c.value) == (f.dimension, f.value)]
         attempt.link_score = min(scores, default=1.0)
@@ -189,6 +196,18 @@ def _vote(attempts: list[_Attempt]) -> tuple[_Attempt, float]:
 def _is_model_output_error(attempt: _Attempt) -> bool:
     r = attempt.result
     return isinstance(r, Failure) and not r.data_absence and stage_of(r.kind) == "model_output"
+
+
+def few_shot_top(context_log: Mapping[str, Any] | None) -> float:
+    """Similarity of the closest few-shot example in the prompt: how familiar the question is (answer-path 38).
+
+    On the 3,000 train questions, answers under 0.2 were wrong 19-22% of the time, over 0.6 only 1-3%."""
+    scores: list[float] = []
+    for e in cast(list[Any], (context_log or {}).get("few_shot") or []):
+        score = cast(Mapping[str, Any], e).get("score") if isinstance(e, Mapping) else None
+        if isinstance(score, int | float):
+            scores.append(float(score))
+    return round(max(scores, default=0.0), 4)
 
 
 def repair_prompt(prompt: str, attempt: _Attempt) -> str:
@@ -309,7 +328,8 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
             rounds += 1
             candidates, ctx = setups[winner.variant]
             fix_prompt = repair_prompt(ctx.prompt, winner)
-            _log.info("%s step repair round %d: %s", qid, rounds, winner.result.reason if winner.result else "")
+            _log.info("%s step repair round %d: %s", qid, rounds,
+                      winner.result.reason if isinstance(winner.result, Failure) else "")
             try:
                 (raw, logprob), = _generate(model, [fix_prompt], [decoding_schema(ctx.schema)])
             except Exception as err:  # noqa: BLE001 - keep the first failure; the question abstains as before
@@ -345,6 +365,7 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
             available_measures=gold.available_measures() if hasattr(gold, "available_measures") else None,
             available_dimensions=gold.available_dimensions() if hasattr(gold, "available_dimensions") else None,
             measure=winner.query.get("measure") if isinstance(winner.query, Mapping) else None,
+            output=winner.query.get("output") if isinstance(winner.query, Mapping) else None,
         )
         if not gate.keep:
             answer = Answer("abstain", reason=f"gate_rejected: {gate.reason}")
@@ -376,7 +397,8 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
     log["signals"] = {"k": max(1, k), "variants": len(attempts), "agreement": round(agreement, 4),
                       "link_score": winner.link_score, "mean_logprob": winner.mean_logprob,
                       "answer_type": answer.type, "regex_agrees": shape == 1.0, "regex_disagrees": shape == 0.0,
-                      "repaired": list(winner.repaired), "repair_rounds_used": len(repairs)}
+                      "repaired": list(winner.repaired), "repair_rounds_used": len(repairs),
+                      "few_shot_top": few_shot_top(log.get("context"))}
     if isinstance(result, Executed):
         log["stage"] = "ok"
     elif result.data_absence:

@@ -273,6 +273,7 @@ def calibrate(out: Path, calibrator_path: Path) -> dict[str, Any]:
     Uses each log's ``signals`` and ``question``, as the runtime would have."""
     from datamate.runtime import Calibrator
     from datamate.query.type_gate import check_answer_gate
+    from datamate.query.answer import few_shot_top
 
     cal = Calibrator.load(calibrator_path)
     merged, dest = out / "merged", out / "merged_calibrated"
@@ -281,12 +282,16 @@ def calibrate(out: Path, calibrator_path: Path) -> dict[str, Any]:
     for row in read_jsonl(merged / SUBMISSION):
         log = logs.get(row["id"]) or {}
         signals = log.get("signals")
+        if signals and "few_shot_top" not in signals:      # logs written before answer-path 38
+            signals = {**signals, "few_shot_top": few_shot_top(log.get("context"))}
         question = log.get("question", "")
         mq = log.get("metric_query") or {}
         measure = mq.get("measure") if isinstance(mq, dict) else None
+        output = mq.get("output") if isinstance(mq, dict) else None
         if row.get("type") != "abstain":
             cal_keep = cal.keeps(signals)[0] if signals else True
-            gate = check_answer_gate(question, str(row.get("type")), row.get("answer"), measure=measure)
+            gate = check_answer_gate(question, str(row.get("type")), row.get("answer"), measure=measure,
+                                     output=output)
             if not cal_keep:
                 dropped[str(row.get("type"))] += 1
                 dropped_reasons[f"calibrator_{row.get('type')}"] += 1

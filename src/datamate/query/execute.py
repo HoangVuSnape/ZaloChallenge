@@ -548,6 +548,9 @@ def execute_metric_query(query: MetricQuery | Mapping[str, Any], gold: SmeGold, 
         return Failure("sql_error", str(err), sql, rng)
     if query.output == "having_count":
         return _having(query, rows, rng, sql, rulebook)
+    if query.output == "unsold_count":
+        count = int(rows[0][0]) if rows and rows[0][0] is not None else 0
+        return Executed("number", count, sql, count, rng)
     if query.output == "is_monotonic":
         return _monotonic(query, rows, rng, as_of_date, sql, rulebook)
     if query.output == "series":

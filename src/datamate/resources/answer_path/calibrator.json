@@ -1,69 +1,76 @@
 {
   "version": 1,
-  "threshold": 0.5,
-  "intercept": 0.10696465393751746,
+  "threshold": 0.75,
+  "intercept": -0.19270198524831736,
   "features": [
     {
       "name": "link_score",
-      "weight": 1.319469,
+      "weight": 2.222201,
       "default": 0.0
     },
     {
       "name": "mean_logprob",
-      "weight": 1.213534,
-      "default": 0.0
+      "weight": 3.633951,
+      "default": -0.021468
     },
     {
       "name": "regex_agrees",
-      "weight": 0.544884,
+      "weight": 0.09743,
       "default": 0.0
     },
     {
       "name": "regex_disagrees",
-      "weight": -0.21125,
+      "weight": -0.570014,
       "default": 0.0
     },
     {
       "name": "type=percent",
-      "weight": -0.708428,
+      "weight": -0.223217,
       "default": 0.0
     },
     {
       "name": "type=string",
-      "weight": -0.047494,
+      "weight": -0.994239,
       "default": 0.0
     },
     {
       "name": "type=date",
-      "weight": 1.219813,
+      "weight": 1.597397,
       "default": 0.0
     },
     {
       "name": "type=boolean",
-      "weight": 0.612518,
+      "weight": 0.722761,
       "default": 0.0
     },
     {
       "name": "type=list",
-      "weight": -1.069543,
+      "weight": -1.099121,
       "default": 0.0
     },
     {
       "name": "type=table",
-      "weight": -1.106923,
+      "weight": -0.714018,
       "default": 0.0
     },
     {
       "name": "type=unanswerable",
-      "weight": -1.969207,
+      "weight": -1.504949,
+      "default": 0.0
+    },
+    {
+      "name": "few_shot_top",
+      "weight": 2.313932,
       "default": 0.0
     }
   ],
   "fitted_on": {
-    "eval_run": "data\\derived\\answer_path_eval\\20261113T133915Z-2a2b76ec-full-test-debt",
-    "fitted_at": "2026-11-14",
-    "train_questions": 305,
+    "eval_run": "data\\derived\\train_shards\\merged",
+    "fitted_at": "2026-11-15",
+    "train_questions": 2616,
     "l2": 0.5,
-    "holdout_excluded": true
+    "validation": "leave-one-business-out",
+    "threshold_rule": "max P25 per-shop PA, ties within 0.01 -> higher threshold",
+    "ticket": "answer-path 38"
   }
 }

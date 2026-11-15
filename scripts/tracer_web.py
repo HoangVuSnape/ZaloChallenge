@@ -20,6 +20,33 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 
 
+# The two dashboard panels: (label, log folder or None for the default shard folder, expected question count).
+# Set from --source LABEL=DIR[:N]; defaults keep the old shard1 / shard2 view.
+SOURCES: list[tuple[str, Path | None, int | None]] = [("Shard 1", None, 1500), ("Shard 2", None, 1500)]
+
+
+def parse_source(spec: str) -> tuple[str, Path | None, int | None]:
+    """``LABEL=DIR[:N]``: every question_logs.jsonl under DIR (relative to the repo root), N questions expected.
+
+    DIR may hold ``*`` to merge several runs into one panel, e.g. ``data/derived/answer_path_eval/*-t42-44-s*``."""
+    label, _, rest = spec.partition("=")
+    if not rest:
+        raise argparse.ArgumentTypeError(f"--source needs LABEL=DIR[:N], got {spec!r}")
+    head, sep, tail = rest.rpartition(":")
+    folder, n = (head, tail) if sep and tail.isdigit() else (rest, "")
+    path = Path(folder)
+    return label, path if path.is_absolute() else ROOT / path, int(n) if n else None
+
+
+def find_source_logs(folder: Path) -> list[Path]:
+    if "*" in str(folder):
+        rel = folder.relative_to(ROOT) if folder.is_relative_to(ROOT) else folder
+        folders = [f for f in ROOT.glob(rel.as_posix()) if f.is_dir()]
+    else:
+        folders = [folder]
+    return sorted((log for f in folders for log in f.glob("**/question_logs.jsonl")), key=lambda f: f.stat().st_mtime)
+
+
 def find_shard_logs(shard_name: str) -> list[Path]:
     """Every attempt's question_logs.jsonl of a shard, oldest first (resume runs add new attempts)."""
     base = ROOT / "data" / "derived" / "train_shards" / shard_name
@@ -55,14 +82,20 @@ def load_rows(log_paths: list[Path]) -> list[dict[str, Any]]:
     return list(merged.values())
 
 
+EMPTY_PANEL: dict[str, Any] = {"total": 0, "success": 0, "abstain": 0, "errors": 0, "avg_latency_ms": 0,
+                               "avg_tokens": 0, "endpoint": "", "is_offline": False, "latest_breakdown": None,
+                               "latest_tokens": 0, "latest_budget": 4000, "recent_items": [], "scored": 0,
+                               "pa": None, "baseline_pa": None}
+
+
 def analyze_log_file(log_paths: list[Path]) -> dict[str, Any]:
     if not log_paths:
-        return {"total": 0, "status": "no_data", "items": []}
+        return {**EMPTY_PANEL, "status": "no_data"}
 
     lines = load_rows(log_paths)
 
     if not lines:
-        return {"total": 0, "status": "empty", "items": []}
+        return {**EMPTY_PANEL, "status": "empty"}
 
     total = len(lines)
     success = 0
@@ -95,8 +128,9 @@ def analyze_log_file(log_paths: list[Path]) -> dict[str, Any]:
         latencies.append(model_ms)
         tokens_list.append(tokens)
 
-        # Context breakdown estimation
+        # Context breakdown estimation (a log may give exact parts, e.g. the SQL probe)
         few_shots = ctx.get("few_shot", [])
+        parts = ctx.get("parts") or {}
         few_shot_tokens = len(few_shots) * 450
         rulebook_rows = ctx.get("rulebook_rows", 0)
         rulebook_tokens = rulebook_rows * 130
@@ -104,6 +138,9 @@ def analyze_log_file(log_paths: list[Path]) -> dict[str, Any]:
         q_tokens = max(15, len(q_text) // 3)
         cands = row.get("entity_candidates") or []
         cand_tokens = len(cands) * 25
+        if parts:
+            rulebook_tokens = parts.get("rulebook", 0)
+            q_tokens = parts.get("question", q_tokens)
         system_and_schema = max(200, tokens - (few_shot_tokens + rulebook_tokens + q_tokens + cand_tokens))
         free_space = max(0, budget - tokens)
 
@@ -126,7 +163,9 @@ def analyze_log_file(log_paths: list[Path]) -> dict[str, Any]:
                 "free": {"tokens": free_space, "pct": round(free_space / budget * 100, 1)}
             },
             "answer": row.get("answer"),
-            "metric_query": row.get("metric_query")
+            "metric_query": row.get("metric_query"),
+            "score": row.get("score"),
+            "baseline_score": row.get("baseline_score"),
         })
 
     # Overall counts across ALL lines
@@ -146,6 +185,8 @@ def analyze_log_file(log_paths: list[Path]) -> dict[str, Any]:
 
     # Check if currently failing with offline error
     is_offline = bool(lines and "offline" in (lines[-1].get("reason") or "").lower())
+    scored = [r["score"] for r in lines if isinstance(r.get("score"), int)]
+    base = [r["baseline_score"] for r in lines if isinstance(r.get("baseline_score"), int)]
 
     return {
         "file": log_paths[-1].parent.parent.parent.name,
@@ -161,13 +202,19 @@ def analyze_log_file(log_paths: list[Path]) -> dict[str, Any]:
         "latest_breakdown": latest_item["breakdown"] if latest_item else None,
         "latest_tokens": latest_item["tokens"] if latest_item else 0,
         "latest_budget": latest_item["budget"] if latest_item else 4000,
-        "recent_items": processed_items[:20]
+        "recent_items": processed_items[:20],
+        "scored": len(scored),
+        "pa": round(sum(scored) / len(scored), 3) if scored else None,
+        "baseline_pa": round(sum(base) / len(base), 3) if base else None,
     }
 
 
 def get_dashboard_data() -> dict[str, Any]:
-    s1 = analyze_log_file(find_shard_logs("shard1"))
-    s2 = analyze_log_file(find_shard_logs("shard2"))
+    panels = []
+    for i, (label, folder, expected) in enumerate(SOURCES[:2]):
+        logs = find_source_logs(folder) if folder else find_shard_logs(f"shard{i + 1}")
+        panels.append({**analyze_log_file(logs), "label": label, "expected": expected})
+    s1, s2 = panels
     return {
         "server_time": dt.datetime.now().strftime("%H:%M:%S"),
         "shard1": s1,
@@ -237,7 +284,7 @@ HTML_PAGE = """<!DOCTYPE html>
           <div>
             <div class="flex items-center gap-2">
               <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-              <h2 class="font-bold text-base text-white">Shard 1 (Terminal 1)</h2>
+              <h2 id="s1Title" class="font-bold text-base text-white">Shard 1 (Terminal 1)</h2>
             </div>
             <p id="s1Endpoint" class="text-xs font-mono text-slate-400 truncate max-w-xs mt-0.5">https://...</p>
           </div>
@@ -291,7 +338,7 @@ HTML_PAGE = """<!DOCTYPE html>
           <div>
             <div class="flex items-center gap-2">
               <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-              <h2 class="font-bold text-base text-white">Shard 2 (Terminal 2)</h2>
+              <h2 id="s2Title" class="font-bold text-base text-white">Shard 2 (Terminal 2)</h2>
             </div>
             <p id="s2Endpoint" class="text-xs font-mono text-slate-400 truncate max-w-xs mt-0.5">https://...</p>
           </div>
@@ -362,10 +409,11 @@ HTML_PAGE = """<!DOCTYPE html>
               <th class="py-2.5 px-3 text-right">Tokens</th>
               <th class="py-2.5 px-3 text-right">Thời gian GPU</th>
               <th class="py-2.5 px-3 text-center">Trạng thái</th>
+              <th class="py-2.5 px-3 text-center">Điểm (mốc)</th>
             </tr>
           </thead>
           <tbody id="questionsTable" class="divide-y divide-slate-800/60 font-mono">
-            <tr><td colspan="6" class="text-center py-6 text-slate-500">Đang nạp dữ liệu...</td></tr>
+            <tr><td colspan="7" class="text-center py-6 text-slate-500">Đang nạp dữ liệu...</td></tr>
           </tbody>
         </table>
       </div>
@@ -412,6 +460,18 @@ HTML_PAGE = """<!DOCTYPE html>
       `;
     }
 
+    function totalText(s) {
+      const pa = s.pa === null || s.pa === undefined ? '' : ` · PA ${s.pa}` + (s.baseline_pa === null ? '' : ` (mốc ${s.baseline_pa})`);
+      return (s.expected ? `${s.total} / ${s.expected}` : `${s.total}`) + pa;
+    }
+    function scoreCell(item) {
+      if (item.score === null || item.score === undefined) return '-';
+      const color = item.score > 0 ? 'text-emerald-400' : item.score < 0 ? 'text-red-400' : 'text-slate-400';
+      const fmt = v => v > 0 ? '+1' : v < 0 ? '-1' : '0';
+      const base = item.baseline_score === null || item.baseline_score === undefined ? '' : ` <span class="text-slate-500">(${fmt(item.baseline_score)})</span>`;
+      return `<span class="${color} font-bold">${fmt(item.score)}</span>${base}`;
+    }
+
     function render() {
       if (!globalData) return;
       document.getElementById('syncTime').textContent = globalData.server_time;
@@ -419,7 +479,9 @@ HTML_PAGE = """<!DOCTYPE html>
       // Update Shard 1
       const s1 = globalData.shard1;
       document.getElementById('s1Endpoint').textContent = s1.endpoint || 'chưa có URL';
-      document.getElementById('s1Total').textContent = `${s1.total} / 1500`;
+      document.getElementById('s1Total').textContent = totalText(s1);
+      document.getElementById('s1Title').textContent = s1.label;
+      document.getElementById('tabS1').textContent = s1.label;
       document.getElementById('s1Success').textContent = s1.success;
       document.getElementById('s1Abstain').textContent = s1.abstain;
       document.getElementById('s1Latency').textContent = `${(s1.avg_latency_ms / 1000).toFixed(1)}s`;
@@ -429,7 +491,9 @@ HTML_PAGE = """<!DOCTYPE html>
       // Update Shard 2
       const s2 = globalData.shard2;
       document.getElementById('s2Endpoint').textContent = s2.endpoint || 'chưa có URL';
-      document.getElementById('s2Total').textContent = `${s2.total} / 1500`;
+      document.getElementById('s2Total').textContent = totalText(s2);
+      document.getElementById('s2Title').textContent = s2.label;
+      document.getElementById('tabS2').textContent = s2.label;
       document.getElementById('s2Success').textContent = s2.success;
       document.getElementById('s2Abstain').textContent = `${s2.abstain + s2.errors}`;
       document.getElementById('s2Latency').textContent = `${(s2.avg_latency_ms / 1000).toFixed(1)}s`;
@@ -454,7 +518,7 @@ HTML_PAGE = """<!DOCTYPE html>
       const activeShard = activeTab === 'shard1' ? s1 : s2;
       const tbody = document.getElementById('questionsTable');
       if (!activeShard.recent_items || activeShard.recent_items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-6 text-slate-500">Chưa có dữ liệu</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-6 text-slate-500">Chưa có dữ liệu</td></tr>';
         return;
       }
 
@@ -471,6 +535,7 @@ HTML_PAGE = """<!DOCTYPE html>
             <td class="py-2.5 px-3 text-right text-slate-300 font-medium">${item.tokens}</td>
             <td class="py-2.5 px-3 text-right text-blue-400">${(item.model_ms / 1000).toFixed(1)}s</td>
             <td class="py-2.5 px-3 text-center"><span class="badge ${badgeClass}">${item.status}</span></td>
+            <td class="py-2.5 px-3 text-center">${scoreCell(item)}</td>
           </tr>
         `;
       }).join('');
@@ -520,7 +585,11 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description="DataMate Live Tracing Web Dashboard")
     parser.add_argument("--port", type=int, default=8765, help="Port to listen on (default: 8765)")
+    parser.add_argument("--source", type=parse_source, action="append", default=[],
+                        help="LABEL=DIR[:N] for a panel (up to 2), e.g. 'SQL probe=data/derived/sql_probe:100'")
     args = parser.parse_args()
+    for i, src in enumerate(args.source[:2]):
+        SOURCES[i] = src
 
     server_address = ("", args.port)
     httpd = socketserver.TCPServer(server_address, DashboardHandler)

@@ -1,7 +1,7 @@
 # 38: Đặt ngưỡng calibrator thận trọng hơn, chọn theo shop bị giữ lại
 
 **Type:** task
-**Status:** ready-for-agent
+**Status:** done
 **Blocked by:** 36 (đã resolved)
 **Effort:** S (chỉ chạy script trên log có sẵn, không cần GPU)
 
@@ -42,3 +42,20 @@ Bằng chứng ngưỡng 0.5 quá lạc quan khi đổi miền:
 ## Comments
 
 - 2026-11-14: Mở ticket từ việc đọc lại `docs/research/` (07 §10.2 D7, 01 §5.2) và `calibrator.json` hiện tại.
+
+- 2026-11-15: **thêm tín hiệu độ lạ của câu hỏi.**
+  - `few_shot_top` là độ giống của few-shot gần nhất trong prompt. Trên 3.000 câu train: dưới 0,2 thì PA 0,36 và 19–22% câu đã trả lời bị sai; trên 0,6 thì PA 0,92–0,97 và chỉ 1–3% sai.
+  - Calibrator cũ không có tín hiệu này. Private có ngành mới nên sẽ rơi vào vùng câu lạ nhiều hơn.
+  - Làm:
+    - ghi `signals.few_shot_top` trong `answer_question`;
+    - fit lại trên lượt train 3.000 câu, xác suất out-of-fold theo shop (bước 1–3 ở trên);
+    - so với calibrator cũ trên cùng các fold.
+
+- 2026-11-15: **đã làm.**
+  - `refit_calibrator.py`: xác suất out-of-fold theo shop, quét ngưỡng 0,50–0,80, chọn theo luật P25 PA từng shop.
+  - Ngưỡng chọn được: **0,75**. Có `few_shot_top`; mặc định `mean_logprob` = −0,021.
+  - Train OOF: PA 0,7493 so với 0,7487 của calibrator cũ; câu sai 140 so với 149.
+  - Vùng câu lạ (`few_shot_top` < 0,2): câu sai 62 → 37.
+  - Calibrator cũ chặn mọi đáp án `unanswerable`; calibrator mới giữ lại 15/69 câu, cả 15 đều đúng.
+  - Đã đóng gói vào `src/datamate/resources/answer_path/calibrator.json`; test ở `tests/test_packaged_calibrator.py`.
+- Đo bằng Qwen3-14B (OpenRouter) với pipeline mới trên 239 câu train (`data/derived/ticket42_44_probe`, các run `answer_path_eval/*-t42-44-s*`), so với lượt 8B cũ trên cùng câu. Nhóm gold `unanswerable` (70 câu): PA −0,20 → **+0,20** (đúng 15, sai 1).

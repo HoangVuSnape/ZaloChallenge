@@ -55,6 +55,7 @@ class TestTypeGate(unittest.TestCase):
         self.assertFalse(check_answer_gate("Ai là thợ nhiệt tình nhất trong cửa hàng?", "string", "Nguyễn Văn A").keep)
         self.assertFalse(check_answer_gate("Khách hàng nào khó tính nhất?", "string", "Trần Thị B").keep)
         self.assertFalse(check_answer_gate("Nhân viên nào chăm chỉ nhất tháng qua?", "string", "Lê Văn C").keep)
+        self.assertFalse(check_answer_gate("Ai trong cửa hàng đc khách quý mến nhất?", "string", "khac").keep)
         # warehouse calculation should not trigger subjective check
         self.assertTrue(check_answer_gate("Hàng tồn trong kho tính theo giá vốn là bao nhiêu?", "number", 50000000).keep)
 
@@ -106,6 +107,23 @@ class TestTypeGate(unittest.TestCase):
         )
         self.assertFalse(dec.keep)
         self.assertIn("shop_lacks_debt_measure", dec.reason)
+
+    def test_blocks_zero_total_on_filtered_sums_and_shares(self):
+        # answer-path 41: a 0 from a filtered sum / share / count means the filter matched nothing
+        for output, atype in (("value", "number"), ("share_of_total", "percent"), ("having_count", "number")):
+            with self.subTest(output=output):
+                dec = check_answer_gate("Tháng 1/2025 bán được bao nhiêu viên Gofen 400?", atype, 0, output=output)
+                self.assertFalse(dec.keep)
+                self.assertIn("zero_total", dec.reason or "")
+        self.assertFalse(check_answer_gate("Doanh thu đơn bán qua điện thoại?", "number", 0.0, output="value").keep)
+
+    def test_keeps_zero_change_nonzero_values_and_unknown_output(self):
+        self.assertTrue(check_answer_gate("Tuần này so tuần trước tăng bao nhiêu %?", "percent", 0,
+                                          output="compare").keep)
+        self.assertTrue(check_answer_gate("Doanh thu tháng 3 là bao nhiêu?", "number", 1, output="value").keep)
+        # callers that do not pass the output keep the old behaviour
+        self.assertTrue(check_answer_gate("Doanh thu tháng 3 là bao nhiêu?", "number", 0).keep)
+        self.assertTrue(check_answer_gate("Có tăng không?", "boolean", False, output="value").keep)
 
 
 

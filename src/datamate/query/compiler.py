@@ -210,7 +210,9 @@ def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | N
 
     ``value`` (and the sides of ``compare`` / ``share_of_total``, compiled as ``value``): one row ``value``.
     ``top_k`` / ``argmax`` / ``argmin``: ranked rows ``label, value, tie``. ``having_count``: one row
-    ``hits, members``. ``is_monotonic``, ``series``: rows ``label, value`` in time order.
+    ``hits, members``. ``is_monotonic``, ``series``: rows ``label, value`` in time order. ``unsold_count``:
+    one row ``value``, the members of the group-by dimension seen in the data up to ``as_of`` (any order
+    status, the dimension's exclusions and the query filters applied) whose measure in the period is not > 0.
     """
     measure = catalog.measures[query.measure]
     where = _where(catalog, query, measure, rng, as_of)
@@ -223,6 +225,8 @@ def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | N
     where.append(f"{g.key} IS NOT NULL")
     if query.group_by.dimension:
         where += exclusions(catalog, catalog.dimensions[query.group_by.dimension], as_of)
+    if query.output == "unsold_count":
+        return _unsold_count(catalog, query, measure, g, where, value, source, as_of)
     groups = (f"SELECT {g.label} AS label, {value} AS value, {g.tie} AS tie FROM {source} "
               f"WHERE {' AND '.join(where)} GROUP BY {g.key} HAVING {value} IS NOT NULL")
     if query.output == "having_count":
@@ -235,6 +239,19 @@ def compile_query(catalog: MetricCatalog, query: MetricQuery, rng: DateRange | N
     direction = "ASC" if query.output == "argmin" else "DESC"
     limit = query.k if query.output == "top_k" else 1
     return f"{groups} ORDER BY value {direction}, tie ASC, label ASC LIMIT {limit}"
+
+
+def _unsold_count(catalog: MetricCatalog, query: MetricQuery, measure: Measure, g: GroupKey, where: list[str],
+                  value: str, source: str, as_of: dt.date) -> str:
+    assert query.group_by is not None and query.group_by.dimension is not None
+    sold = f"SELECT {g.key} AS key FROM {source} WHERE {' AND '.join(where)} GROUP BY {g.key} HAVING {value} > 0"
+    seen = [f"{g.key} IS NOT NULL", *exclusions(catalog, catalog.dimensions[query.group_by.dimension], as_of),
+            *(filter_sql(catalog, measure, f) for f in query.filters)]
+    if column := time_column(catalog, measure.cube):
+        seen.append(f"{column} <= {_lit(as_of)}")      # rulebook: records after today have not happened yet
+    universe = f"SELECT DISTINCT {g.key} AS key FROM {catalog.cubes[measure.cube].name} AS {ALIAS} WHERE {' AND '.join(seen)}"
+    return (f"SELECT COUNT(*) AS value FROM ({universe}) AS u "
+            f"WHERE u.key NOT IN (SELECT key FROM ({sold}) AS s WHERE key IS NOT NULL)")
 
 
 def compile_measure(catalog: MetricCatalog, measure: Measure, rng: DateRange | None, as_of: dt.date) -> str:

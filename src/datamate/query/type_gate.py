@@ -31,6 +31,8 @@ SUBJECTIVE_PATTERNS = (
     re.compile(r'\b(uy tin nhat|tiem nang nhat)\b', re.I),
     re.compile(r'\b(so thich|chieu cao|can nang|ngoai hinh|tinh cach)\b', re.I),
     re.compile(r'\b(yeu thich nhat|thich nhat)\b', re.I),
+    # being liked or pleasant is not in any sales file (answer-path 42: "Ai được khách quý mến nhất?")
+    re.compile(r'\b(quy men|yeu men|duoc long|de men|hop tinh|vui tinh|tot bung|dep nhat|xinh nhat)\b', re.I),
 )
 
 MONEY_PATTERN = re.compile(
@@ -81,6 +83,12 @@ def is_debt_question(question: str) -> bool:
     return bool(DEBT_PATTERN.search(fold(question)))
 
 
+# Outputs that sum or count over a filtered set: an exact 0 there almost always means the filter matched no
+# row (a missed or wrong entity, a value or attribute the shop does not have), not a true zero. On the 3,000
+# train questions 49 such zeros were wrong and 1 right (answer-path 41). A change (`compare`) of 0 is legitimate.
+ZERO_SUSPECT_OUTPUTS = frozenset({"value", "share_of_total", "having_count"})
+
+
 @dataclass(frozen=True, slots=True)
 class GateDecision:
     keep: bool
@@ -96,6 +104,7 @@ def check_answer_gate(
     available_measures: Sequence[str] | None = None,
     available_dimensions: Sequence[str] | None = None,
     measure: str | None = None,
+    output: str | None = None,
 ) -> GateDecision:
     """Evaluate whether an answer passes the type agreement, sanity, and domain capability checks.
 
@@ -111,6 +120,10 @@ def check_answer_gate(
 
     if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
         return GateDecision(keep=False, reason="nan_or_inf_value")
+
+    if (output in ZERO_SUSPECT_OUTPUTS and answer_type in ("number", "percent")
+            and isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0):
+        return GateDecision(keep=False, reason=f"zero_total: {output} is 0, the filter likely matched nothing")
 
     sanitized_val = value
     if answer_type == "string":

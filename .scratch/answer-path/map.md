@@ -28,7 +28,11 @@ Chuẩn bị sản phẩm nộp chính thức trước hạn chót 23:59 ngày 1
 |---|---|---|---|---|
 | **1** | **[11](issues/11-model-runtime-loop.md)** | Nối Model thật & Runtime loop offline | Tải weights Qwen3-8B, điền sha256/revision trong `manifest.toml`, verify khởi động | `claimed` |
 | **2** | **[17](issues/17-submission-readiness.md)** | Đóng gói Image & Kiểm tra tính tất định | Build Docker image, chạy `--network none` trên máy GPU, đo giây/câu, nộp thử bài | `ready-for-human` *(hoãn sang 15/11)* |
-| **3** | **[38](issues/38-conservative-calibrator-threshold.md)** | Ngưỡng calibrator thận trọng | Chọn ngưỡng bằng leave-one-business-out theo P25 PA từng shop; sửa default `mean_logprob`. Không cần GPU, chạy song song với 17 | `ready-for-agent` |
+| **3** | **[38](issues/38-conservative-calibrator-threshold.md)** | Ngưỡng calibrator thận trọng + tín hiệu câu lạ | Thêm `few_shot_top`; chọn ngưỡng bằng leave-one-business-out theo P25 PA từng shop; sửa default `mean_logprob`. Không cần GPU, chạy song song với 17 | `done` |
+| **4** | **[41](issues/41-zero-answer-gate.md)** | Chặn đáp án tổng bằng 0 | Train: đáp án 0 sai 50/53; chặn ở `value`/`share_of_total`/`having_count`, chừa `compare`. Train PA 0,7323 → 0,7483 | `done` |
+| **5** | **[43](issues/43-entity-name-formatting.md)** | Tên trong đáp án dính mã/SĐT | `list` PA 0,45; bỏ phần `(…)` khi gold dùng tên | `ready-for-agent` |
+| **6** | **[42](issues/42-dropped-constraint-unanswerable.md)** | Ràng buộc trên thuộc tính thiếu bị bỏ lặng lẽ | 14 câu gold `unanswerable` bị trả số (giới tính, địa chỉ, lý do huỷ, lãi gộp); trường `unmapped` + từ chủ quan | `done` |
+| **7** | **[44](issues/44-unsold-items-count.md)** | Đếm mặt hàng không bán được | Mẫu "mặt hàng ế" (~12 câu train) mà metric query không diễn đạt được; output `unsold_count` | `done` |
 
 ---
 
@@ -41,11 +45,13 @@ Chuẩn bị sản phẩm nộp chính thức trước hạn chót 23:59 ngày 1
 | **[15](issues/15-stock-debt-purchase-measures.md)** | Measure tồn kho, công nợ, giá | Chặn bởi `gold-cleaning` (chưa có bảng gold); cố làm dễ sinh lỗi −1 điểm | `claimed` (abstain) |
 | **[28](issues/28-data-absent-false-negatives.md)** | Trả unanswerable vì gold thiếu bảng | Thuộc phạm vi của ticket 15; an toàn nhất là duy trì abstain | `claimed` *(sửa phần thuốc)* |
 | **[18](issues/18-entity-linking-recall.md)** | Recall entity linking từ mượn/viết tắt | Dễ gây false-positive (khớp nhầm tên); rủi ro sai bị phạt −1 | `ready-for-agent` |
-| **[19](issues/19-bounded-repair-loop.md)** | Vòng sửa có giới hạn (sinh lại khi lỗi) | Chi phí latency cao, phức tạp hóa vòng runtime | `needs-triage` |
 | **[20](issues/20-multi-measure-and-set-operators.md)** | IR cho câu nhiều số, measure ghép | Biên độ câu ít (< 2%), chi phí dev lớn | `needs-triage` |
 | **[21](issues/21-rule-drift-detection.md)** | Phát hiện rulebook đổi nghĩa | Chưa cần thiết cho train/public test | `needs-triage` |
 | **[22](issues/22-unseen-industry-validation.md)** | Validation mô phỏng ngành chưa thấy | Nhiệm vụ validation dài hạn | `needs-triage` |
 | **[24](issues/24-measure-endpoint-latency.md)** | Đo độ trễ endpoint Kaggle | Đã có số đo thực tế từ đợt chạy ticket 31 | `needs-triage` |
+| **[19](issues/19-bounded-repair-loop.md)** | Vòng sửa có giới hạn (sinh lại khi lỗi) | Đã làm R2/R3 (+0,018 PA trên log train) và 1 lượt gọi lại model; lượt gọi lại chưa đo, chờ endpoint | `claimed` |
+| **[39](issues/39-dynamic-sql-probe.md)** | Thử SQL động trên gold (đo trần, `free-stack`) | Spike xong: SQL ≤15B thua metric (14B PA 0,13 vs 0,71); SQL làm kiểm chứng có tín hiệu mạnh; Gemini Flash SQL 0,84 nhưng không nộp được | `done` |
+| **[40](issues/40-sft-dataset-metric-query.md)** | Bộ dữ liệu SFT cho 8B sinh metric query | Sau 16/11: nhãn tự kiểm (2.396 câu) + teacher cho câu thiếu; chia theo shop seed42; không thinking | `ready-for-agent` |
 
 ---
 

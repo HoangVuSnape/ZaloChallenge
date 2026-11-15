@@ -199,6 +199,8 @@ def _example_text(example: FewShotExample, reasoning_max_chars: int) -> str:
     query |= {k: v for k, v in example.query.items() if k not in query}
     if isinstance(query.get("reasoning"), str):
         query["reasoning"] = query["reasoning"][:reasoning_max_chars]
+    if query.get("output") != UNANSWERABLE:
+        query.setdefault("unmapped", [])          # pool examples predate the field (answer-path 42)
     return f"Câu hỏi: {example.question}\nJSON: {json.dumps(query, ensure_ascii=False, separators=(',', ':'))}"
 
 
@@ -271,10 +273,10 @@ INSTRUCTION = (
     "- output: value (một số), top_k/argmax/argmin (xếp hạng theo group_by; hỏi một đối tượng \"… nhất là "
     "gì / nào / ai\" → argmax, hỏi nhiều đối tượng hoặc \"top N\", \"liệt kê N\" → top_k), compare (hai kỳ hoặc hai thành "
     "viên: difference, pct_change, ratio, which_higher, is_higher), share_of_total (tỉ trọng của filter trên "
-    "tổng: \"X chiếm bao nhiêu %\", \"tỉ trọng của X\", \"phần của X trong tổng\"; không phải tỉ lệ huỷ), having_count (đếm thành viên đạt ngưỡng; as_share cho tỉ lệ), is_monotonic (tăng/giảm đều theo "
+    "tổng: \"X chiếm bao nhiêu %\", \"tỉ trọng của X\", \"phần của X trong tổng\"; không phải tỉ lệ huỷ), having_count (đếm thành viên đạt ngưỡng; as_share cho tỉ lệ), unsold_count (đếm thành viên không phát sinh gì trong kỳ: \"mấy mặt hàng ế, không bán được cái nào\" → measure so_luong_ban, group_by {dimension mat_hang}), is_monotonic (tăng/giảm đều theo "
     "time_grain), series (giá trị từng kỳ, cũ trước mới sau: \"doanh thu từng tháng, tháng 2 đến tháng 4\" → "
     "group_by {time_grain month}, time phủ đủ các tháng).\n"
-    "- group_by chỉ đi với top_k, argmax, argmin, having_count, is_monotonic, series; value, compare, "
+    "- group_by chỉ đi với top_k, argmax, argmin, having_count, unsold_count, is_monotonic, series; value, compare, "
     "share_of_total luôn có group_by null.\n"
     "- time: thời gian tương đối giữ ở dạng nhãn, không tự đổi ra ngày: hôm nay → today; hôm qua, bữa qua → "
     "yesterday; tuần này / tuần trước, tuần rồi → this_week / last_week; tháng này / tháng trước → this_month "
@@ -290,9 +292,13 @@ INSTRUCTION = (
     "- số còn lại tại một ngày (còn nợ, số khách còn nợ, tuổi nợ \"đến hết ngày X\"): time {kind until, date X}; "
     "không nêu ngày thì time null (tính đến hôm nay). Nợ thêm, trả nợ, thu nợ trong tháng là số trong kỳ: "
     "time là kỳ đó.\n"
+    "- unmapped: viết sau cùng. Đối chiếu lại câu hỏi với các trường đã điền, liệt kê nguyên văn cụm từ nào "
+    "thu hẹp câu hỏi (thuộc tính khách như nam/nữ/địa chỉ, lý do huỷ, điều kiện, đối tượng) mà không trường "
+    "nào thể hiện được. Mọi điều kiện đã nằm trong measure/filters/value_filters/time/group_by thì để []. "
+    "Không liệt kê cụm chỉ chính cửa hàng (cửa hàng, nhà thuốc, quán, tiệm) hay mốc thời gian đã nằm trong time.\n"
     "Dạng JSON (metric query): {\"reasoning\":\"...\",\"output\":\"value\",\"measure\":\"doanh_thu\","
     "\"filters\":[],\"value_filters\":[],\"time\":{\"kind\":\"month\",\"month\":4,\"year\":2026},"
-    "\"group_by\":null,\"k\":null,\"compare\":null,\"having\":null,\"trend\":null}"
+    "\"group_by\":null,\"k\":null,\"compare\":null,\"having\":null,\"trend\":null,\"unmapped\":[]}"
 )
 
 

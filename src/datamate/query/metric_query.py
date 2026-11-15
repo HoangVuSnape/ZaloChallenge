@@ -15,7 +15,7 @@ from typing import Any, cast
 from datamate.semantic.metadata import MetricCatalog
 
 OUTPUTS = ("value", "top_k", "argmax", "argmin", "compare", "share_of_total", "having_count", "is_monotonic",
-           "series")
+           "series", "unsold_count")
 # The model's other answer: the shop does not record what the question needs (rulebook §7). It names
 # the concepts; code decides whether data absence is established (``semantic.absence``).
 UNANSWERABLE = "unanswerable"
@@ -23,7 +23,11 @@ UNANSWERABLE = "unanswerable"
 # ``reasoning`` in both answer shapes (query and absence claim), so writing the ``output`` key does not
 # commit the model to either: the value it picks (an output kind or ``unanswerable``) does.
 QUERY_KEYS = ("reasoning", "output", "measure", "filters", "value_filters", "time", "group_by", "k",
-              "compare", "having", "trend")
+              "compare", "having", "trend", "unmapped")
+# Last key (answer-path 42): phrases of the question that narrow it (an attribute, a reason, a condition) but
+# that no field above expresses. Written after every field, so the model checks the question against them;
+# a non-empty list means the query answers a wider question than asked, and the answer path abstains.
+UNMAPPED_MAX_ITEMS = 5
 GROUP_TIME_GRAINS = ("day", "week_mon", "month")
 COMPARE_OPS = ("difference", "pct_change", "ratio", "which_higher", "is_higher")
 NUMERIC_COMPARE_OPS = frozenset({"difference", "pct_change", "ratio"})
@@ -41,7 +45,7 @@ _OUTPUT_NEEDS: dict[str, frozenset[str]] = {
     "value": frozenset(), "top_k": frozenset({"group_by", "k"}), "argmax": frozenset({"group_by"}),
     "argmin": frozenset({"group_by"}), "compare": frozenset({"compare"}), "share_of_total": frozenset(),
     "having_count": frozenset({"group_by", "having"}), "is_monotonic": frozenset({"group_by", "trend"}),
-    "series": frozenset({"group_by"}),
+    "series": frozenset({"group_by"}), "unsold_count": frozenset({"group_by"}),
 }
 
 # Time label kinds -> (required fields, optional fields). Absolute kinds come first; the relative
@@ -411,6 +415,14 @@ def _check_combination(q: MetricQuery, catalog: MetricCatalog) -> None:
             raise QueryError("invalid_query", "share_of_total needs a filter or value filter for its numerator")
         if not additive:
             raise QueryError("invalid_query", f"share_of_total needs an additive measure, not {q.measure!r}")
+    if q.output == "unsold_count":
+        # members of a dimension with nothing of the measure in the period ("mặt hàng ế", answer-path 44)
+        if q.group_by is None or q.group_by.dimension is None:
+            raise QueryError("invalid_query", "unsold_count needs group_by.dimension (e.g. mat_hang)")
+        if q.time is None:
+            raise QueryError("invalid_query", "unsold_count needs the period in time")
+        if q.value_filters:
+            raise QueryError("invalid_query", "unsold_count takes no value_filters")
     if q.output in ("is_monotonic", "series"):
         if q.group_by is None or q.group_by.time_grain is None:
             raise QueryError("invalid_query", f"{q.output} needs group_by.time_grain")
@@ -472,7 +484,35 @@ def repair_query(value: object) -> tuple[Any, tuple[str, ...]]:
             q["having"] = {"op": vf["op"], "threshold": vf.get("value"), "as_share": False}
             q["value_filters"] = []
             notes.append("value_filter_to_having")
+    if _zero_members_to_unsold(q):
+        notes.append("zero_to_unsold")
     return (q, tuple(notes)) if notes else (value, ())
+
+
+def _is_zero_condition(op: object, number: object) -> bool:
+    return op in ("=", "<=") and isinstance(number, int | float) and not isinstance(number, bool) and number == 0
+
+
+def _zero_members_to_unsold(q: dict[str, Any]) -> bool:
+    """``zero_to_unsold`` (answer-path 44): members of a dimension whose measure is 0 in the period, written as
+    ``having = 0`` or a value filter ``= 0`` on the query's own measure, is ``unsold_count``. Members without a
+    sale have no row, so ``having_count`` can never count them; the zero condition itself is dropped."""
+    group = q.get("group_by")
+    if q.get("output") not in ("having_count", "unsold_count") or not isinstance(group, Mapping) \
+            or cast(Mapping[str, Any], group).get("dimension") is None:
+        return False
+    having = q.get("having")
+    zero_having = isinstance(having, Mapping) and _is_zero_condition(
+        cast(Mapping[str, Any], having).get("op"), cast(Mapping[str, Any], having).get("threshold"))
+    vfs = [v for v in cast(list[Any], q.get("value_filters") or []) if isinstance(v, Mapping)]
+    zero_vfs = [v for v in vfs if cast(Mapping[str, Any], v).get("measure") == q.get("measure")
+                and _is_zero_condition(cast(Mapping[str, Any], v).get("op"), cast(Mapping[str, Any], v).get("value"))]
+    if not (zero_having or zero_vfs) or (having is not None and not zero_having):
+        return False
+    q["output"] = "unsold_count"
+    q["having"] = None
+    q["value_filters"] = [v for v in vfs if v not in zero_vfs]
+    return True
 
 
 def output_rules(output: str) -> str:
@@ -498,12 +538,16 @@ def parse_metric_query(value: object, catalog: MetricCatalog, available: Iterabl
     raw: Mapping[str, Any] = value  # pyright: ignore[reportUnknownVariableType]
     dims: Mapping[str, Iterable[str]] = dimension_values or {}
     allowed = {"reasoning", "measure", "time", "output", "filters", "group_by", "k",
-               "compare", "having", "trend", "value_filters"}
+               "compare", "having", "trend", "value_filters", "unmapped"}
     if extra := set(raw) - allowed:
         raise QueryError("invalid_query", f"unexpected fields {sorted(extra)}")
     for key in ("reasoning", "measure", "output"):
         if not isinstance(raw.get(key), str):
             raise QueryError("invalid_query", f"{key} must be a string")
+    unmapped = raw.get("unmapped")
+    if unmapped is not None and (not isinstance(unmapped, list)
+                                 or not all(isinstance(u, str) for u in cast(list[Any], unmapped))):
+        raise QueryError("invalid_query", "unmapped must be a list of strings")
     measure: str = raw["measure"]
     if measure not in catalog.measures:
         raise QueryError("invalid_query", f"unknown measure {measure!r}")
@@ -579,6 +623,8 @@ def metric_query_schema(available: Iterable[str], dimension_values: Mapping[str,
             "compare": {"anyOf": [{"type": "null"}, compare]},
             "having": {"anyOf": [{"type": "null"}, having]},
             "trend": {"anyOf": [{"type": "null"}, {"enum": list(TRENDS)}]},
+            "unmapped": {"type": "array", "maxItems": UNMAPPED_MAX_ITEMS,
+                         "items": {"type": "string", "maxLength": 80}},
         },
         "required": list(QUERY_KEYS),
         "additionalProperties": False,
