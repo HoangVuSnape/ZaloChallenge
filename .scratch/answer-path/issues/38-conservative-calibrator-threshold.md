@@ -59,3 +59,11 @@ Bằng chứng ngưỡng 0.5 quá lạc quan khi đổi miền:
   - Calibrator cũ chặn mọi đáp án `unanswerable`; calibrator mới giữ lại 15/69 câu, cả 15 đều đúng.
   - Đã đóng gói vào `src/datamate/resources/answer_path/calibrator.json`; test ở `tests/test_packaged_calibrator.py`.
 - Đo bằng Qwen3-14B (OpenRouter) với pipeline mới trên 239 câu train (`data/derived/ticket42_44_probe`, các run `answer_path_eval/*-t42-44-s*`), so với lượt 8B cũ trên cùng câu. Nhóm gold `unanswerable` (70 câu): PA −0,20 → **+0,20** (đúng 15, sai 1).
+
+- 2026-11-15: **đo hồi quy trên Kaggle** (Qwen3-8B, code mới, `data/derived/regression_sets/`).
+  - 199 câu từng sai: đúng 29 / sai 104 / abstain 66 → +124 điểm.
+  - Mẫu 200 câu từng đúng: đúng 194 / sai 0 / abstain 6 → ngoại suy −72 trên 2.396 câu.
+  - **Ròng ước tính +52 điểm, PA 0,7323 → khoảng 0,750** (chưa tính 405 câu abstain cũ).
+  - Ngưỡng calibrator: hạ 0,75 → 0,6 thì ở 199 câu từng sai thêm 6 câu được trả lời (−2 điểm), ở 200 câu từng đúng lấy lại 2 câu (khoảng +24 khi quy ra 2.396 câu). Ngoại suy từ 2 câu nên nhiễu lớn. Giữ 0,75 theo luật đã chốt, vì mục đích là chống lệch miền ở private; chỉ đổi khi người dùng quyết.
+
+- 2026-11-15: **người dùng chốt giữ ngưỡng 0,75.** Không đổi `calibrator.json`.

@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DataMate · Tổng kết Kết quả Ngày 15/11/2026</title>
+<style>
+:root{
+  --bg:#f8fafc; --surface:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0;
+  --accent:#0284c7; --accent-soft:#e0f2fe; --success:#16a34a; --success-soft:#dcfce7;
+  --warn:#d97706; --warn-soft:#fef3c7; --danger:#dc2626; --danger-soft:#fee2e2;
+  --purple:#7c3aed; --purple-soft:#ede9fe;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0b0f19; --surface:#111827; --ink:#f1f5f9; --muted:#94a3b8; --line:#1f2937;
+    --accent:#38bdf8; --accent-soft:#082f49; --success:#4ade80; --success-soft:#052e16;
+    --warn:#fbbf24; --warn-soft:#451a03; --danger:#f87171; --danger-soft:#450a0a;
+    --purple:#a78bfa; --purple-soft:#2e1065;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px 60px;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.5}
+.container{max-width:1160px;margin:0 auto;display:flex;flex-direction:column;gap:24px}
+header{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:24px;box-shadow:0 1px 3px rgba(0,0,0,0.05)}
+.badge{display:inline-block;padding:3px 10px;font-size:12px;font-weight:600;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-bottom:8px}
+h1{margin:4px 0 8px;font-size:26px;font-weight:800;letter-spacing:-0.02em}
+.subhead{color:var(--muted);font-size:15px;margin:0}
+
+/* Stat Grid */
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.stat-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:6px}
+.stat-val{font-size:32px;font-weight:800;letter-spacing:-0.03em}
+.stat-val.pos{color:var(--success)}
+.stat-val.safe{color:var(--accent)}
+.stat-val.warn{color:var(--warn)}
+.stat-label{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em}
+.stat-desc{font-size:14px;color:var(--ink);margin:0}
+
+/* Two Column Layout */
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media (max-width:860px){.grid-2{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:22px;display:flex;flex-direction:column;gap:14px}
+.card h2{margin:0;font-size:18px;font-weight:700}
+
+/* Pipeline Box */
+.flow-step{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.flow-step:last-child{border-bottom:none;padding-bottom:0}
+.flow-num{width:24px;height:24px;border-radius:6px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex-shrink:0}
+.flow-content h3{margin:0 0 2px;font-size:14px;font-weight:700}
+.flow-content p{margin:0;font-size:13px;color:var(--muted)}
+
+/* Tables */
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);background:var(--bg)}
+td.num{text-align:right;font-family:var(--mono);font-weight:600}
+tr:last-child td{border-bottom:none}
+.tag{display:inline-block;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600}
+.tag-done{background:var(--success-soft);color:var(--success)}
+.tag-focus{background:var(--accent-soft);color:var(--accent)}
+
+/* List styles */
+ul.clean{margin:0;padding-left:18px;font-size:14px;display:flex;flex-direction:column;gap:8px}
+ul.clean li strong{color:var(--ink)}
+
+footer{text-align:center;color:var(--muted);font-size:13px;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <span class="badge">DataMate · Zalo AI Challenge 2026</span>
+    <h1>Báo cáo Kết quả Nghiên cứu & Thực nghiệm Ngày 15/11/2026</h1>
+    <p class="subhead">Tối ưu hóa đường trả lời Metric Query, hoàn thiện Calibrator bảo thủ và kiểm định hồi quy thực tế trước hạn đóng gói nộp bài 16/11.</p>
+  </header>
+
+  <!-- Big Numbers -->
+  <div class="stat-grid">
+    <div class="stat-card">
+      <div class="stat-label">Hồi quy 199 câu sai (8B)</div>
+      <div class="stat-val pos">+124 đ</div>
+      <p class="stat-desc"><strong>29 đúng / 66 abstain / 104 sai</strong>. Thu hồi điểm phạt mạnh mẽ từ mốc −199 điểm cũ lên −75 điểm.</p>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Bảo toàn 200 câu đúng</div>
+      <div class="stat-val safe">0 câu sai</div>
+      <p class="stat-desc"><strong>194 đúng / 6 abstain</strong>. Bảo vệ an toàn 100%, không sinh bất kỳ câu sai −1 điểm nào trên tập mẫu.</p>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Zero-Answer Gate (Ticket 41)</div>
+      <div class="stat-val pos">0,7483 PA</div>
+      <p class="stat-desc">Chặn đáp án 0 ở output đơn lẻ, loại bỏ <strong>49 câu sai</strong> và chỉ làm mất 1 câu đúng trên 3.000 câu train.</p>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Calibrator mới (Ticket 38)</div>
+      <div class="stat-val warn">0,75 P25</div>
+      <p class="stat-desc">Thắt chặt ngưỡng an toàn, bổ sung <code>few_shot_top</code>, giảm câu sai vùng câu lạ từ 62 xuống 37.</p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- Pipeline Flow -->
+    <div class="card">
+      <h2>Kiến trúc Xử lý: Metric Query IR (ADR 0004)</h2>
+      <div class="flow-step">
+        <div class="flow-num">1</div>
+        <div class="flow-content">
+          <h3>Sinh Semantic Metric Query (Qwen 8B/14B)</h3>
+          <p>Chỉ đọc tiếng Việt để điền JSON có schema đóng. Không tự do viết SQL, không can thiệp logic tính toán.</p>
+        </div>
+      </div>
+      <div class="flow-step">
+        <div class="flow-num">2</div>
+        <div class="flow-content">
+          <h3>Sửa tất định & 1 Vòng phản hồi lỗi (Ticket 19)</h3>
+          <p>Tự động bỏ group_by thừa, đổi value filter thành having; cho phép 1 lượt phản hồi lỗi validator cho mô hình.</p>
+        </div>
+      </div>
+      <div class="flow-step">
+        <div class="flow-num">3</div>
+        <div class="flow-content">
+          <h3>Lọc câu hỏi thiếu thuộc tính (Ticket 42)</h3>
+          <p>Kiểm tra trường <code>unmapped</code> và từ khóa chủ quan. Chủ động chuyển câu thiếu dữ liệu sang Abstain (0 điểm).</p>
+        </div>
+      </div>
+      <div class="flow-step">
+        <div class="flow-num">4</div>
+        <div class="flow-content">
+          <h3>Compiler sinh 1–2 SQL & Chạy trên DuckDB</h3>
+          <p>Đảm bảo đúng luật nghiệp vụ. Sinh 2 SQL riêng biệt cho so sánh hai kỳ, tỉ trọng hoặc đếm mặt hàng ế (Ticket 44).</p>
+        </div>
+      </div>
+      <div class="flow-step">
+        <div class="flow-num">5</div>
+        <div class="flow-content">
+          <h3>Type Gate & Packaged Calibrator (0,75)</h3>
+          <p>Chặn đáp án 0 sai luật, kiểm định định dạng, chỉ trả lời khi xác suất tự tin theo P25 shop vượt 0,75.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- SQL Probe Experiment -->
+    <div class="card">
+      <h2>Thực nghiệm Spike: Metric Query vs SQL Tự Do (Ticket 39)</h2>
+      <p style="margin:0;font-size:13px;color:var(--muted)">Đo lường trên 99 câu hỏi phân nhóm để kiểm tra trần năng lực của hướng sinh SQL trực tiếp:</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Nhóm câu hỏi</th>
+            <th class="num">SQL 14B</th>
+            <th class="num">SQL 120B</th>
+            <th class="num">SQL Gemini</th>
+            <th class="num">Metric 8B</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Ngẫu nhiên (25 câu)</td>
+            <td class="num">+0,13</td>
+            <td class="num">+0,28</td>
+            <td class="num" style="color:var(--success)">+0,84</td>
+            <td class="num" style="color:var(--accent)"><strong>+0,71</strong></td>
+          </tr>
+          <tr>
+            <td>Abstain cú pháp (25 câu)</td>
+            <td class="num">−0,48</td>
+            <td class="num">−0,08</td>
+            <td class="num">+0,60</td>
+            <td class="num">0,00</td>
+          </tr>
+          <tr>
+            <td>Abstain khác (25 câu)</td>
+            <td class="num">−0,21</td>
+            <td class="num">−0,04</td>
+            <td class="num">+0,36</td>
+            <td class="num">0,00</td>
+          </tr>
+          <tr>
+            <td>Metric từng sai (24 câu)</td>
+            <td class="num">−0,26</td>
+            <td class="num">0,00</td>
+            <td class="num">+0,20</td>
+            <td class="num">−1,00</td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="background:var(--bg);padding:10px 12px;border-radius:8px;font-size:13px">
+        <strong>Kết luận chốt:</strong> Mô hình ≤ 15B (như 14B) viết SQL tự do rất kém (PA chỉ +0,13). Năng lực model quyết định kết quả chứ không phải do SQL. <em>Loại bỏ hoàn toàn SQL tự do khỏi bài nộp.</em>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ticket Improvements & Plan -->
+  <div class="grid-2">
+    <div class="card">
+      <h2>Các cải tiến hoàn thiện trong ngày</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Ticket & Trọng tâm</th>
+            <th>Tác động cốt lõi</th>
+            <th class="num">Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>#41: Zero-Answer Gate</strong></td>
+            <td>Chặn đáp án 0 ở value/share, cứu 49 câu sai, train PA lên 0,7483</td>
+            <td class="num"><span class="tag tag-done">Done</span></td>
+          </tr>
+          <tr>
+            <td><strong>#38: Calibrator P25</strong></td>
+            <td>Nâng ngưỡng lên 0,75; giảm 25 câu sai ở vùng câu lạ</td>
+            <td class="num"><span class="tag tag-done">Done</span></td>
+          </tr>
+          <tr>
+            <td><strong>#44: Unsold Count</strong></td>
+            <td>Output đếm mặt hàng ế; PA nhóm này từ −0,37 đảo thành +0,32</td>
+            <td class="num"><span class="tag tag-done">Done</span></td>
+          </tr>
+          <tr>
+            <td><strong>#42: Unmapped Constraint</strong></td>
+            <td>Abstain câu thiếu thuộc tính, PA unanswerable từ −0,20 lên +0,20</td>
+            <td class="num"><span class="tag tag-done">Done</span></td>
+          </tr>
+          <tr>
+            <td><strong>#19: Repair Loop</strong></td>
+            <td>Sửa tất định R2-R3 (+0,018 PA) + 1 vòng model sửa cú pháp</td>
+            <td class="num"><span class="tag tag-done">Done</span></td>
+          </tr>
+          <tr>
+            <td><strong>#43: Name Formatting</strong></td>
+            <td>Chuẩn hóa tên thực thể trong list, bỏ số điện thoại thừa</td>
+            <td class="num"><span class="tag tag-focus">Ready</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Kế hoạch ưu tiên trước hạn 23:59 ngày 16/11</h2>
+      <ul class="clean">
+        <li>
+          <strong>1. Hoàn thành Ticket 17 (Docker Offline) [Tối quan trọng]</strong>: Đóng gói Docker image, tích hợp weights cục bộ, xác nhận chạy độc lập không mạng (<code>--network none</code>).
+        </li>
+        <li>
+          <strong>2. Benchmark 8B vs 14B trên GPU mục tiêu</strong>: Đo đạc tốc độ (giây/câu) để bảo đảm thời gian hoàn thành 500 câu trong trần 6 giờ (trung bình dưới 40s/câu). Chọn model tối ưu PA/latency.
+        </li>
+        <li>
+          <strong>3. Kiểm tra tính tất định</strong>: Khóa seed ngẫu nhiên, greedy decoding, cố định batch parameters.
+        </li>
+        <li>
+          <strong>4. Hạng mục lùi sau hạn nộp</strong>: Ticket 40 (SFT dataset với 2.396 câu tự kiểm + teacher) và cơ chế SQL Verification đưa vào Calibrator.
+        </li>
+      </ul>
+    </div>
+  </div>
+
+  <footer>
+    Tài liệu tổng hợp cho nhóm dự án DataMate · Báo cáo chi tiết: <code>docs/04_experiments/13_bao_cao_15_11_answer_path.md</code>
+  </footer>
+
+</div>
+</body>
+</html>
