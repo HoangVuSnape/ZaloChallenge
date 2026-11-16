@@ -9,7 +9,7 @@
 - [x] Tải weights (Qwen3-14B hoặc 8B tuỳ số giây/câu đo được), điền `revision` và `sha256` trong `models/manifest.toml`; start-up check (ADR 0002) qua.
 - [x] Kiểm tra `GuidedDecodingParams` / tham số structured output với đúng bản vLLM của base image.
 - [x] Chạy `predict.sh` trên một SME train ở máy GPU: ghi số giây/câu, thời gian load model; ước lượng tổng cho ~500 câu nằm trong 6 giờ (deadline nội bộ 20 400 s).
-- [ ] Build image, chạy `docker run --network none` trên public test; `submission.jsonl` đủ mọi `id`, log đủ trường theo Docker guideline.
+- [x] Build image, chạy `docker run --network none` trên public test; `submission.jsonl` đủ mọi `id`, log đủ trường theo Docker guideline.
 - [x] Chạy hai lần liên tiếp, so `submission.jsonl`: giống hệt (determinism).
 - [ ] Nộp public test sớm để kiểm format. Không chỉnh gì theo đáp án public (Rule 6).
 
@@ -28,3 +28,7 @@
   - Lần chạy GPU 2 hỏng sau khi engine lên: `RunSettings.record()` gọi `asdict` → deep-copy `count_tokens` (method của `VllmJsonModel`) → `cannot pickle 'msgspec.msgpack.Encoder'`. Sửa + test `tests/test_run_settings_record.py` (commit d39ef51). Test đỏ với image cũ, xanh với image mới.
   - Lần chạy GPU 3, lệnh chấm của ban tổ chức (`--network none --shm-size=16g --entrypoint bash`, 1 GPU) trên `biz_101` (40 câu train): 40/40 đúng, PA 1,0 (lạc quan: shop train, few-shot/calibrator làm từ train). 219 s cả lần chạy, load model 79 s, trung vị 2,5 s/câu, tối đa 41 s. Log có `id`, `answer`, `elapsed_ms`, `thinking`, `code` (SQL thật), `output`. Model 15,3 GiB, KV cache 10,5 GiB.
   - Determinism: chạy `biz_101` lần 2 (220 s), `cmp` hai `submission.jsonl`: giống hệt từng byte. Đang chạy đủ public test (1000 câu).
+  - Public test đủ 1000 câu với lệnh chấm (1 GPU, `--network none --shm-size=16g`): RUN_EXIT=0, 3 717 s cả lần chạy (load model 79 s), trung bình 3,6 s/câu, trung vị 2,6 s, tối đa 44 s. `submission.jsonl` 1000 dòng, đủ và không trùng `id`; log 1000 bản ghi đủ trường, `elapsed_ms` nguyên không âm. 662 trả lời, 338 abstain. Ước lượng private (~500 câu) khoảng 32 phút, xa trần 6 giờ.
+  - Export: `zaic2026_datamate_tvd:final` (linux/amd64, image 37,6 GB), `docker save | pigz` → `zaic2026_datamate_tvd.tar.gz` 23 986 895 099 byte, `.tar` 37 684 512 256 byte, md5 `3153cbeec518393809b40c6893bf0f9a`. Upload lên HF repo private `HoangVuSnape/zaic2026-datamate-submission` (222 s); tải lại trên máy khác + `md5sum -c`: OK.
+  - Qwen3.5-9B: bỏ (cần vLLM ≥ 0.17 và sửa adapter; user quyết định giữ Qwen3-8B).
+  - Còn lại cho người: đổi quyền truy cập repo HF để ban tổ chức tải được, gửi link + md5 + kích thước `.tar` trước 23:59 16/11; destroy instance vast.ai; xoá deploy key `vast-zalo-deploy`; revoke HF token.
