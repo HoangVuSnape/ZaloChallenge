@@ -12,13 +12,13 @@ Có deadline toàn cục cho cả lần chạy.
 
 **Status:** claimed
 
-- [ ] Adapter engine dùng structured output; backend chọn theo kết quả prototype.
+- [x] Adapter engine dùng structured output; backend chọn theo kết quả prototype.
 - [x] `models/manifest.toml` có ít nhất một model ứng viên với đủ trường, và bộ kiểm tra lúc khởi động (ADR 0002) chạy được.
 - [x] Vòng runtime ghi submission theo kiểu append + flush, mỗi câu một bản ghi log. Câu nào gặp exception thì abstain, các câu sau vẫn chạy tiếp.
 - [x] Gần hết deadline thì các câu còn lại được abstain, không bỏ trống.
 - [x] Decoding greedy, seed cố định. Tham số mặc định (model, trần `reasoning`, k, ngân sách token) đặt trong `predict.sh`.
-- [ ] Chạy offline hoàn toàn, không truy cập mạng.
-- [ ] Chạy được trên một SME train ở máy dev, có ghi lại số giây/câu đo được.
+- [x] Chạy offline hoàn toàn, không truy cập mạng.
+- [x] Chạy được trên một SME train ở máy dev, có ghi lại số giây/câu đo được.
 
 ## Comments
 
@@ -31,3 +31,4 @@ Có deadline toàn cục cho cả lần chạy.
 - 2026-11-13: tick 2 mục đã kiểm chứng. Append + flush, một log mỗi câu: harness oracle trên biz_130 ra 118 dòng submission = 118 log. Greedy/seed và mọi mặc định nằm trong `predict.sh`. Nhánh exception → abstain và nhánh deadline mới có code, chưa có test riêng. Manifest thiếu revision/sha256, chưa chạy offline với model thật, chưa đo giây/câu trên GPU: chưa tick.
 - 2026-11-13 (sau): `tests/test_runtime_loop.py` với model giả và gold tổng hợp: một dòng submission + một log mỗi câu, đúng thứ tự shop; câu có exception thì abstain, câu sau vẫn chạy; shop dựng gold lỗi thì abstain cả shop; đồng hồ giả chứng minh gần deadline thì các câu còn lại abstain. Tick mục deadline. Còn mở: manifest, chạy offline thật, giây/câu trên GPU.
 - 2026-11-16: manifest chọn `qwen3-8b` (`status = "selected"`), revision `b968826d9c46dd6066d109eabc6255188de91218` (HF, 2025-07-26), weights tải đủ 15 file, kích thước khớp HF; sha256 thư mục `491148d7…` (sau khi sửa thứ tự hash, xem ticket 17). `verify_selection` qua trên Windows và trong image. Tick mục manifest. Còn mở: chạy trên GPU, giây/câu.
+- 2026-11-16: chạy thật trên RTX 5090 trong image với `--network none` (chi tiết ở ticket 17): `biz_101` 40 câu, trung vị 2,5 s/câu, load model 79 s. Tick: adapter structured output (vLLM guided decoding chạy thật), chạy offline, giây/câu. Hai lỗi chỉ lộ ra trên GPU đã sửa: numpy 2.5 làm hỏng numba của vLLM; `RunSettings.record()` deep-copy model.

@@ -7,10 +7,10 @@
 **Status:** claimed (15/11: build image không chạy GPU, xem Comments)
 
 - [x] Tải weights (Qwen3-14B hoặc 8B tuỳ số giây/câu đo được), điền `revision` và `sha256` trong `models/manifest.toml`; start-up check (ADR 0002) qua.
-- [ ] Kiểm tra `GuidedDecodingParams` / tham số structured output với đúng bản vLLM của base image.
-- [ ] Chạy `predict.sh` trên một SME train ở máy GPU: ghi số giây/câu, thời gian load model; ước lượng tổng cho ~500 câu nằm trong 6 giờ (deadline nội bộ 20 400 s).
+- [x] Kiểm tra `GuidedDecodingParams` / tham số structured output với đúng bản vLLM của base image.
+- [x] Chạy `predict.sh` trên một SME train ở máy GPU: ghi số giây/câu, thời gian load model; ước lượng tổng cho ~500 câu nằm trong 6 giờ (deadline nội bộ 20 400 s).
 - [ ] Build image, chạy `docker run --network none` trên public test; `submission.jsonl` đủ mọi `id`, log đủ trường theo Docker guideline.
-- [ ] Chạy hai lần liên tiếp, so `submission.jsonl`: giống hệt (determinism).
+- [x] Chạy hai lần liên tiếp, so `submission.jsonl`: giống hệt (determinism).
 - [ ] Nộp public test sớm để kiểm format. Không chỉnh gì theo đáp án public (Rule 6).
 
 ## Comments
@@ -23,3 +23,8 @@
   - **Bắt được lỗi chặn nộp bài:** `verify_selection` trong image báo sha256 không khớp. Nguyên nhân: `weights_sha256` sắp xếp bằng `sorted(Path)`, trên Windows không phân biệt hoa thường (`config.json` trước `LICENSE`), trên Linux có phân biệt. Sửa: sắp xếp theo chuỗi POSIX tương đối; test `tests/test_manifest_hash.py`. Hash mới tính trên Windows `491148d7…` trùng đúng hash trong image → weights đúng. Manifest đã cập nhật; đang build lại để chạy lại smoke test.
   - Cảnh báo pip khi build: `numpy==2.5.4` của mình ghi đè numpy của base image; `numba 0.61.2` và `opencv-python-headless` đòi `numpy<2.3`. `import vllm` vẫn chạy; chưa biết có đường code nào của vLLM gọi numba khi sinh text không. Chỉ kiểm được khi chạy thật trên GPU.
   - Chưa kiểm chứng: load model và sinh trên GPU Blackwell, giây/câu, chạy đủ public test, determinism. Dự định thuê 1× RTX 5090 (vast.ai, VM) để chạy.
+- 2026-11-16 (GPU): máy thuê vast.ai VM, 1× RTX 5090 32 GB (driver 580.95, Docker 28.1, phải cài thêm `nvidia-container-toolkit`), clone nhánh qua deploy key read-only, weights tải lại từ HF theo revision ghim, build image trên máy (100 s). Smoke test CPU trong image qua hết, gồm `verify_selection` với sha256 đầy đủ. Torch 2.7.1+cu128 thấy GPU, capability (12, 0).
+  - Lần chạy GPU 1 hỏng: `Numba needs NumPy 2.2 or less. Got NumPy 2.5` (numpy 2.5.4 của `requirements.txt` ghi đè 2.2.6 của base image; numba được vLLM import lúc khởi động engine). Sửa: ràng buộc `numpy>=2.2,<2.3` cho Python < 3.14 (commit 5b02543).
+  - Lần chạy GPU 2 hỏng sau khi engine lên: `RunSettings.record()` gọi `asdict` → deep-copy `count_tokens` (method của `VllmJsonModel`) → `cannot pickle 'msgspec.msgpack.Encoder'`. Sửa + test `tests/test_run_settings_record.py` (commit d39ef51). Test đỏ với image cũ, xanh với image mới.
+  - Lần chạy GPU 3, lệnh chấm của ban tổ chức (`--network none --shm-size=16g --entrypoint bash`, 1 GPU) trên `biz_101` (40 câu train): 40/40 đúng, PA 1,0 (lạc quan: shop train, few-shot/calibrator làm từ train). 219 s cả lần chạy, load model 79 s, trung vị 2,5 s/câu, tối đa 41 s. Log có `id`, `answer`, `elapsed_ms`, `thinking`, `code` (SQL thật), `output`. Model 15,3 GiB, KV cache 10,5 GiB.
+  - Determinism: chạy `biz_101` lần 2 (220 s), `cmp` hai `submission.jsonl`: giống hệt từng byte. Đang chạy đủ public test (1000 câu).
