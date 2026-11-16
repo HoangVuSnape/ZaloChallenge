@@ -102,10 +102,16 @@ def load_manifest(path: Path) -> Manifest:
 
 
 def weights_sha256(folder: Path) -> str:
-    """SHA-256 over every file under ``folder``: relative path and bytes, in sorted path order."""
+    """SHA-256 over every file under ``folder``: relative POSIX path and bytes, in sorted path-string order.
+
+    Sorting by the POSIX string (not by ``Path``, whose order is case-insensitive on Windows) gives the
+    same digest on a Windows dev machine and inside the Linux image.
+    """
     digest = hashlib.sha256()
-    for file in sorted(p for p in folder.rglob("*") if p.is_file()):
-        digest.update(file.relative_to(folder).as_posix().encode("utf-8") + b"\0")
+    files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file()}
+    for rel in sorted(files):
+        file = files[rel]
+        digest.update(rel.encode("utf-8") + b"\0")
         with file.open("rb") as fh:
             while chunk := fh.read(1 << 24):
                 digest.update(chunk)
