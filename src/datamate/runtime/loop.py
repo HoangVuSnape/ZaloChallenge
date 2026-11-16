@@ -17,7 +17,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import IO, Any
 
@@ -47,7 +47,9 @@ class RunSettings:
     link: LinkParams = field(default_factory=LinkParams)
 
     def record(self) -> dict[str, Any]:
-        ctx = {k: v for k, v in asdict(self.context).items() if k != "count_tokens"}
+        # Not asdict(): it deep-copies every field first, and count_tokens is a bound method of the
+        # vLLM model, whose engine cannot be copied.
+        ctx = {f.name: getattr(self.context, f.name) for f in fields(self.context) if f.name != "count_tokens"}
         return {"k": self.k, "repair_rounds": self.repair_rounds, "deadline_s": self.deadline_s, "reserve_s": self.reserve_s, "context": ctx,
                 "link": asdict(self.link)}
 
