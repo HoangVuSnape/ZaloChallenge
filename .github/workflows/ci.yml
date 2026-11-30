@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.7"
+      - name: Install (locked)
+        run: uv sync --locked
+      - name: Lockfile matches pyproject
+        run: uv lock --check
+      - name: requirements.txt is generated from uv.lock
+        run: |
+          uv export --no-dev --no-emit-project -o requirements.txt
+          git diff --exit-code requirements.txt
+      - name: Type check
+        run: uv run basedpyright --level error
+      - name: Runtime tests (import boundaries, contracts, submission layout)
+        run: uv run python -m unittest discover -s tests -t .
+# Experiment tests (scripts/experiments/tests) are not run here: one needs the competition
+# train data, which is never committed. Run them locally.

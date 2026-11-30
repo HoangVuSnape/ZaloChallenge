@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DataMate · Sơ đồ hệ thống</title>
+<style>
+:root{
+  --bg:#F3F6F5; --surface:#FFFFFF; --ink:#15222C; --muted:#56666E; --line:#D3DCDA; --band:#E8EEEC;
+  --accent:#0A6B63; --accent-soft:#DDEFEC; --model:#5A46B8; --model-soft:#ECE8FA;
+  --stop:#B0243C; --stop-soft:#FBE7EA; --plan:#9A6008; --plan-soft:#FBF0DC;
+  --loop:#3A6A93; --check-soft:#E6ECF1; --focus:#1E63D6;
+  --f-display:"Avenir Next","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  --f-body:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --f-mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1518; --surface:#162026; --ink:#E3EBE9; --muted:#93A3A8; --line:#2B393E; --band:#131D21;
+    --accent:#4FC3B6; --accent-soft:#173533; --model:#AA9BF2; --model-soft:#25213D;
+    --stop:#F2788B; --stop-soft:#3A1C23; --plan:#E8B45A; --plan-soft:#352A16;
+    --loop:#86B4DB; --check-soft:#1D2A31; --focus:#7FB0FF;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1518; --surface:#162026; --ink:#E3EBE9; --muted:#93A3A8; --line:#2B393E; --band:#131D21;
+  --accent:#4FC3B6; --accent-soft:#173533; --model:#AA9BF2; --model-soft:#25213D;
+  --stop:#F2788B; --stop-soft:#3A1C23; --plan:#E8B45A; --plan-soft:#352A16;
+  --loop:#86B4DB; --check-soft:#1D2A31; --focus:#7FB0FF;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--f-body)}
+main{max-width:1320px;margin:0 auto;padding:28px 20px 80px;display:grid;gap:28px}
+h1,h2,h3{font-family:var(--f-display);line-height:1.2;text-wrap:balance;margin:0}
+h1{font-size:clamp(26px,3.4vw,38px);font-weight:700;letter-spacing:-.01em}
+h2{font-size:24px;font-weight:700}
+h3{font-size:16px;font-weight:650}
+p{margin:0;max-width:72ch}
+code,.mono{font-family:var(--f-mono);font-size:.86em}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+header.top{display:grid;gap:14px}
+.top-row{display:flex;justify-content:space-between;gap:16px;align-items:start;flex-wrap:wrap}
+.lede{font-size:17px;color:var(--ink)}
+.facts{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:4px 0 0}
+.facts li{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 12px;font-size:13.5px}
+.facts b{color:var(--accent)}
+button{font:inherit;color:inherit}
+.theme{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+nav.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;padding-top:6px}
+nav.tabs button{border:0;background:none;padding:10px 14px;cursor:pointer;border-bottom:3px solid transparent;color:var(--muted);font-weight:600;font-size:14.5px}
+nav.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+nav.tabs button span{font-family:var(--f-mono);font-size:12px;margin-right:6px;color:var(--accent)}
+
+section.view{display:grid;gap:20px}
+section.view[hidden]{display:none}
+.intro{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;align-items:start}
+.intro .how{border-left:2px solid var(--line);padding-left:16px;font-size:14px;color:var(--muted);display:grid;gap:8px}
+.intro .how b{color:var(--ink)}
+
+.stage-wrap{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px;overflow-x:auto}
+.stage-fit{position:relative}
+.stage{position:absolute;left:0;top:0;transform-origin:0 0}
+.band{position:absolute;border-radius:8px;background:var(--band)}
+.band.region{background:transparent;border:1.5px dashed var(--line)}
+.band.danger{background:var(--stop-soft);opacity:.55}
+.band-label{position:absolute;font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;color:var(--muted);white-space:nowrap}
+svg.edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.e{fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;transition:opacity .15s}
+.e.main{stroke:var(--accent);stroke-width:2.3}
+.e.side{stroke:var(--muted)}
+.e.loop{stroke:var(--loop);stroke-dasharray:6 5}
+.e.fail{stroke:var(--stop);stroke-dasharray:3 4}
+.e.unans{stroke:var(--model);stroke-dasharray:7 4}
+.mk-main{fill:var(--accent)} .mk-side{fill:var(--muted)} .mk-loop{fill:var(--loop)} .mk-fail{fill:var(--stop)} .mk-unans{fill:var(--model)}
+.el{position:absolute;transform:translate(-50%,-50%);font-size:11.5px;line-height:1.25;padding:2px 7px;border-radius:5px;background:var(--surface);color:var(--muted);white-space:nowrap;pointer-events:none;border:1px solid var(--line);transition:opacity .15s}
+.el.main{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
+.el.fail{color:var(--stop)} .el.unans{color:var(--model)} .el.loop{color:var(--loop)}
+.stage.dim .e:not(.hot),.stage.dim .el:not(.hot){opacity:.15}
+.stage.dim .node:not(.hot){opacity:.45}
+
+.node{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:7px 10px;text-align:left;cursor:pointer;
+  background:var(--surface);border:1px solid var(--line);border-radius:7px;color:var(--ink);transition:opacity .15s,box-shadow .15s,transform .15s}
+.node:hover{box-shadow:0 3px 12px rgba(0,0,0,.10)}
+.node[aria-pressed="true"]{box-shadow:0 0 0 2.5px var(--focus)}
+.node .t{font-size:13.2px;font-weight:650;line-height:1.22}
+.node .s{font-size:11.3px;line-height:1.25;color:var(--muted)}
+.node .tag{position:absolute;bottom:-9px;right:8px;font-size:10.5px;font-weight:700;padding:0 6px;border-radius:4px;background:var(--plan-soft);color:var(--plan);border:1px solid color-mix(in srgb,var(--plan) 40%,transparent);line-height:16px;white-space:nowrap}
+.node.io{border:1.6px solid var(--ink);border-radius:2px}
+.node.store{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 45%,transparent);border-radius:18px 18px 6px 6px}
+.node.model{background:var(--model-soft);border:1.6px solid var(--model);border-radius:24px;padding-left:16px}
+.node.model .t{color:var(--model)}
+.node.check{background:var(--check-soft);border:1.5px dashed color-mix(in srgb,var(--ink) 45%,transparent)}
+.node.stop{background:var(--stop-soft);border-color:color-mix(in srgb,var(--stop) 50%,transparent)}
+.node.stop .t{color:var(--stop)}
+
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted);align-items:center}
+.legend .sw{display:inline-block;width:22px;height:14px;vertical-align:-2px;margin-right:6px;border:1px solid var(--line);background:var(--surface);border-radius:3px}
+.legend .sw.io{border:1.6px solid var(--ink);border-radius:1px}
+.legend .sw.store{background:var(--accent-soft);border-radius:7px 7px 2px 2px}
+.legend .sw.model{background:var(--model-soft);border:1.6px solid var(--model);border-radius:8px}
+.legend .sw.check{background:var(--check-soft);border:1.5px dashed var(--muted)}
+.legend .sw.stop{background:var(--stop-soft);border-color:var(--stop)}
+.legend svg{vertical-align:-3px;margin-right:6px}
+
+.detail{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px 20px;min-height:120px}
+.detail .hint{color:var(--muted)}
+.detail h3{margin-bottom:6px}
+.detail .kind{font-size:12px;color:var(--muted);margin-bottom:8px}
+.detail .refs{font-size:13px;display:grid;gap:4px;align-content:start}
+.detail .refs .code-name{font-family:var(--f-mono);font-size:12.5px;color:var(--accent)}
+.detail .refs ul{margin:0;padding-left:18px;font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;display:grid;gap:8px;align-content:start}
+.box ol,.box ul{margin:0;padding-left:20px;display:grid;gap:5px;font-size:14px}
+.box.warn{border-color:color-mix(in srgb,var(--stop) 40%,var(--line))}
+.box.warn h3{color:var(--stop)}
+.box.plan{background:var(--plan-soft);border-color:color-mix(in srgb,var(--plan) 40%,transparent)}
+.box.plan h3{color:var(--plan)}
+.box.good h3{color:var(--accent)}
+.box p{font-size:14px}
+
+.tbl-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:700}
+tr:last-child td{border-bottom:0}
+td code{color:var(--stop)}
+.gloss td:first-child{font-weight:600;white-space:nowrap}
+.gloss td code{color:var(--accent)}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+
+@media (max-width:860px){
+  .intro,.detail{grid-template-columns:1fr}
+  nav.tabs{flex-wrap:nowrap;overflow-x:auto}
+  nav.tabs button{white-space:nowrap;padding:10px 10px}
+  main{padding:18px 16px 60px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="top-row">
+      <div>
+        <div class="eyebrow">Zalo AI Challenge 2026 · DataMate</div>
+        <h1>Hệ thống trả lời câu hỏi trên sổ sách cửa hàng</h1>
+      </div>
+      <button class="theme" id="themeBtn" type="button">Đổi nền sáng / tối</button>
+    </div>
+    <p class="lede">Bốn sơ đồ dưới đây vẽ theo code hiện có trên nhánh của team (commit <code>4ece4cd</code>). Ý chính của cả hệ thống: <b>model chỉ hiểu câu hỏi và điền một JSON</b>, còn mọi phép tính do code làm trên dữ liệu đã làm sạch. Vì vậy mỗi đáp án đều truy ngược được, và chỗ nào không chắc thì hệ thống bỏ trống.</p>
+    <ul class="facts">
+      <li>Chạy <b>offline</b> trong Docker</li>
+      <li><b>1 model</b>, tổng ≤ 15B tham số</li>
+      <li>Sai <b>−1</b>, bỏ trống <b>0</b></li>
+      <li>Hạn giờ <b>20.400 s</b> cho cả lượt chạy</li>
+      <li>Quy tắc đọc từ <b>rulebook.md</b> lúc chạy</li>
+    </ul>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Chọn sơ đồ">
+    <button role="tab" id="tab-1" aria-controls="v-1" aria-selected="true"><span>01</span>Toàn cảnh hệ thống</button>
+    <button role="tab" id="tab-2" aria-controls="v-2" aria-selected="false" tabindex="-1"><span>02</span>Đường đi của một câu hỏi</button>
+    <button role="tab" id="tab-3" aria-controls="v-3" aria-selected="false" tabindex="-1"><span>03</span>Xử lý dữ liệu một cửa hàng</button>
+    <button role="tab" id="tab-4" aria-controls="v-4" aria-selected="false" tabindex="-1"><span>04</span>Phát triển và đóng gói</button>
+  </nav>
+
+  <!-- ============ 01 ============ -->
+  <section class="view" id="v-1" role="tabpanel" aria-labelledby="tab-1">
+    <div class="intro">
+      <div style="display:grid;gap:10px">
+        <h2>Toàn cảnh: hệ thống có hai nhịp</h2>
+        <p><b>Hàng trên chạy một lần cho mỗi cửa hàng:</b> đọc các file của cửa hàng, hiểu cột nào nghĩa là gì, làm sạch, rồi nạp vào một cơ sở dữ liệu trong RAM.</p>
+        <p><b>Hai hàng dưới chạy cho từng câu hỏi:</b> chuẩn hoá câu hỏi (viết tắt, sai chính tả, thiếu dấu), tìm tên riêng trong câu, soạn prompt, để LLM điền JSON mô tả câu hỏi, rồi code kiểm tra, chạy SQL, bỏ phiếu và chấm độ tin cậy trước khi ghi đáp án.</p>
+      </div>
+      <div class="how">
+        <div><b>Cách đọc.</b> Đi từ trái sang phải, trên xuống dưới. Mũi tên đậm màu xanh là đường chính. Nét đứt là bước được kích hoạt (dựng dữ liệu khi gặp cửa hàng mới).</div>
+        <div><b>Bấm vào một ô</b> để xem ô đó làm gì, vì sao cần, và nằm ở file nào trong code.</div>
+      </div>
+    </div>
+    <div class="legend" data-legend></div>
+    <div class="stage-wrap"><div class="stage-fit" id="d1"></div></div>
+    <div class="detail" data-detail="d1"></div>
+    <div class="cols">
+      <div class="box">
+        <h3>Thứ tự chạy thật</h3>
+        <ol>
+          <li><code>predict.sh</code> kiểm danh mục model (tên, mã băm trọng số); sai thì dừng hẳn.</li>
+          <li>Nạp LLM qua vLLM: nhiệt độ 0, seed 0, tắt chế độ suy nghĩ.</li>
+          <li>Đọc <code>rulebook.md</code>, lịch và câu hỏi của tập đang chấm; nạp ví dụ mẫu và bộ chấm tin cậy nếu image có.</li>
+          <li>Gom câu hỏi theo cửa hàng. Gặp cửa hàng mới thì dựng dữ liệu cho cửa hàng đó (hàng trên).</li>
+          <li>Trả lời lần lượt từng câu (hai hàng dưới), ghi ngay từng đáp án.</li>
+        </ol>
+      </div>
+      <div class="box warn">
+        <h3>Bảo vệ điểm (sai bị −1)</h3>
+        <ul>
+          <li>Lỗi ở bất kỳ bước nào → bỏ trống, không đoán.</li>
+          <li>Chỉ trả <code>unanswerable</code> khi code chứng minh được dữ liệu thiếu.</li>
+          <li>Dựng dữ liệu cửa hàng lỗi → mọi câu của cửa hàng đó bỏ trống.</li>
+          <li>Còn dưới 90 giây trước hạn → các câu còn lại bỏ trống, để kịp ghi file.</li>
+        </ul>
+      </div>
+      <div class="box plan">
+        <h3>Chưa có trong code (kế hoạch)</h3>
+        <ul>
+          <li>Chốt model Qwen3-14B, Qwen3-8B dự phòng (ticket 17). Danh mục model đã chọn <code>qwen3-14b</code> nhưng chưa điền mã băm.</li>
+          <li>Ví dụ mẫu và bộ chấm tin cậy cần nhãn train (ticket 09, 13). Hai file này chưa có nên hai bước đó hiện chưa có tác dụng.</li>
+          <li><b>Chuẩn hoá câu hỏi đầu vào:</b> câu hỏi thật viết tắt và sai chính tả rất nhiều, nhưng runtime hiện đưa thẳng câu gốc vào bước tìm tên (chỉ so được dạng không dấu). Cần hai lớp: từ điển viết tắt (nhanh, chỉ thay từ một nghĩa) rồi chính LLM viết lại câu, có code kiểm giữ nguyên số, ngày, tên. Tham số <code>normalized_question</code> đã có sẵn trong <code>answer_question</code>, chỉ chưa có ai tạo ra nó.</li>
+          <li>Che bớt danh mục trước khi tìm tên (18); chọn ví dụ theo dạng câu (23); danh mục cho quy tắc mới (24); bảng thanh toán cho 7 cửa hàng có công nợ.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 02 ============ -->
+  <section class="view" id="v-2" role="tabpanel" aria-labelledby="tab-2" hidden>
+    <div class="intro">
+      <div style="display:grid;gap:10px">
+        <h2>Đường đi của một câu hỏi: điều kiện, vòng lặp và các điểm dừng</h2>
+        <p>Hai ô đầu có nhãn <b>kế hoạch</b> (từ điển viết tắt, LLM viết lại câu) chưa có trong runtime: hiện câu gốc đi thẳng vào bước tìm tên riêng.</p>
+        <p>Sơ đồ đọc từ trên xuống. Mỗi cột dọc là một loại công việc. Chỉ cột “Model” dùng LLM; mọi cột khác là code chạy tất định, lần nào cũng cho cùng kết quả.</p>
+        <p>Có <b>5 chỗ có thể dừng lại và bỏ trống</b> (các ô đỏ, phần lớn nằm ở cột bên phải). Bỏ trống được 0 điểm, còn trả lời sai bị −1, nên đáp án chỉ được ghi khi đã qua hết các bước kiểm.</p>
+      </div>
+      <div class="how">
+        <div><b>Ba vòng lặp.</b> Vòng ngoài (nét đứt bên trái): ghi xong câu này thì quay lên lấy câu tiếp theo. Vòng biến thể (giữa “Tìm tên riêng” và “Soạn prompt”): nếu chạy <i>k</i> biến thể prompt, hai bước này lặp lại cho từng biến thể; mặc định <i>k</i> = 1. <b>Vòng bổ sung ngữ cảnh</b> (từ “Còn thiếu ngữ cảnh?” quay về “Soạn prompt”): code xác định model còn thiếu gì, thêm vào rồi hỏi lại, tối đa 2 lần.</div>
+        <div><b>Nhánh tím đứt.</b> Khi model nói "dữ liệu không có", code phải xác minh trước khi được trả <code>unanswerable</code>.</div>
+      </div>
+    </div>
+    <div class="legend" data-legend></div>
+    <div class="stage-wrap"><div class="stage-fit" id="d2"></div></div>
+    <div class="detail" data-detail="d2"></div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Bước</th><th>Khi nào bỏ trống</th><th>Mã ghi trong log</th></tr></thead>
+        <tbody>
+          <tr><td>Trước khi bắt đầu</td><td>Dựng dữ liệu cửa hàng lỗi, hoặc còn dưới 90 giây</td><td>—</td></tr>
+          <tr><td>Gọi model</td><td>Model lỗi, không trả về được</td><td><code>model_error</code></td></tr>
+          <tr><td>Kiểm JSON</td><td>Sai khuôn, mốc thời gian không đọc được, chỉ số không có ở cửa hàng này</td><td><code>invalid_query</code>, <code>invalid_time_label</code>, <code>measure_unavailable</code></td></tr>
+          <tr><td>Tên riêng</td><td>Tên được nhắc tới không có trong dữ liệu, hoặc khớp nhiều giá trị ngang nhau</td><td><code>entity_not_linked</code>, <code>ambiguous_entity</code></td></tr>
+          <tr><td>Thiếu dữ liệu</td><td>Model nói thiếu nhưng bằng chứng không xác nhận</td><td><code>absence_unverified</code>, <code>absence_not_established</code></td></tr>
+          <tr><td>Quy tắc</td><td>Rulebook đổi hoặc thiếu một quy tắc mà code chưa hỗ trợ</td><td><code>rule_changed</code>, <code>rule_missing</code></td></tr>
+          <tr><td>Chạy SQL</td><td>Giá trị lọc không có, ngoài khoảng ngày có dữ liệu, kết quả rỗng, SQL lỗi</td><td><code>filter_unreachable</code>, <code>out_of_data_range</code>, <code>empty</code>, <code>sql_error</code></td></tr>
+          <tr><td>Chấm tin cậy</td><td>Xác suất đúng thấp hơn ngưỡng</td><td><code>low_confidence</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="cols">
+      <div class="box">
+        <h3>Vòng trong khi chạy k biến thể</h3>
+        <ul>
+          <li>Lượt lẻ đọc câu gốc nếu có bản câu đã chuẩn hoá khác nó (bản do bước “LLM viết lại câu” tạo ra); ví dụ mẫu xoay vòng giữa các lượt. Prompt trùng nhau chỉ gửi một lần.</li>
+          <li>Mọi prompt được gửi model trong một lượt gọi; từng kết quả được kiểm và chạy riêng.</li>
+          <li>Lượt lỗi không được bầu. Không lượt nào ra kết quả thì bỏ trống.</li>
+        </ul>
+      </div>
+      <div class="box good">
+        <h3>Vòng bổ sung ngữ cảnh (mới, ticket 25)</h3>
+        <ul>
+          <li>Code xác định chỗ thiếu từ lý do lỗi đã có, không hỏi model "bạn thiếu gì".</li>
+          <li>Tên riêng bị lọt: tìm lại trong chính câu hỏi với ngưỡng 0,55. Không có tên nào, hoặc có tên khác cạnh tranh, thì dừng và bỏ trống; không bao giờ tự thêm tên câu hỏi không nhắc.</li>
+          <li>JSON bị từ chối: đưa thông báo lỗi và JSON cũ vào prompt, ngay trước câu hỏi.</li>
+          <li>Đáp án sai kiểu so với câu hỏi: hỏi lại, chỉ thay khi lần sau ra đúng kiểu.</li>
+          <li>Tối đa 2 lần; dừng khi gặp lại đúng lỗi cũ; tắt khi còn dưới 180 giây. Bộ chấm tin cậy thấy tín hiệu <code>refine_rounds</code>.</li>
+        </ul>
+      </div>
+      <div class="box good">
+        <h3>Chọn đáp án</h3>
+        <ul>
+          <li>Đáp án nhiều phiếu nhất thắng; hoà thì lấy lượt sớm nhất.</li>
+          <li>Tín hiệu đưa vào bộ chấm: tỉ lệ đồng thuận, điểm khớp tên, độ tự tin trung bình của model, kiểu đáp án, mẫu so khớp (regex) có đồng ý không.</li>
+          <li>Chưa có <code>calibrator.json</code> thì mọi đáp án đã qua kiểm đều được giữ.</li>
+        </ul>
+      </div>
+      <div class="box">
+        <h3>Log của mỗi câu</h3>
+        <ul>
+          <li><code>id</code>, <code>answer</code>, <code>elapsed_ms</code>: câu đầu của mỗi cửa hàng cộng cả thời gian dựng dữ liệu.</li>
+          <li><code>thinking</code>: phần suy nghĩ của model, nguyên văn; nhiều lượt thì là danh sách.</li>
+          <li><code>code</code> = SQL đã chạy, <code>output</code> = kết quả thô; kèm JSON truy vấn, các tên tìm được và thời gian từng bước.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 03 ============ -->
+  <section class="view" id="v-3" role="tabpanel" aria-labelledby="tab-3" hidden>
+    <div class="intro">
+      <div style="display:grid;gap:10px">
+        <h2>Xử lý dữ liệu một cửa hàng: từ file gốc tới bảng dùng để trả lời</h2>
+        <p>Mỗi cửa hàng ghi sổ một kiểu: Excel nhiều sheet có dòng trang trí, CSV, SQLite, số viết kiểu "1tr440", ngày thiếu năm. Dữ liệu đi qua <b>hai lớp</b>.</p>
+        <p><b>Lớp 1</b> chỉ khôi phục cấu trúc, không đổi giá trị nào, để khi có sai còn truy ngược tới đúng ô gốc. <b>Lớp 2</b> mới diễn giải: đọc số, đọc ngày, bỏ dòng tổng, khử trùng.</p>
+      </div>
+      <div class="how">
+        <div><b>Cách đọc.</b> Mỗi cột dọc là một giai đoạn, đi từ trái sang phải. Ô bo tròn phía trên là nơi lưu dữ liệu; ô viền đậm là file đầu vào.</div>
+        <div><b>Nét tím đứt</b> dẫn tới danh sách bằng chứng "thiếu dữ liệu". Đây là căn cứ duy nhất để được trả <code>unanswerable</code>.</div>
+      </div>
+    </div>
+    <div class="legend" data-legend></div>
+    <div class="stage-wrap"><div class="stage-fit" id="d3"></div></div>
+    <div class="detail" data-detail="d3"></div>
+    <div class="cols">
+      <div class="box">
+        <h3>Lớp 1: chỉ khôi phục cấu trúc</h3>
+        <ul>
+          <li>Tìm dòng tiêu đề thật, bỏ dòng và cột trống hẳn, gộp file hoặc sheet cùng cấu trúc.</li>
+          <li>Giữ mọi dòng không trống; mọi ô giữ nguyên văn dạng chữ.</li>
+          <li>Mỗi dòng nhớ nguồn gốc: file, sheet, số dòng, năm của sheet.</li>
+          <li>Không ép kiểu, không điền ô trống, không bỏ dòng tổng ở lớp này.</li>
+        </ul>
+      </div>
+      <div class="box good">
+        <h3>Lớp 2: làm sạch theo thứ tự cố định</h3>
+        <ol>
+          <li>Bỏ dòng không phải dữ liệu: tiêu đề lặp, dòng tổng ("Cộng", "Tổng ngày").</li>
+          <li>Điền mã đơn bị để trống ở các dòng con, trong cùng một sheet.</li>
+          <li>Ngày thiếu năm lấy năm của sheet.</li>
+          <li>Đọc số và ngày qua một bộ đọc kiểu Việt duy nhất ("1tr440", "3,035tr", "(15.000)", số ngày của Excel). Cột mã không bao giờ bị đổi thành số.</li>
+          <li>Khử các dòng giống hệt nhau.</li>
+          <li>Trạng thái đơn lấy mức mạnh nhất: huỷ &gt; trả hàng &gt; đang giao &gt; hoàn thành.</li>
+        </ol>
+      </div>
+      <div class="box">
+        <h3>Ghép cột với khái niệm</h3>
+        <ul>
+          <li>Dựa trên README, từ điển khái niệm và giá trị thực trong cột; không dựa vào tên cửa hàng.</li>
+          <li>Dấu phẩy mơ hồ ("1,500") được quyết theo cả cột, không theo từng ô.</li>
+          <li>Khái niệm không ghép được → chỉ số cần nó coi như không có → câu hỏi về nó bỏ trống.</li>
+          <li>Cửa hàng không có mã đơn: mỗi dòng có ngày và số tiền được tính là một đơn.</li>
+        </ul>
+      </div>
+      <div class="box plan">
+        <h3>Kiểm lúc phát triển (không chạy trong image)</h3>
+        <ul>
+          <li>Bộ kiểm độc lập I1–I7 (<code>testing/gate.py</code>) đọc lại file gốc theo cách riêng, chạy trên 44 cửa hàng, so với mốc trước.</li>
+          <li>Bảng sạch bản 5 khớp 340/340 câu mẫu train; cách cũ không có lớp làm sạch chỉ đúng 166/278.</li>
+          <li>Còn thiếu: bảng thanh toán cho 7 cửa hàng train có công nợ.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 04 ============ -->
+  <section class="view" id="v-4" role="tabpanel" aria-labelledby="tab-4" hidden>
+    <div class="intro">
+      <div style="display:grid;gap:10px">
+        <h2>Phát triển và đóng gói: làm sao để có ví dụ mẫu và bộ chấm tin cậy</h2>
+        <p>Phần này chạy <b>ngoài image</b>, chỉ lúc phát triển, và chỉ dùng dữ liệu train có đáp án. Đầu ra là hai file được đóng vào image: ví dụ mẫu cho prompt và bộ chấm tin cậy.</p>
+        <p>Đáp án của tập public và private không bao giờ được dùng để chỉnh prompt hay chọn ngưỡng.</p>
+      </div>
+      <div class="how">
+        <div><b>Cách đọc.</b> Làn trên là dữ liệu, làn thứ hai là các công cụ trong <code>scripts/</code>, làn thứ ba là những gì nằm trong image nộp bài, làn dưới cùng là việc cần sửa phát sinh ra.</div>
+        <div><b>Vòng sửa:</b> câu nào không gán nhãn được thì sửa danh mục hoặc dữ liệu sạch, rồi chạy lại bước gán nhãn.</div>
+      </div>
+    </div>
+    <div class="legend" data-legend></div>
+    <div class="stage-wrap"><div class="stage-fit" id="d4"></div></div>
+    <div class="detail" data-detail="d4"></div>
+    <div class="cols">
+      <div class="box">
+        <h3>Đo và hiệu chỉnh</h3>
+        <ul>
+          <li>Công cụ đánh giá chạy đúng vòng lặp của <code>predict.sh</code> trên phần chia theo cửa hàng và chấm theo luật chấm của ban tổ chức.</li>
+          <li>Bộ chấm tin cậy chỉ học trên các câu đã trả lời, kiểm tra chia theo cửa hàng, ngưỡng chọn theo điểm thi.</li>
+          <li>So Qwen3-14B với Qwen3-8B bằng điểm và số giây mỗi câu (ticket 17).</li>
+        </ul>
+      </div>
+      <div class="box warn">
+        <h3>Không bao giờ</h3>
+        <ul>
+          <li>Dùng đáp án public hoặc private để huấn luyện, chọn ngưỡng hay sửa prompt (luật 6).</li>
+          <li>Gọi model qua API khi image chạy (luật 3; image chạy với mạng bị tắt).</li>
+          <li>Rẽ nhánh theo mã câu hỏi hoặc mã cửa hàng (luật 4).</li>
+        </ul>
+      </div>
+      <div class="box plan">
+        <h3>Đóng gói (ticket 17)</h3>
+        <ul>
+          <li>Danh mục model chọn <code>qwen3-14b</code> (14,8B tham số), nhưng phiên bản và mã băm còn trống, nên bước kiểm khởi động sẽ từ chối chạy.</li>
+          <li>Image nền <code>vllm/vllm-openai:v0.10.1.1</code>, lệnh chạy là <code>predict.sh</code>.</li>
+          <li>Chạy hai lần rồi so hai file kết quả: lệch quá 0,03 điểm là bị loại (luật 8).</li>
+          <li>Gán nhãn hiện mới xong 10/3.000 câu, nên ví dụ mẫu gần như rỗng và bộ chấm chưa huấn luyện được.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:12px">
+    <h2>Bảng đổi tên: tài liệu và code ↔ sơ đồ này</h2>
+    <p style="color:var(--muted)">Code và các tài liệu cũ dùng tên tiếng Anh. Bảng này giúp tra ngược khi đọc code.</p>
+    <div class="tbl-wrap">
+      <table class="gloss">
+        <thead><tr><th>Trong sơ đồ</th><th>Tên trong code / tài liệu cũ</th><th>Nghĩa</th></tr></thead>
+        <tbody>
+          <tr><td>Bỏ trống</td><td><code>abstain</code></td><td>Không trả lời; được 0 điểm thay vì có thể bị −1.</td></tr>
+          <tr><td>Bảng lớp 1</td><td><code>silver</code></td><td>Bảng đã khôi phục cấu trúc, mọi ô giữ nguyên dạng chữ.</td></tr>
+          <tr><td>Bảng sạch (lớp 2)</td><td><code>gold</code>, <code>gold_*</code></td><td>Bảng đã đọc số, ngày, bỏ dòng tổng, khử trùng.</td></tr>
+          <tr><td>Bảng tổng hợp</td><td><code>cube</code>, <code>cube_*</code></td><td>View dựng sẵn cho bán hàng, công nợ, danh mục.</td></tr>
+          <tr><td>Đọc + dò tiêu đề</td><td><code>census</code></td><td>Đọc file gốc, tìm dòng tiêu đề, gộp sheet.</td></tr>
+          <tr><td>Ghép cột với khái niệm</td><td><code>binding</code></td><td>Gán mỗi cột vào khái niệm chung như số tiền, ngày, mã đơn.</td></tr>
+          <tr><td>Từ điển khái niệm</td><td><code>vocabulary.yaml</code>, catalog</td><td>Danh sách khái niệm, chỉ số và chiều được phép.</td></tr>
+          <tr><td>Tìm tên riêng</td><td><code>entity linking</code></td><td>Nối cụm từ trong câu hỏi với giá trị có thật trong dữ liệu.</td></tr>
+          <tr><td>Soạn prompt</td><td><code>context builder</code></td><td>Ghép danh mục, quy tắc, tên tìm được, ví dụ mẫu.</td></tr>
+          <tr><td>JSON truy vấn</td><td><code>metric query</code></td><td>JSON model điền: chỉ số, bộ lọc, thời gian, cách nhóm.</td></tr>
+          <tr><td>Ví dụ mẫu</td><td><code>few-shot</code>, <code>few_shot_pool.jsonl</code></td><td>Cặp câu hỏi → JSON đúng, đưa vào prompt.</td></tr>
+          <tr><td>Bộ chấm độ tin cậy</td><td><code>calibrator</code>, <code>calibrator.json</code></td><td>Ước lượng xác suất đáp án đúng để quyết định có trả lời không.</td></tr>
+          <tr><td>Bằng chứng thiếu dữ liệu</td><td><code>data evidence</code>, <code>absence</code></td><td>Khái niệm không có ở cửa hàng; căn cứ để trả <code>unanswerable</code>.</td></tr>
+          <tr><td>Danh mục model</td><td><code>models/manifest.toml</code></td><td>Tên, nguồn, phiên bản, mã băm, số tham số của model dùng khi chạy.</td></tr>
+          <tr><td>Vòng chạy chính</td><td><code>runtime loop</code></td><td>Vòng lặp theo cửa hàng và theo câu, có theo dõi hạn giờ.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="color:var(--muted);font-size:14px">Các thuật ngữ giữ nguyên vì đã phổ biến: LLM, prompt, JSON, SQL, token, log, Docker image, DuckDB (cơ sở dữ liệu chạy trong RAM), vLLM (công cụ chạy model), seed, rulebook, ticket.</p>
+  </section>
+
+  <footer>Nguồn: nhánh <code>feature/integrate-datamate-preprocessing</code> tại commit <code>4ece4cd</code>; kế hoạch theo <code>docs/research/07_paper_research.md</code> mục 10. Vị trí code trong phần chi tiết của từng ô là đường dẫn tính từ gốc repo.</footer>
+</main>
+
+<script>
+(() => {
+/* ---------- data ---------- */
+const D = {};
+
+D.d1 = {
+  W:150, H:70, GX:112, GY:70, PX:30, PY:46, PB:30, cols:6, rows:3,
+  bands:[
+    {c0:2,c1:5,r0:0,r1:0,label:"Mỗi cửa hàng · chạy 1 lần",cls:"region"},
+    {c0:1,c1:5,r0:1,r1:2,label:"Mỗi câu hỏi",cls:"region"}
+  ],
+  nodes:[
+    {id:"data",c:0,r:0,k:"io",t:"Thư mục /data",s:"câu hỏi, file cửa hàng, rulebook",code:"/data",
+      what:"Ban tổ chức gắn thư mục này vào lúc chấm và chỉ cho đọc. Gồm danh sách câu hỏi, thư mục dữ liệu của từng cửa hàng (CSV, Excel, SQLite, README) và rulebook.md của tập đang chấm.",
+      src:["src/datamate/runtime/loop.py:109-113"]},
+    {id:"census",c:2,r:0,k:"step",t:"Đọc file, dò tiêu đề",s:"giữ nguyên mọi ô dạng chữ",code:"census → silver",
+      what:"Đọc CSV, Excel, SQLite; tìm dòng tiêu đề thật (file thường có tiêu đề phụ, dòng trống phía trên); gộp các sheet cùng cấu trúc. Không đổi giá trị nào, nên khi có sai còn truy ngược được tới ô gốc.",
+      src:["src/datamate/ingestion/census.py:198-222","src/datamate/ingestion/header_detector.py:22-75"]},
+    {id:"bind",c:3,r:0,k:"step",t:"Ghép cột với khái niệm",s:"theo README + từ điển",code:"binding",
+      what:"Mỗi cửa hàng đặt tên cột một kiểu (\"Thành tiền\", \"TT\", \"Doanh thu\"). Bước này gán mỗi cột vào một khái niệm chung như số tiền, ngày, mã đơn, dựa trên README, từ điển khái niệm và giá trị thật trong cột, không dựa vào tên cửa hàng.",
+      src:["src/datamate/semantic/binding.py:523-544","src/datamate/ingestion/readme_parser.py:255-260"]},
+    {id:"gold",c:4,r:0,k:"step",t:"Làm sạch dữ liệu",s:"số, ngày kiểu Việt; bỏ trùng",code:"gold builder",
+      what:"Bỏ dòng tổng và tiêu đề lặp, điền mã đơn ở dòng con, đọc số và ngày kiểu Việt (\"1tr440\", \"(15.000)\"), khử dòng trùng, suy trạng thái đơn. Thứ tự các bước cố định, xem sơ đồ 03.",
+      src:["src/datamate/semantic/gold_builder.py:426-463"]},
+    {id:"db",c:5,r:0,k:"store",t:"DuckDB trong RAM",s:"bảng sạch + bảng tổng hợp",code:"gold_* + cube_*",
+      what:"Dữ liệu sạch của cửa hàng nằm trong DuckDB chạy trong RAM. Hệ thống dựng thêm các bảng tổng hợp (bán hàng, công nợ, danh mục) để SQL sinh ra ngắn và ít chỗ sai.",
+      src:["src/datamate/runtime/shop.py:18-32","src/datamate/semantic/gold_cubes.py:178-344"]},
+    {id:"loop",c:0,r:1,k:"step",t:"Vòng chạy chính",s:"theo cửa hàng, có hạn giờ",tag:"predict.sh",code:"runtime loop",
+      what:"Kiểm danh mục model, nạp LLM, đọc câu hỏi và gom theo cửa hàng. Gặp cửa hàng mới thì gọi bước dựng dữ liệu một lần, sau đó trả lời lần lượt từng câu. Theo dõi hạn 20.400 giây; còn dưới 90 giây thì bỏ trống phần còn lại.",
+      src:["src/datamate/runtime/loop.py:93-188","predict.sh:21-35","src/datamate/__main__.py:45-79"]},
+    {id:"norm",c:1,r:1,k:"step",t:"Chuẩn hoá câu hỏi",s:"từ điển viết tắt → LLM viết lại",tag:"kế hoạch",code:"question normalizer",
+      what:"Câu hỏi thật viết tắt và sai chính tả rất nhiều (\"dthu\", \"sp\", \"bnhiu\", gõ thiếu dấu). Bước này chạy hai lớp: (1) từ điển viết tắt thay nhanh các từ chắc chắn, không cần model; (2) chính LLM của hệ thống viết lại câu cho chuẩn, rồi code kiểm bản viết lại không đổi số, ngày hay tên. Câu gốc vẫn được giữ: các bước sau đọc cả hai bản. Hiện runtime CHƯA có bước này; chỉ có bản viết lại làm offline bằng model lớn để đo thử.",
+      src:["src/datamate/query/answer.py:206 (tham số normalized_question, chưa ai truyền)","scripts/experiments/question_preprocessing/normalize_questions.py (chỉ lúc dev)","docs/research/teencode_dictionaries.md","docs/research/vi_normalization_models.md"]},
+    {id:"link",c:2,r:1,k:"step",t:"Tìm tên riêng",s:"so với giá trị thật trong dữ liệu",code:"entity linking",
+      what:"Tìm trong câu hỏi các cụm từ trùng với giá trị có thật trong dữ liệu sạch: tên sản phẩm, khách hàng, kênh bán. So cả dạng không dấu; chỉ nhận khi điểm khớp từ 0,7 trở lên.",
+      src:["src/datamate/linking/entities.py:106-159","src/datamate/query/answer.py:218-225"]},
+    {id:"ctx",c:3,r:1,k:"step",t:"Soạn prompt",s:"danh mục, quy tắc, ví dụ mẫu",tag:"≤ 4.000 token",code:"context builder",
+      what:"Ghép vào prompt: các chỉ số và chiều cửa hàng này có, quy tắc từ rulebook, tên riêng vừa tìm được và ví dụ mẫu (nếu image có). Kèm khuôn JSON chỉ cho phép giá trị có trong danh mục, để model không bịa tên cột.",
+      src:["src/datamate/query/context.py:336-407"]},
+    {id:"llm",c:4,r:1,k:"model",t:"LLM (một model)",s:"Qwen3, tổng ≤ 15B tham số",code:"vLLM engine",
+      what:"Chạy qua vLLM với nhiệt độ 0, seed 0, tắt chế độ suy nghĩ. Model không viết SQL và không tự tính số. Nó chỉ điền một JSON mô tả câu hỏi: chỉ số nào, lọc theo gì, khoảng thời gian nào, nhóm theo gì.",
+      src:["src/datamate/engines/vllm_engine.py:37-77","src/datamate/__main__.py:52-62"]},
+    {id:"exec",c:5,r:1,k:"step",t:"Kiểm quy tắc, chạy SQL",s:"đổi mốc thời gian, định dạng",code:"validate + compile + execute",
+      what:"Code (không phải model) kiểm JSON theo rulebook, đổi \"tháng trước\", \"quý 2\" thành ngày cụ thể, sinh SQL, chạy trên DuckDB rồi định dạng đáp án đúng yêu cầu của rulebook.",
+      src:["src/datamate/query/execute.py:460-522","src/datamate/query/compiler.py:208-242","src/datamate/query/time_labels.py:151-256"]},
+    {id:"res",c:0,r:2,k:"io",t:"Thư mục /result",s:"đáp án + log từng câu",code:"submission.jsonl, logs/",
+      what:"Mỗi đáp án được ghi và đẩy xuống đĩa ngay khi xong, kèm một bản log: mã câu, đáp án, thời gian, phần suy nghĩ của model, SQL đã chạy và kết quả. Bị dừng giữa chừng vẫn giữ được các câu đã xong.",
+      src:["src/datamate/runtime/loop.py:67-84"]},
+    {id:"cal",c:3,r:2,k:"check",t:"Chấm độ tin cậy",s:"xác suất đúng > 0,5?",code:"calibrator",
+      what:"Ước lượng xác suất đáp án đúng từ các tín hiệu. Dưới 0,5 thì bỏ trống vì kỳ vọng điểm khi trả lời là âm. Bước này chỉ hoạt động khi image có calibrator.json; hiện chưa có file đó.",
+      src:["src/datamate/runtime/loop.py:164-171","src/datamate/runtime/calibrator.py:41-53"]},
+    {id:"gap",c:4,r:2,k:"check",t:"Còn thiếu dữ kiện?",s:"sai kiểu, thiếu tên, JSON hỏng",code:"query.refine",
+      what:"Sau bỏ phiếu, code đọc lý do của kết quả để biết model còn thiếu gì: tên riêng chưa có trong danh mục, JSON bị từ chối, hoặc đáp án sai kiểu so với câu hỏi (hỏi 'khách nào' mà ra một con số). Bù được thì thêm đúng phần thiếu vào prompt và hỏi lại, tối đa 2 lần. Code không biết đáp số đúng, nên một con số sai nhưng đúng kiểu thì vòng này không bắt được; việc đó thuộc bộ chấm độ tin cậy.",
+      src:["src/datamate/query/refine.py","src/datamate/query/answer.py (refine_loop)"]},
+    {id:"vote",c:5,r:2,k:"step",t:"Bỏ phiếu",s:"nếu chạy k lượt",code:"vote",
+      what:"Nếu chạy nhiều biến thể prompt (k lượt, mặc định 1), chọn đáp án có nhiều lượt cho ra giống nhau nhất.",
+      src:["src/datamate/query/answer.py:170-180","src/datamate/query/answer.py:276-313"]}
+  ],
+  edges:[
+    {f:"data",t:"census",k:"main",l:"file cửa hàng"},
+    {f:"census",t:"bind",k:"main",l:"bảng lớp 1"},
+    {f:"bind",t:"gold",k:"main",l:"cột ↔ khái niệm"},
+    {f:"gold",t:"db",k:"main",l:"bảng sạch"},
+    {f:"data",t:"loop",k:"side",fs:"b",ts:"t",l:"câu hỏi + luật"},
+    {f:"loop",t:"census",k:"loop",fs:"t",fo:56,ts:"b",my:{gap:0},l:"dựng dữ liệu (1 lần / cửa hàng)",lseg:1},
+    {f:"loop",t:"norm",k:"main",l:"từng câu"},
+    {f:"norm",t:"link",k:"main",l:"câu đã chuẩn hoá"},
+    {f:"link",t:"ctx",k:"main",l:"tên tìm được"},
+    {f:"ctx",t:"llm",k:"main",l:"prompt"},
+    {f:"llm",t:"exec",k:"main",l:"JSON"},
+    {f:"db",t:"exec",k:"side",fs:"b",ts:"t",l:"chạy SQL"},
+    {f:"exec",t:"vote",k:"main",fs:"b",ts:"t",l:"kết quả"},
+    {f:"vote",t:"gap",k:"main",fs:"l",ts:"r",l:"đáp án"},
+    {f:"gap",t:"cal",k:"main",fs:"l",ts:"r",l:"đủ, + tín hiệu"},
+    {f:"gap",t:"ctx",k:"loop",fs:"t",fo:-40,ts:"b",my:{gap:1},l:"thiếu → hỏi lại (≤ 2)"},
+    {f:"cal",t:"res",k:"main",fs:"l",ts:"r",l:"đáp án hoặc bỏ trống"}
+  ],
+  legend:["io","step","store","model","check","main","side","loop"]
+};
+
+D.d2 = {
+  W:150, H:64, GX:86, GY:48, PX:84, PY:50, PB:20, cols:10, rows:5, transpose:true,
+  bands:[
+    {lane:0,label:"Vòng chạy"},
+    {lane:1,label:"Chuẩn bị · code"},
+    {lane:2,label:"Model"},
+    {lane:3,label:"Kiểm & tính · code"},
+    {lane:4,label:"Bỏ trống · 0 điểm",cls:"danger"}
+  ],
+  nodes:[
+    {id:"next",c:0,r:0,k:"check",t:"Lấy câu tiếp theo",s:"dữ liệu ổn? còn giờ?",code:"runtime.loop.run",
+      what:"Câu hỏi được xử lý theo từng cửa hàng, đúng thứ tự trong file. Trước mỗi câu, vòng chạy kiểm hai điều: dữ liệu cửa hàng đã dựng thành công chưa, và còn hơn 90 giây trước hạn 20.400 giây không.",
+      src:["src/datamate/runtime/loop.py:124-157"]},
+    {id:"early",c:0,r:4,k:"stop",t:"Bỏ trống ngay",s:"dữ liệu lỗi / còn < 90 s",code:"early abstain",
+      what:"Nếu dựng dữ liệu cửa hàng lỗi thì mọi câu của cửa hàng đó bỏ trống. Nếu sắp hết giờ thì các câu còn lại bỏ trống, để kịp ghi file trước khi bị dừng.",
+      src:["src/datamate/runtime/loop.py:127-155"]},
+    {id:"dict",c:1,r:1,k:"step",t:"Từ điển viết tắt",s:"dthu → doanh thu, sp → sản phẩm",tag:"kế hoạch",code:"abbreviation dictionary",
+      what:"Thay nhanh các từ viết tắt, teencode và lỗi gõ quen thuộc bằng một bảng tra (\"dthu\" → \"doanh thu\", \"sl\" → \"số lượng\", \"ko\" → \"không\"). Chỉ thay khi từ đó có đúng một nghĩa; từ nhiều nghĩa (\"dt\": doanh thu hay điện thoại?) để nguyên cho LLM. Không đụng vào cụm từ đã khớp với tên có thật trong dữ liệu cửa hàng. Bảng tra dựng từ câu hỏi train và danh sách công khai có giấy phép MIT; chạy tức thì, không tốn giờ của model.",
+      src:["docs/research/teencode_dictionaries.md","docs/research/vi_normalization_models.md:250-262"]},
+    {id:"rew",c:1,r:2,k:"model",t:"LLM viết lại câu",s:"cùng model, giữ số, ngày, tên",tag:"kế hoạch",code:"rewrite prompt",
+      what:"Dùng chính LLM đang chạy (không thêm model thứ hai, vì tổng tham số phải ≤ 15B và Qwen3-14B đã chiếm 14,8B) viết lại câu cho đủ dấu, đúng chính tả, bỏ viết tắt còn sót. Code kiểm bản viết lại: số, ngày, tháng và tên riêng phải giữ nguyên như câu gốc; sai thì bỏ bản viết lại, dùng bản sau từ điển. Bản này đi vào tham số normalized_question đã có sẵn: khi chạy k lượt, lượt chẵn đọc câu viết lại, lượt lẻ đọc câu gốc, rồi bỏ phiếu như cũ.",
+      src:["src/datamate/query/answer.py:206 (normalized_question)","src/datamate/query/answer.py:295-305 (lượt chẵn/lẻ)","scripts/experiments/question_preprocessing/system_prompt.txt (prompt mẫu, dev)"]},
+    {id:"link",c:2,r:1,k:"step",t:"Tìm tên riêng",s:"khớp ≥ 0,7, cả không dấu",code:"entity linking",
+      what:"Tìm trong câu hỏi các cụm từ trùng với giá trị có thật trong dữ liệu sạch: tên sản phẩm, khách hàng, kênh bán. Mỗi nhóm giữ một ứng viên tốt nhất có điểm từ 0,7 trở lên. Bước này không dừng câu hỏi; tên mơ hồ được kiểm sau khi model trả lời.",
+      src:["src/datamate/query/answer.py:218-225","src/datamate/linking/entities.py:129-159"]},
+    {id:"atype",c:2,r:3,k:"check",t:"Đoán kiểu đáp án",s:"regex trên câu, không gọi LLM",tag:"kế hoạch",code:"question_shape.expected_answer_type",
+      what:"Từ cách hỏi, code đoán kiểu đáp án cần ra: 'khách nào' → một tên, 'top 3' → danh sách, 'có ... không' → có/không, 'tỉ lệ' → phần trăm, 'ngày nào' → ngày. Hàm này ĐÃ CÓ nhưng hiện chỉ dùng SAU khi chạy (tín hiệu cho bộ chấm và vòng bổ sung ngữ cảnh). Đề xuất: dùng nó cả TRƯỚC prompt, ghi kiểu cần vào prompt và thu hẹp danh sách 'output' model được chọn. Regex không chắc (trả None) thì không ép gì. Không thêm một lượt LLM riêng để đoán kiểu: kiểu nằm ở cách hỏi, không ở dữ liệu, và LLM vốn đã chọn 'output' trong cùng JSON.",
+      src:["src/datamate/query/question_shape.py:46-60","src/datamate/query/refine.py:66-76","src/datamate/query/metric_query.py:17 (OUTPUTS)"]},
+    {id:"ctx",c:3,r:1,k:"step",t:"Soạn prompt",s:"+ khuôn JSON, ≤ 4.000 token",code:"context builder + schema",
+      what:"Ghép prompt gồm các chỉ số và chiều cửa hàng này có, quy tắc từ rulebook, tên riêng vừa tìm được, và ví dụ mẫu nếu image có. Kèm khuôn JSON chỉ cho phép các giá trị có trong danh mục.",
+      src:["src/datamate/query/answer.py:226-238","src/datamate/query/context.py:336-407"]},
+    {id:"llm",c:4,r:2,k:"model",t:"LLM điền JSON",s:"chọn output → quyết định kiểu",code:"generate_many",
+      what:"Model trả về đúng một JSON: hoặc mô tả truy vấn (chỉ số, bộ lọc, mốc thời gian, cách nhóm), hoặc khẳng định dữ liệu không có thông tin được hỏi. Model không viết SQL, không tự tính số. Nhiệt độ 0, seed 0 để lần nào chạy cũng ra giống nhau.",
+      src:["src/datamate/query/answer.py:239-250","src/datamate/engines/vllm_engine.py:58-74"]},
+    {id:"parse",c:5,r:3,k:"check",t:"Đọc + kiểm JSON",s:"đúng khuôn? tên rõ nghĩa?",code:"parse + validate",
+      what:"Code đọc JSON của model và kiểm: đúng khuôn, giá trị nằm trong danh sách cho phép, mốc thời gian đọc được, chỉ số có ở cửa hàng này, và mỗi tên riêng được nhắc tới khớp đúng một giá trị.",
+      src:["src/datamate/query/answer.py:140-166","src/datamate/query/metric_query.py:430-524"]},
+    {id:"badq",c:5,r:4,k:"stop",t:"Bỏ trống",s:"model lỗi · JSON sai · tên mơ hồ",code:"model_call / model_output / linking",
+      what:"Model không trả về được, JSON sai khuôn, mốc thời gian lạ, chỉ số không có, hoặc tên riêng không khớp hay khớp nhiều giá trị. Các lỗi bù được (JSON sai, tên chưa có trong danh mục) đi qua vòng bổ sung ngữ cảnh trước; chỉ khi vòng đó không cứu được mới bỏ trống.",
+      src:["src/datamate/query/answer.py:69-76","src/datamate/query/answer.py:268-274"]},
+    {id:"abs",c:6,r:2,k:"check",t:"Xác minh “thiếu dữ liệu”",s:"đối chiếu bằng chứng",code:"absence check",
+      what:"Khi model nói dữ liệu không có, code không tin ngay. Nó đối chiếu với bằng chứng ghi lại lúc dựng dữ liệu: khái niệm được hỏi phải không ghép được với cột nào và README không nhắc tới. Chỉ khi đó mới trả 'unanswerable'.",
+      src:["src/datamate/query/answer.py:59-66","src/datamate/semantic/absence.py:34-50"]},
+    {id:"absstop",c:6,r:1,k:"stop",t:"Bỏ trống",s:"chưa chứng minh được",code:"absence_unverified",
+      what:"Model nói thiếu dữ liệu nhưng bằng chứng không xác nhận. Trả 'unanswerable' lúc này có thể sai và bị −1, nên bỏ trống.",
+      src:["src/datamate/query/answer.py:59-66"]},
+    {id:"run",c:6,r:3,k:"step",t:"Quy tắc → thời gian → SQL",s:"chạy, định dạng theo kiểu",code:"execute_metric_query",
+      what:"Ba việc theo thứ tự, đều do code: áp quy tắc từ rulebook (ví dụ cách tính doanh thu thuần); đổi \"tháng trước\", \"quý 2\" thành khoảng ngày; sinh SQL, chạy trên DuckDB và định dạng kết quả theo rulebook.",
+      src:["src/datamate/query/execute.py:460-522"]},
+    {id:"runstop",c:6,r:4,k:"stop",t:"Bỏ trống",s:"quy tắc lạ · ngoài dữ liệu · rỗng",code:"rulebook / execute",
+      what:"Rulebook có quy tắc code chưa hỗ trợ, giá trị lọc không tồn tại, khoảng thời gian nằm ngoài dữ liệu, kết quả rỗng hoặc SQL lỗi.",
+      src:["src/datamate/query/answer.py:276-285"]},
+    {id:"vote",c:7,r:3,k:"step",t:"Bỏ phiếu",s:"giữa k lượt",code:"_vote",
+      what:"Mỗi lượt cho một đáp án. Đáp án nhiều lượt trùng nhất thắng; hoà thì lấy lượt sớm nhất. Lượt lỗi không được bầu. Mặc định k = 1 nên thường chỉ có một phiếu. Đáp án 'unanswerable' đã xác minh cũng đi qua đây.",
+      src:["src/datamate/query/answer.py:170-180","src/datamate/query/answer.py:276-302"]},
+    {id:"gap",c:7,r:1,k:"check",t:"Còn thiếu dữ kiện?",s:"sai kiểu · thiếu tên · JSON hỏng",code:"query.refine",
+      what:"Sau bỏ phiếu, code (không phải model) đọc lý do của kết quả để biết model còn thiếu gì. Tên riêng chưa có trong danh mục: tìm lại trong câu hỏi với ngưỡng thấp hơn (0,55), chỉ nhận khi không có tên nào cạnh tranh. JSON bị từ chối (sai khuôn, mốc thời gian lạ, chỉ số không có, lọc không trúng dòng nào): đưa đúng thông báo lỗi và JSON cũ vào prompt. Đáp án sai kiểu so với câu hỏi (hỏi 'khách nào' mà ra một con số): hỏi lại, chỉ thay khi lần sau ra đúng kiểu. Tên mơ hồ, quy tắc lạ, kết quả rỗng, thiếu dữ liệu, model lỗi thì không hỏi lại. Gặp lại đúng lỗi cũ hoặc sắp hết giờ thì dừng.",
+      src:["src/datamate/query/refine.py","src/datamate/query/answer.py (refine_loop)"]},
+    {id:"cal",c:8,r:0,k:"check",t:"Chấm độ tin cậy",s:"xác suất đúng > 0,5?",code:"calibrator",
+      what:"Ước lượng xác suất đúng từ tỉ lệ đồng thuận, điểm khớp tên, độ tự tin của model, kiểu đáp án và mẫu so khớp. Dưới 0,5 thì bỏ trống. Hiện chưa có calibrator.json nên bước này giữ mọi đáp án đã qua kiểm.",
+      src:["src/datamate/runtime/loop.py:164-171","src/datamate/runtime/calibrator.py:47-53"]},
+    {id:"calstop",c:8,r:1,k:"stop",t:"Bỏ trống",s:"độ tin cậy thấp",code:"low_confidence",
+      what:"Bộ chấm cho rằng xác suất đúng thấp hơn ngưỡng, nên bỏ trống thay vì liều.",
+      src:["src/datamate/runtime/loop.py:164-171"]},
+    {id:"write",c:9,r:0,k:"io",t:"Ghi đáp án + log",s:"ghi ngay, không đợi cuối",code:"append + flush",
+      what:"Ghi một dòng vào submission.jsonl và đẩy xuống đĩa ngay, kể cả khi bỏ trống (đáp án rỗng). Mọi ô đỏ trong sơ đồ cũng kết thúc ở đây. Kèm một bản log cho câu đó.",
+      src:["src/datamate/runtime/loop.py:74-80","src/datamate/runtime/loop.py:172-181"]}
+  ],
+  edges:[
+    {f:"next",t:"dict",k:"main",fs:"r",ts:"t",to:-22,l:"đủ điều kiện",lseg:1},
+    {f:"dict",t:"rew",k:"main",fs:"b",ts:"t",l:"đã thay"},
+    {f:"rew",t:"link",k:"main",fs:"r",ts:"l",l:"câu gốc + câu viết lại",lseg:2},
+    {f:"next",t:"early",k:"fail",fs:"b",ts:"t",l:"không"},
+    {f:"link",t:"ctx",k:"main",l:"tên tìm được"},
+    {f:"rew",t:"atype",k:"side",fs:"r",ts:"l",l:"câu hỏi"},
+    {f:"atype",t:"ctx",k:"side",fs:"r",ts:"l",to:20,l:"kiểu cần"},
+    {f:"ctx",t:"link",k:"loop",fs:"t",ts:"t",to:22,my:{gap:0},l:"biến thể tiếp"},
+    {f:"ctx",t:"llm",k:"main",fs:"r",ts:"l",mx:{gap:3},l:"prompt",lseg:2},
+    {f:"llm",t:"parse",k:"main",fs:"r",ts:"l",mx:{gap:4},l:"JSON",lseg:2},
+    {f:"llm",t:"badq",k:"fail",fs:"b",ts:"l",l:"model lỗi",lseg:0},
+    {f:"parse",t:"badq",k:"fail",fs:"b",ts:"t",l:"sai, mơ hồ"},
+    {f:"parse",t:"run",k:"main",l:"hợp lệ"},
+    {f:"parse",t:"abs",k:"unans",fs:"t",ts:"l",l:"báo thiếu",lseg:0},
+    {f:"abs",t:"absstop",k:"fail",fs:"t",ts:"b",l:"không đủ"},
+    {f:"abs",t:"vote",k:"unans",fs:"r",ts:"t",l:"unanswerable",lseg:1},
+    {f:"run",t:"vote",k:"main",l:"đáp án"},
+    {f:"run",t:"runstop",k:"fail",fs:"b",ts:"t",l:"lỗi"},
+    {f:"vote",t:"cal",k:"main",fs:"r",ts:"l",mx:{gap:7},l:"đáp án + tín hiệu",lseg:1},
+    {f:"vote",t:"gap",k:"side",fs:"t",fo:30,ts:"b",to:30,l:"kiểm chỗ thiếu"},
+    {f:"gap",t:"ctx",k:"loop",fs:"t",ts:"t",to:22,my:{gap:0,d:-14},l:"thiếu → hỏi lại (≤ 2)"},
+    {f:"cal",t:"calstop",k:"fail",fs:"b",ts:"t",l:"thấp"},
+    {f:"cal",t:"write",k:"main",l:"đạt"},
+    {f:"write",t:"next",k:"loop",fs:"t",ts:"t",my:{top:42},l:"câu tiếp theo"}
+  ],
+  legend:["io","step","model","check","stop","main","loop","fail","unans"]
+};
+
+D.d3 = {
+  W:140, H:68, GX:82, GY:46, PX:30, PY:62, PB:26, cols:5, rows:4,
+  bands:[
+    {stage:0,label:"Dữ liệu gốc"},
+    {stage:1,label:"Lớp 1 · khôi phục"},
+    {stage:2,label:"Ghép khái niệm"},
+    {stage:3,label:"Lớp 2 · làm sạch"},
+    {stage:4,label:"Dùng khi trả lời"}
+  ],
+  nodes:[
+    {id:"csv",c:0,r:0,k:"io",t:"CSV",s:"mỗi file một bảng",code:"census (csv)",
+      what:"Mỗi file CSV là một bảng. Có thể có dòng tiêu đề phụ hoặc dòng trống ở đầu.",src:["src/datamate/ingestion/census.py:52-118"]},
+    {id:"xlsx",c:0,r:1,k:"io",t:"Excel",s:"nhiều sheet, có trang trí",code:"census (xlsx)",
+      what:"Một file nhiều sheet, thường mỗi sheet là một tháng hoặc một năm, có tiêu đề trang trí, ô gộp và dòng tổng.",src:["src/datamate/ingestion/census.py:119-168"]},
+    {id:"sqlite",c:0,r:2,k:"io",t:"SQLite",s:"nhiều bảng, không khoá ngoại",code:"census (sqlite)",
+      what:"Cơ sở dữ liệu nhiều bảng nhưng không khai báo quan hệ giữa các bảng.",src:["src/datamate/ingestion/census.py:169-197"]},
+    {id:"readme",c:0,r:3,k:"io",t:"README.md",s:"mô tả cửa hàng và cột",code:"README",
+      what:"Mô tả bằng lời của cửa hàng: các cột nghĩa là gì, đơn vị, quy đổi.",src:["src/datamate/ingestion/readme_parser.py:255-260"]},
+    {id:"census",c:1,r:1,k:"step",t:"Đọc + dò tiêu đề",s:"gộp file, sheet cùng cấu trúc",code:"census + header_detector",
+      what:"Tìm dòng tiêu đề thật, bỏ dòng và cột trống hẳn, gộp các file hoặc sheet cùng cấu trúc thành một bảng. Không đổi giá trị nào.",
+      src:["src/datamate/ingestion/census.py:198-222","src/datamate/ingestion/header_detector.py:22-75"]},
+    {id:"silver",c:1,r:2,k:"store",t:"Bảng lớp 1",s:"mọi ô giữ dạng chữ",code:"silver (DuckDB)",
+      what:"Lưu trong DuckDB. Không ép kiểu, không điền ô trống, không bỏ dòng tổng. Mỗi dòng nhớ nguồn gốc: file, sheet, số dòng, năm của sheet.",
+      src:["src/datamate/semantic/binding.py:542-544","src/datamate/runtime/shop.py:22-24"]},
+    {id:"readp",c:1,r:3,k:"step",t:"Đọc README",s:"mô tả cột, quy đổi",code:"readme_parser",
+      what:"Tách từ README phần mô tả từng cột và các quy đổi đơn vị, để bước ghép khái niệm dùng làm gợi ý.",
+      src:["src/datamate/ingestion/readme_parser.py:161-254"]},
+    {id:"vocab",c:2,r:0,k:"store",t:"Từ điển khái niệm",s:"dùng chung mọi cửa hàng",code:"vocabulary.yaml / catalog",
+      what:"File YAML liệt kê các khái niệm (số tiền, số lượng, ngày, mã đơn, trạng thái…) và dấu hiệu nhận biết. Không chứa tên cửa hàng nào, vì luật thi cấm rẽ nhánh theo cửa hàng.",
+      src:["src/datamate/query/execute.py:55-70"]},
+    {id:"bind",c:2,r:1,k:"step",t:"Ghép cột với khái niệm",s:"README, từ điển, giá trị cột",code:"binding",
+      what:"Quyết định cột nào là số tiền, cột nào là ngày… Dấu phẩy mơ hồ được quyết theo cả cột. Không ghép được thì chỉ số cần khái niệm đó coi như không có. Cửa hàng không có mã đơn thì mỗi dòng có ngày và tiền là một đơn.",
+      src:["src/datamate/semantic/binding.py:523-541","src/datamate/semantic/binding.py:361-394"]},
+    {id:"goldb",c:3,r:1,k:"step",t:"Làm sạch",s:"6 bước, thứ tự cố định",code:"gold builder",
+      what:"Đọc bảng lớp 1 theo cách ghép ở bước trước rồi chạy 6 bước làm sạch (danh sách bên dưới sơ đồ). Mọi số và ngày đi qua một bộ đọc kiểu Việt duy nhất.",
+      src:["src/datamate/semantic/gold_builder.py:1-11","src/datamate/semantic/gold_builder.py:426-463"]},
+    {id:"goldt",c:3,r:2,k:"store",t:"Bảng sạch",s:"đơn hàng, dòng hàng, danh mục",code:"gold_*",
+      what:"Các bảng đã có kiểu đúng: đơn hàng, dòng hàng trong đơn, danh mục sản phẩm và khách hàng.",
+      src:["src/datamate/semantic/gold_builder.py:444-460"]},
+    {id:"index",c:4,r:0,k:"step",t:"Danh sách tên riêng",s:"giá trị khác nhau từng chiều",code:"entity index",
+      what:"Lấy các giá trị khác nhau (tên sản phẩm, khách hàng, kênh…) từ bảng tổng hợp, dùng cho bước tìm tên riêng trong câu hỏi.",
+      src:["src/datamate/query/execute.py:123-133","src/datamate/linking/entities.py:113-124"]},
+    {id:"cubes",c:4,r:2,k:"store",t:"Bảng tổng hợp",s:"bán hàng, công nợ, danh mục",code:"cube_*",
+      what:"View dựng sẵn trên bảng sạch để SQL sinh ra ngắn và ít chỗ sai: một cho bán hàng, một cho công nợ, một cho danh mục.",
+      src:["src/datamate/semantic/gold_cubes.py:178-344","src/datamate/runtime/shop.py:27-32"]},
+    {id:"evid",c:4,r:3,k:"check",t:"Bằng chứng thiếu dữ liệu",s:"khái niệm không có",code:"data evidence",
+      what:"Ghi lại khái niệm nào không ghép được với cột nào và README cũng không nhắc tới. Hệ thống chỉ được trả 'unanswerable' khi dựa vào danh sách này.",
+      src:["src/datamate/semantic/absence.py:64-80"]}
+  ],
+  edges:[
+    {f:"csv",t:"census",k:"side",fs:"r",ts:"l",to:-16,l:"dòng"},
+    {f:"xlsx",t:"census",k:"main",l:"sheet"},
+    {f:"sqlite",t:"census",k:"side",fs:"r",ts:"l",to:16,l:"bảng"},
+    {f:"readme",t:"readp",k:"side",l:"văn bản"},
+    {f:"census",t:"silver",k:"main",fs:"b",ts:"t",l:"ô chữ + nguồn gốc"},
+    {f:"silver",t:"bind",k:"side",fs:"r",ts:"l",l:"đặc điểm cột",lseg:1},
+    {f:"readp",t:"bind",k:"side",fs:"r",ts:"b",to:-28,l:"mô tả cột",lseg:0},
+    {f:"vocab",t:"bind",k:"side",fs:"b",ts:"t",l:"khái niệm"},
+    {f:"bind",t:"goldb",k:"main",l:"cách ghép"},
+    {f:"goldb",t:"goldt",k:"main",fs:"b",ts:"t",l:"tạo bảng"},
+    {f:"goldt",t:"cubes",k:"main",l:"tổng hợp"},
+    {f:"cubes",t:"index",k:"side",fs:"t",ts:"b",l:"giá trị"},
+    {f:"bind",t:"evid",k:"unans",fs:"b",fo:28,ts:"t",my:{gap:2},l:"khái niệm không có",lseg:1}
+  ],
+  legend:["io","step","store","check","main","side","unans"]
+};
+
+D.d4 = {
+  W:136, H:70, GX:84, GY:62, PX:30, PY:44, PB:52, cols:6, rows:4,
+  bands:[
+    {lane:0,label:"Dữ liệu train"},
+    {lane:1,label:"Công cụ dev · scripts/"},
+    {lane:2,label:"Image nộp bài"},
+    {lane:3,label:"Việc cần sửa",cls:"danger"}
+  ],
+  nodes:[
+    {id:"splits",c:0,r:0,k:"store",t:"Chia tập theo cửa hàng",s:"train / kiểm tra / test",code:"make_splits.py",
+      what:"Chia câu hỏi train theo cửa hàng, không để câu của cùng một cửa hàng rơi vào hai phần, với seed 42 và 43. Nhờ vậy đo được khả năng trả lời cửa hàng chưa gặp, giống đề private có loại hình kinh doanh mới.",
+      src:["scripts/experiments/answer_path/make_splits.py:1-12","scripts/experiments/answer_path/make_splits.py:148-166"]},
+    {id:"label",c:1,r:1,k:"step",t:"Gán nhãn bằng chạy thử",s:"model API đề xuất 3 JSON",tag:"ticket 09",code:"label_train_queries.py",
+      what:"Lúc phát triển (được phép dùng API), một model lớn đề xuất 3 JSON truy vấn cho mỗi câu train. Mỗi JSON được chạy thật trên dữ liệu sạch; chỉ giữ cái ra đúng đáp án. Prompt và phản hồi API được lưu vào training_code/. Hiện mới gán được 10/3.000 câu.",
+      src:["scripts/experiments/answer_path/label_train_queries.py:1-20","scripts/experiments/answer_path/label_train_queries.py:285-382"]},
+    {id:"pool",c:2,r:1,k:"step",t:"Xuất ví dụ mẫu",s:"chỉ lấy từ phần train",code:"export_few_shot_pool.py",
+      what:"Xuất các cặp câu hỏi → JSON đúng thành few_shot_pool.jsonl để đưa vào prompt lúc chạy. File này được đóng vào image.",
+      src:["scripts/experiments/answer_path/export_few_shot_pool.py:1-58"]},
+    {id:"eval",c:3,r:1,k:"step",t:"Chạy đánh giá",s:"y hệt predict.sh, model thật",code:"eval_train.py",
+      what:"Chạy đúng vòng lặp của bản nộp trên phần kiểm tra, chấm theo luật chấm của ban tổ chức, ghi lại tín hiệu và đúng/sai của từng câu.",
+      src:["scripts/experiments/answer_path/eval_train.py:1-20","scripts/experiments/answer_path/eval_train.py:158-230"]},
+    {id:"fit",c:4,r:1,k:"step",t:"Huấn luyện bộ chấm",s:"hồi quy logistic",code:"fit_calibrator.py",
+      what:"Học xác suất đúng từ các tín hiệu, chỉ trên các câu đã trả lời; kiểm tra chia theo cửa hàng; chọn ngưỡng theo điểm thi. Xuất calibrator.json.",
+      src:["scripts/experiments/answer_path/fit_calibrator.py:1-12","scripts/experiments/answer_path/fit_calibrator.py:54-127"]},
+    {id:"rt",c:2,r:2,k:"step",t:"Code trong image",s:"cùng code với bản nộp",code:"datamate.runtime.run",
+      what:"Công cụ đánh giá gọi thẳng hàm chạy chính của bản nộp, nên điểm đo được là điểm của chính code sẽ nộp.",
+      src:["src/datamate/runtime/loop.py:93-120"]},
+    {id:"pack",c:5,r:2,k:"io",t:"Đóng gói + chạy thử",s:"tắt mạng, chạy 2 lần",tag:"hạn 16/11",code:"Dockerfile, predict.sh, manifest",
+      what:"Build Docker image gồm code, trọng số model, few_shot_pool.jsonl và calibrator.json. Chạy thử với mạng bị tắt hai lần rồi so hai file kết quả.",
+      src:["Dockerfile:1-16","models/manifest.toml:8-22","predict.sh:1-35"]},
+    {id:"flags",c:2,r:3,k:"check",t:"Câu không khớp",s:"thiếu danh mục / dữ liệu nghi sai",code:"catalog_missing, gold_suspect",
+      what:"Câu mà không JSON nào ra đúng đáp án được đánh dấu: thiếu chỉ số trong danh mục, hoặc dữ liệu sạch nghi sai. Đây là danh sách việc cần sửa.",
+      src:["scripts/experiments/answer_path/label_train_queries.py:383-487"]},
+    {id:"report",c:4,r:3,k:"io",t:"Báo cáo lỗi theo bước",s:"câu hỏng ở bước nào",code:"stage_report.json",
+      what:"Đếm câu hỏng theo bước: tìm tên, đầu ra model, quy tắc, thiếu dữ liệu, chạy SQL, bộ chấm, sai đáp án… để biết nên sửa chỗ nào trước.",
+      src:["scripts/experiments/answer_path/eval_train.py:231-390"]}
+  ],
+  edges:[
+    {f:"splits",t:"label",k:"main",fs:"r",ts:"t",l:"câu + đáp án",lseg:0},
+    {f:"label",t:"pool",k:"main",l:"JSON đúng"},
+    {f:"pool",t:"eval",k:"main",l:"ví dụ mẫu"},
+    {f:"eval",t:"fit",k:"main",l:"tín hiệu"},
+    {f:"fit",t:"pack",k:"main",fs:"r",ts:"l",mx:{gap:4},l:"calibrator.json",lseg:1},
+    {f:"eval",t:"rt",k:"side",fs:"b",fo:-30,ts:"r",l:"gọi"},
+    {f:"eval",t:"report",k:"fail",fs:"b",fo:30,ts:"l",l:"câu sai",lseg:0},
+    {f:"label",t:"flags",k:"fail",fs:"b",ts:"l",l:"không khớp",lseg:0},
+    {f:"flags",t:"label",k:"loop",fs:"b",ts:"l",via:h=>{const s=h.port("flags","b"),e=h.port("label","l");const yb=h.y(3)+h.H+30,xl=h.x(0)+h.W/2;return[[s[0],yb],[xl,yb],[xl,e[1]]]},l:"sửa rồi chạy lại",lseg:1}
+  ],
+  legend:["io","step","store","check","main","side","loop","fail"]
+};
+
+const KIND = {io:"Đầu vào / đầu ra",step:"Bước xử lý (code)",store:"Nơi lưu dữ liệu",model:"Bước dùng LLM",check:"Bước kiểm / quyết định",stop:"Dừng, bỏ trống"};
+const EKIND = {main:"Đường chính",side:"Dữ liệu phụ",loop:"Vòng lặp / kích hoạt",fail:"Đi tới bỏ trống",unans:"Nhánh “thiếu dữ liệu”"};
+
+/* ---------- geometry ---------- */
+function mk(d){
+  const g = {W:d.W,H:d.H};
+  g.x = c => d.PX + c*(d.W+d.GX);
+  g.y = r => d.PY + r*(d.H+d.GY);
+  g.gx = c => g.x(c)+d.W+d.GX/2;
+  g.gy = r => g.y(r)+d.H+d.GY/2;
+  g.width = d.PX*2 + d.cols*d.W + (d.cols-1)*d.GX;
+  g.height = d.PY + d.rows*d.H + (d.rows-1)*d.GY + d.PB + 24;
+  const byId = Object.fromEntries(d.nodes.map(n=>[n.id,n]));
+  g.port = (id,side,off=0) => {
+    const n = byId[id], X=g.x(n.c), Y=g.y(n.r);
+    return side==="l"?[X,Y+d.H/2+off]:side==="r"?[X+d.W,Y+d.H/2+off]:side==="t"?[X+d.W/2+off,Y]:[X+d.W/2+off,Y+d.H];
+  };
+  g.byId = byId;
+  return g;
+}
+function defaultSides(a,b){
+  if(a.r===b.r) return a.c<b.c?["r","l"]:["l","r"];
+  if(a.c===b.c) return a.r<b.r?["b","t"]:["t","b"];
+  return a.c<b.c?["r","l"]:["l","r"];
+}
+function route(g,e,d){
+  const a=g.byId[e.f], b=g.byId[e.t];
+  let [fs,ts]=defaultSides(a,b); fs=e.fs||fs; ts=e.ts||ts;
+  const S=g.port(e.f,fs,e.fo||0), E=g.port(e.t,ts,e.to||0);
+  if(e.via) return [S,...e.via(g),E];
+  const hz=s=>s==="l"||s==="r";
+  if(hz(fs)&&hz(ts)){
+    if(Math.abs(S[1]-E[1])<.5) return [S,E];
+    const mx = e.mxLeft!=null? d.PX-e.mxLeft : e.mx? g.gx(e.mx.gap)+(e.mx.d||0) : (S[0]+E[0])/2;
+    return [S,[mx,S[1]],[mx,E[1]],E];
+  }
+  if(!hz(fs)&&!hz(ts)){
+    if(Math.abs(S[0]-E[0])<.5) return [S,E];
+    const my = e.my? (e.my.top!=null? d.PY-e.my.top : g.gy(e.my.gap)+(e.my.d||0)) : (S[1]+E[1])/2;
+    return [S,[S[0],my],[E[0],my],E];
+  }
+  if(hz(fs)) return [S,[E[0],S[1]],E];
+  return [S,[S[0],E[1]],E];
+}
+function pathD(p,R=9){
+  let s=`M${p[0][0]},${p[0][1]}`;
+  for(let i=1;i<p.length-1;i++){
+    const a=p[i-1],c=p[i],b=p[i+1];
+    const l0=Math.hypot(c[0]-a[0],c[1]-a[1]), l1=Math.hypot(b[0]-c[0],b[1]-c[1]);
+    const r=Math.min(R,l0/2,l1/2);
+    const q0=[c[0]+(a[0]-c[0])/l0*r,c[1]+(a[1]-c[1])/l0*r], q1=[c[0]+(b[0]-c[0])/l1*r,c[1]+(b[1]-c[1])/l1*r];
+    s+=` L${q0[0]},${q0[1]} Q${c[0]},${c[1]} ${q1[0]},${q1[1]}`;
+  }
+  const z=p[p.length-1]; return s+` L${z[0]},${z[1]}`;
+}
+function labelPoint(p,seg){
+  let i=seg;
+  if(i==null){let best=-1;for(let k=0;k<p.length-1;k++){const L=Math.hypot(p[k+1][0]-p[k][0],p[k+1][1]-p[k][1]);if(L>best){best=L;i=k}}}
+  return [(p[i][0]+p[i+1][0])/2,(p[i][1]+p[i+1][1])/2];
+}
+
+/* ---------- render ---------- */
+const NS="http://www.w3.org/2000/svg";
+function el(tag,cls,parent){const n=document.createElement(tag);if(cls)n.className=cls;if(parent)parent.appendChild(n);return n}
+
+function transpose(d){
+  const sm={l:"t",r:"b",t:"l",b:"r"};
+  return {...d, cols:d.rows, rows:d.cols,
+    nodes:d.nodes.map(n=>({...n,c:n.r,r:n.c})),
+    bands:d.bands.map(b=>b.lane!=null?{label:b.label,cls:b.cls,stage:b.lane}:b),
+    edges:d.edges.map(e=>({...e, fs:e.fs&&sm[e.fs], ts:e.ts&&sm[e.ts],
+      mx:e.my&&e.my.gap!=null?{...e.my}:undefined,
+      mxLeft:e.my&&e.my.top!=null?e.my.top:undefined,
+      my:e.mx?{...e.mx}:undefined}))};
+}
+function render(id){
+  const d=D[id].transpose?transpose(D[id]):D[id], g=mk(d), fit=document.getElementById(id);
+  const stage=el("div","stage",fit); stage.style.width=g.width+"px"; stage.style.height=g.height+"px";
+  // bands
+  for(const b of d.bands){
+    let x0,x1,y0,y1;
+    if(b.lane!=null){x0=12;x1=g.width-12;y0=g.y(b.lane)-26;y1=g.y(b.lane)+d.H+16}
+    else if(b.stage!=null){x0=g.x(b.stage)-d.GX/2+5;x1=g.x(b.stage)+d.W+d.GX/2-5;y0=10;y1=g.height-10}
+    else{x0=g.x(b.c0)-16;x1=g.x(b.c1)+d.W+16;y0=g.y(b.r0)-28;y1=g.y(b.r1)+d.H+14}
+    const band=el("div","band "+(b.cls||""),stage);
+    Object.assign(band.style,{left:x0+"px",top:y0+"px",width:(x1-x0)+"px",height:(y1-y0)+"px"});
+    const lab=el("div","band-label",stage); lab.textContent=b.label;
+    Object.assign(lab.style,{left:(x0+10)+"px",top:(y0+6)+"px"});
+  }
+  // edges
+  const svg=document.createElementNS(NS,"svg"); svg.setAttribute("class","edges");
+  svg.setAttribute("width",g.width); svg.setAttribute("height",g.height); svg.setAttribute("aria-hidden","true");
+  const defs=document.createElementNS(NS,"defs");
+  for(const k of Object.keys(EKIND)){
+    const m=document.createElementNS(NS,"marker");
+    m.setAttribute("id",`${id}-ar-${k}`);m.setAttribute("viewBox","0 0 10 10");m.setAttribute("refX","9");m.setAttribute("refY","5");
+    m.setAttribute("markerWidth","9");m.setAttribute("markerHeight","9");m.setAttribute("markerUnits","userSpaceOnUse");m.setAttribute("orient","auto");
+    const p=document.createElementNS(NS,"path");p.setAttribute("d","M0,0 L10,5 L0,10 z");p.setAttribute("class","mk-"+k);m.appendChild(p);defs.appendChild(m);
+  }
+  svg.appendChild(defs); stage.appendChild(svg);
+  const edgeEls=[];
+  for(const e of d.edges){
+    const p=route(g,e,d);
+    const path=document.createElementNS(NS,"path");
+    path.setAttribute("d",pathD(p)); path.setAttribute("class","e "+e.k);
+    path.setAttribute("marker-end",`url(#${id}-ar-${e.k})`); svg.appendChild(path);
+    let lab=null;
+    if(e.l){const [lx,ly]=labelPoint(p,e.lseg);lab=el("div","el "+e.k,stage);lab.textContent=e.l;lab.style.left=lx+"px";lab.style.top=ly+"px"}
+    edgeEls.push({e,path,lab});
+  }
+  // nodes
+  const detail=document.querySelector(`[data-detail="${id}"]`);
+  const nodeEls={};
+  for(const n of d.nodes){
+    const b=el("button","node "+n.k,stage); b.type="button";
+    Object.assign(b.style,{left:g.x(n.c)+"px",top:g.y(n.r)+"px",width:d.W+"px",height:d.H+"px"});
+    b.setAttribute("aria-pressed","false");
+    b.setAttribute("aria-label",`${n.t}: ${n.s}. Bấm để xem giải thích.`);
+    el("span","t",b).textContent=n.t; el("span","s",b).textContent=n.s;
+    if(n.tag){el("span","tag",b).textContent=n.tag}
+    nodeEls[n.id]=b;
+    const hot=on=>{
+      stage.classList.toggle("dim",on);
+      b.classList.toggle("hot",on);
+      for(const x of edgeEls){const h=on&&(x.e.f===n.id||x.e.t===n.id);x.path.classList.toggle("hot",h);x.lab&&x.lab.classList.toggle("hot",h);if(h){nodeEls[x.e.f]?.classList.add("hot");nodeEls[x.e.t]?.classList.add("hot")}}
+      if(!on) Object.values(nodeEls).forEach(z=>z.classList.remove("hot"));
+    };
+    b.addEventListener("mouseenter",()=>hot(true)); b.addEventListener("mouseleave",()=>hot(false));
+    b.addEventListener("focus",()=>hot(true)); b.addEventListener("blur",()=>hot(false));
+    b.addEventListener("click",()=>{
+      Object.values(nodeEls).forEach(z=>z.setAttribute("aria-pressed","false")); b.setAttribute("aria-pressed","true");
+      showDetail(detail,n);
+      detail.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+    });
+  }
+  detail.innerHTML=`<div class="hint">Bấm vào một ô trong sơ đồ để xem ô đó làm gì, vì sao cần, và nằm ở đâu trong code.</div>`;
+  // legend
+  const lg=fit.closest("section").querySelector("[data-legend]");
+  lg.innerHTML=d.legend.map(k=>KIND[k]?`<span><span class="sw ${k}"></span>${KIND[k]}</span>`:
+    `<span><svg width="30" height="10"><line x1="1" y1="5" x2="29" y2="5" class="e ${k}"/></svg>${EKIND[k]}</span>`).join("");
+  fit.dataset.w=g.width; fit.dataset.h=g.height;
+  fitStage(fit);
+}
+function esc(s){return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function showDetail(box,n){
+  box.innerHTML=`<div><div class="kind">${KIND[n.k]}</div><h3>${esc(n.t)}</h3><p>${esc(n.what)}</p></div>
+  <div class="refs"><div>Tên trong code: <span class="code-name">${esc(n.code)}</span></div><div>Vị trí:</div><ul>${n.src.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>`;
+}
+function fitStage(fit){
+  const wrap=fit.parentElement, W=+fit.dataset.w, H=+fit.dataset.h;
+  const avail=wrap.clientWidth-20; let s=Math.min(1,avail/W); if(s<.72) s=.72;
+  const stage=fit.firstElementChild; stage.style.transform=`scale(${s})`;
+  fit.style.width=(W*s)+"px"; fit.style.height=(H*s)+"px";
+}
+
+/* ---------- tabs & theme ---------- */
+const tabs=[...document.querySelectorAll('[role="tab"]')];
+const rendered=new Set();
+function select(t,focus){
+  tabs.forEach(x=>{const on=x===t;x.setAttribute("aria-selected",on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute("aria-controls")).hidden=!on});
+  const id="d"+t.id.split("-")[1];
+  if(!rendered.has(id)){render(id);rendered.add(id)} else fitStage(document.getElementById(id));
+  if(focus)t.focus();
+  try{history.replaceState(null,"","#"+t.id)}catch(e){}
+}
+tabs.forEach((t,i)=>{
+  t.addEventListener("click",()=>select(t));
+  t.addEventListener("keydown",ev=>{
+    if(ev.key==="ArrowRight"||ev.key==="ArrowLeft"){ev.preventDefault();select(tabs[(i+(ev.key==="ArrowRight"?1:tabs.length-1))%tabs.length],true)}
+  });
+});
+const start=tabs.find(t=>"#"+t.id===location.hash)||tabs[0];
+select(start);
+addEventListener("resize",()=>rendered.forEach(id=>{const f=document.getElementById(id);if(f.offsetParent)fitStage(f)}));
+document.getElementById("themeBtn").addEventListener("click",()=>{
+  const root=document.documentElement;
+  const dark=root.dataset.theme?root.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme=dark?"light":"dark";
+});
+})();
+</script>
+</body>
+</html>

@@ -20,4 +20,39 @@ wheels/
 .DS_Store
 /.obsidian
 /.playwright-mcp
+/.claude
 /test_code
+
+# Local secrets
+/.env
+
+# Model weights are packaged into the image, never committed (see docs/adr/0001).
+/models/*
+!/models/.gitkeep
+!/models/manifest.toml
+
+# training_code/ ships in the image, but data, logs (API responses) and checkpoints derive from
+# competition data or hold weights: generated at packaging, never committed.
+/training_code/data/*
+!/training_code/data/.gitkeep
+/training_code/logs/*
+!/training_code/logs/.gitkeep
+/training_code/checkpoints/*
+!/training_code/checkpoints/.gitkeep
+
+# Archify output: receipts hold absolute local paths. Share a diagram by copying it to docs/diagrams/.
+/.archify/
+
+# Agent teamwork orchestration logs
+.agents/teamwork/
+
+# Local junction/symlink to .agents/skills so Claude Code loads the shared skills; .agents/ is the source.
+/.claude/skills
+
+# SME deep-dive and quality audit reports
+/log/sme_deep_dive/
+/log/sme_quality_reports/
+/log/sme_quality_reports_public_test/
+/.agents/skills/design-artifact
+
+/.agents/skills

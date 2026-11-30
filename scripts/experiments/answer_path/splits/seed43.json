@@ -1,0 +1,43 @@
+{
+  "seed": 43,
+  "method": "by shop, stratified small (<= 60 questions) / large, valid 15%, test 15% of each stratum",
+  "source_questions_sha256": "b258ebd978a6d51b3b0b431b26926f958e56522beeb7da2984fea8333e21cec1",
+  "parts": {
+    "train": [
+      "biz_101",
+      "biz_102",
+      "biz_103",
+      "biz_104",
+      "biz_107",
+      "biz_109",
+      "biz_110",
+      "biz_112",
+      "biz_113",
+      "biz_114",
+      "biz_115",
+      "biz_116",
+      "biz_117",
+      "biz_119",
+      "biz_120",
+      "biz_121",
+      "biz_122",
+      "biz_123",
+      "biz_124",
+      "biz_127",
+      "biz_128",
+      "biz_129"
+    ],
+    "valid": [
+      "biz_106",
+      "biz_108",
+      "biz_125",
+      "biz_130"
+    ],
+    "test": [
+      "biz_105",
+      "biz_111",
+      "biz_118",
+      "biz_126"
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+# Shipped into a linux/amd64 image: CRLF would break `bash predict.sh`.
+*.sh text eol=lf
+Dockerfile text eol=lf
+requirements.txt text eol=lf
+uv.lock text eol=lf

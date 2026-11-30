@@ -1,0 +1,389 @@
+# DataMate semantic vocabulary: business concepts and the evidence that identifies them.
+#
+# Global and hand-written. It never names a business (no business_id): every SME, including unseen
+# ones, is bound to these concepts by discovery from its README, headers and values.
+#
+# Matching (see datamate.semantic.metadata.fold):
+#   text is NFC-normalised, lower-cased, accents stripped, "đ" -> "d", every non-alphanumeric run
+#   becomes one space. Patterns are RE2/Python regexes on that folded text, matched as whole words.
+#   For a README description the concept whose pattern matches the LONGEST span wins; ties go to the
+#   concept listed first. Anchor short, generic phrases with ^...$ so they cannot steal longer ones.
+#
+# readme phrases come from the 191 distinct column descriptions in the 44 train/public READMEs
+# (docs/04_experiments/11_all_sme_pipeline_audit.md §7). Counts in comments are occurrences there.
+# header entries are folded column names (fallback when no README line describes the column).
+
+version: 1
+
+grains:
+  order_line:
+    description: one row per item line of an order
+    requires_any: [[order_id, line_amount], [order_id, quantity, product_name]]
+  order:
+    description: one row per order (invoice list, order header)
+    requires_any: [[order_id, order_date], [order_id, order_datetime]]
+    forbids: [line_amount, quantity]
+  payment:
+    description: one row per payment received for an order
+    requires_any: [[order_id, payment_amount]]
+    forbids: [line_amount, quantity]
+  purchase_line:
+    description: one row per purchase (goods receipt) line
+    requires_any: [[purchase_id, purchase_quantity], [purchase_id, purchase_line_amount]]
+  delivery:
+    description: one row per delivery batch of an order
+    requires_any: [[order_id, delivery_batch], [order_id, delivery_date]]
+    forbids: [line_amount]
+  stock:
+    description: stock on hand per product
+    requires_any: [[product_key, stock_on_hand], [product_name, stock_on_hand]]
+  product:
+    description: product catalogue
+    requires_any: [[product_key, product_name], [product_name, product_group], [product_key, entity_name]]
+    forbids: [order_id, purchase_id]
+  customer:
+    description: customer list
+    requires_any: [[customer_key, customer_name], [customer_name, phone], [customer_key, entity_name]]
+    forbids: [order_id]
+  unit_conversion:
+    description: big unit -> base unit factors
+    requires_any: [[big_unit, factor_to_base]]
+  price_change:
+    description: one row per selling-price change of a product
+    requires_any: [[product_key, price_new], [product_name, price_new]]
+    forbids: [order_id]
+  sale_lot:
+    description: one row per lot a sale line took goods from
+    requires_any: [[order_id, lot_no, lot_quantity]]
+  expense:
+    description: one row per operating expense entry (sổ chi phí)
+    requires_any: [[expense_amount, expense_date], [expense_amount, expense_category]]
+    forbids: [order_id, product_name]
+
+concepts:
+  # ---- order identity and time --------------------------------------------------------------
+  order_id:
+    type: key
+    readme: ['ma don(?! vi)', 'so hoa don', 'so thu tu don']           # 65 "mã đơn"
+    header: [ma_don_hang, ma_hoa_don, ma_don, ma_bill, ma_chung_tu, so_ct, so_hd, order_id, don_so, so_don, so_phieu]
+  line_no:
+    type: number
+    readme: ['so thu tu dong trong don']
+    header: [stt, 'no', so_thu_tu, dong]            # quoted: bare no is boolean false in YAML 1.1
+  order_date:
+    type: date
+    readme: ['^ngay ban', '^ngay dat', '^ngay sua$']                     # 40 "ngày bán"
+    header: [ngay_ban, ngay_dat, ngay_dat_hang, ngay_giao_dich, ngay_lap, ngay, ngay_hd, ngay_hoa_don]
+  order_datetime:
+    type: datetime
+    readme: ['thoi diem dat don', 'gio dat don']
+    header: [thoi_gian_tao, gio_ban, gio, thoi_gian_lap, ngay_gio_ban, gio_tao_don]
+
+  # ---- order lines -------------------------------------------------------------------------
+  product_name:
+    type: text
+    readme: ['^ten hang', '^hang ban', '^ten san pham']                  # 57 "tên hàng"
+    header: [ten_hang_hoa, ten_san_pham, ten_hang, san_pham, hang, hang_hoa, mat_hang, product, product_name]
+  product_key:
+    type: key
+    readme: ['^ma hang', '^ma san pham']                                 # 50 "mã hàng"
+    header: [ma_hang_hoa, ma_san_pham, ma_hang, ma_hh, ma_sp, sku, barcode, ma_vach]
+  entity_name:                     # bare "tên": product or customer name, resolved by table grain
+    type: text
+    readme: ['^ten$']
+    header: [ten_goi]                                                    # 25
+  quantity:
+    type: number
+    readme: ['^so luong$', '^so luong ghi theo don vi', '^so luong trong o dong']
+    header: [so_luong, sl, so_luong_san_pham, slg, s_l]
+  base_quantity:
+    type: number
+    readme: ['so luong da doi ra don vi co ban']                         # 30
+    header: [so_luong_quy_doi, sl_quy_doi, slquydoi, sl_co_ban, sl_dv_co_ban]
+  unit:
+    type: category
+    readme: ['^don vi tinh$']                                            # 39
+    header: [don_vi_tinh, dvt, don_vi, dv]
+  base_unit:
+    type: category
+    readme: ['^don vi co ban$']
+    header: [don_vi_co_ban, don_vi_co_so]                                          # 42
+  unit_price:
+    type: money
+    readme: ['^don gia$', '^don gia mot', '^gia ban mot']                # 39
+    header: [don_gia, gia_ban, gia_san_pham, gia, gia_don_vi, gia_1_dv]
+  line_amount:                     # rulebook §1: revenue of a line, after line discount
+    type: money
+    readme: ['thanh tien sau giam', 'thanh tien cua dong', 'tri gia la thanh tien cua dong']   # 37
+    header: [thanh_tien, t_tien, tt, tri_gia]
+  line_discount:
+    type: money
+    readme: ['^giam gia$', 'tien giam cua ca dong']
+    header: [giam_gia, tien_giam, chiet_khau, giam]
+  cost_per_sale_unit:              # rulebook §5: cost recorded on the sale line, per sale unit
+    type: money
+    readme: ['^gia von$', 'gia von mot don vi ban', 'gia von luc ban']
+    header: [gia_von, gia_von_luc_ban, gia_von_hang]
+  returned_quantity:
+    type: number
+    readme: ['so luong khach tra lai']
+  non_item_line_note:              # voucher / points / shipping lines mixed with item lines
+    type: text
+    readme: ['dong khong phai hang', 'voucher', 'dung n diem', 'phi ship']
+
+  # ---- order level money and status --------------------------------------------------------
+  order_goods_amount:              # "tiền hàng": sum of lines, before order discount, no shipping
+    type: money
+    readme: ['tong tien hang cua (ca )?don', 'tien hang cua don']
+    header: [tien_hang, tong_tien_hang, gia_tri_hang, tien_hang_truoc_giam]
+  order_total_payable:             # NOT revenue: after order discount, including shipping
+    type: money
+    readme: ['tong tien don', 'so khach phai tra cho ca don', 'khach can tra cho ca don', 'tong tien ca phieu']
+    header: [tong_tien, tongtien, tong_sau_giam_gia, tong_thanh_toan, tong_bill]
+  order_discount:
+    type: money
+    readme: ['giam gia cua ca don', 'tien bot cho ca don']
+    header: [giam_gia_hd, bot]
+  shipping_fee:
+    type: money
+    readme: ['phi giao hang']
+    header: [phi_ship, phi_van_chuyen]
+  paid_amount:
+    type: money
+    readme: ['^da thanh toan$', 'khach da tra cho ca don', 'so tien khach tra cho ca don']
+    header: [khach_da_tra, da_thu, da_tra]
+  debt_remaining:
+    type: money
+    readme: ['con no', 'so khach con no', 'so tien cua don chua thu']
+    header: [con_no, chua_tra, 'no', con_phai_thu, cong_no]
+  order_status:
+    type: category
+    readme: ['^trang thai don']                                          # 39
+    header: [trang_thai, trang_thai_don_hang, tinh_trang, status, xu_ly, ket_qua, trang_thai_giao, tinh_trang_don]
+  order_note:
+    type: text
+    readme: ['ghi chu cua don', '^ghi chu$']
+    header: [ghi_chu, note]
+  payment_method:
+    type: category
+    readme: ['hinh thuc thanh toan']
+    header: [phuong_thuc_thanh_toan, hinh_thuc_thanh_toan, pttt, loai_tt, phuong_thuc_tt, hinh_thuc_tt]
+  sales_channel:
+    type: category
+    readme: ['kenh ban']
+    header: [kenh_ban, nguon, kenh, kenh_ban_hang]
+  employee:
+    type: text
+    readme: ['nhan vien ban', '^tho lam phieu']
+    header: [nhan_vien, nhan_vien_ban, nguoi_ban, tho, ma_nhan_vien, ten_nhan_vien, ma_nv_ban, ma_nv]
+  shift_id:
+    type: key
+    readme: ['ma ca ban hang']
+    header: [ma_ca, ma_ca_lam, macalam]
+  promotion_code:
+    type: key
+    readme: ['ma khuyen mai']
+    header: [ma_khuyen_mai, makhuyenmai]
+
+  # ---- customers ----------------------------------------------------------------------------
+  customer_name:
+    type: text
+    readme: ['^ten khach', 'ten khach thanh vien']                       # 28
+    header: [ten_khach_hang, khach_hang, ten_khach, ten_kh, khach, khach_hang_ten]
+  customer_key:
+    type: key
+    readme: ['^ma khach']
+    header: [ma_khach_hang, ma_khach, ma_kh]
+  customer_group:
+    type: category
+    readme: ['^nhom khach']
+    header: [nhom_khach, nhom_khach_hang, loai_khach_hang]
+  phone:
+    type: text
+    readme: ['so dien thoai']
+    header: [dien_thoai, so_dien_thoai, phone, sdt]
+  address:
+    type: text
+    readme: ['^dia chi']
+    header: [dia_chi, addr, dia_chi_lien_he]
+
+  # ---- products and prices ------------------------------------------------------------------
+  product_group:
+    type: category
+    readme: ['^nhom hang', '^loai hang']                                 # 23
+    header: [nhom_hang, nhom_hang_hoa, loai_hang, danh_muc]
+  current_price:
+    type: money
+    readme: ['gia ban hien tai']
+    header: [gia_ban_le]
+  big_unit:
+    type: category
+    readme: ['^don vi lon']
+    header: [don_vi_quy_doi, don_vi_lon, dvt_lon]
+  factor_to_base:
+    type: number
+    readme: ['^he so', 'quy doi don vi lon ra dvt']
+    header: [ti_le_quy_doi, he_so_quy_doi, he_so, quy_doi]
+  price_new:
+    type: money
+    readme: ['gia ban ap dung tu ngay do']
+  price_old:
+    type: money
+    readme: ['gia truoc lan doi']
+  price_effective_date:
+    type: date
+    readme: ['ngay bat dau ap dung gia']
+  active_ingredient:
+    type: text
+    readme: ['^hoat chat']
+  prescription_flag:
+    type: boolean
+    readme: ['^thuoc ke don']
+  product_active:
+    type: boolean
+    readme: ['con kinh doanh']
+    header: [dang_kinh_doanh, con_kinh_doanh]
+
+  # ---- purchases, stock, lots ---------------------------------------------------------------
+  purchase_id:
+    type: key
+    readme: ['ma phieu nhap']                                            # 22
+    header: [ma_nhap_hang, ma_phieu_nhap, so_phieu_nhap, ma_don_nhap, ma_pn]
+  purchase_date:
+    type: date
+    readme: ['^ngay nhap']
+    header: [ngay_nhap, ngay_nhap_hang, ngay_phieu_nhap]
+  purchase_quantity:
+    type: number
+    readme: ['^so luong nhap']
+    header: [sl_nhap, so_luong_nhap]
+  purchase_unit:
+    type: category
+    readme: ['^don vi nhap']
+    header: [dvt_nhap, don_vi_nhap]
+  purchase_unit_price:
+    type: money
+    readme: ['gia nhap mot don vi']
+    header: [gia_nhap, don_gia_nhap]
+  purchase_line_amount:
+    type: money
+    readme: ['tien nhap cua ca dong']
+  purchase_total:
+    type: money
+    readme: ['tong tien phieu nhap', 'tong tien cua ca phieu nhap']       # 10 (notes)
+  purchase_line_no:
+    type: number
+    readme: ['so thu tu dong trong phieu nhap']                          # 6
+  purchase_status:
+    type: category
+    readme: ['trang thai phieu nhap']
+  supplier:
+    type: text
+    readme: ['nha cung cap']
+    header: [nha_cung_cap, ma_ncc, ten_ncc, ncc, ma_nha_cung_cap]
+  stock_on_hand:
+    type: number
+    readme: ['^ton kho', '^ton cuoi', 'ton cuoi ngay cuoi co du lieu', 'ton sau lan nhap']
+  lot_no:
+    type: key
+    readme: ['^so lo$']
+  expiry_date:
+    type: date
+    readme: ['^han su dung']
+  lot_quantity:
+    type: number
+    readme: ['so luong ban lay tu lo']
+  stock_date:                      # date of a stock-card (thẻ kho) movement
+    type: datetime
+    readme: ['thoi diem phat sinh', '^ngay phat sinh']
+    header: [ngay_phat_sinh, thoi_gian_phat_sinh, ngay_chung_tu]
+
+  # ---- operating expenses (sổ chi phí, rulebook §5 lãi ròng) ----------------------------------
+  expense_date:
+    type: date
+    readme: ['^ngay chi', '^thang chi']
+    header: [ngay_chi, thang_chi]
+  expense_category:
+    type: category
+    readme: ['^khoan chi', '^loai chi', '^noi dung chi']
+    header: [khoan_chi, loai_chi, noi_dung_chi, hang_muc]
+  expense_amount:
+    type: money
+    readme: ['^tien chi', 'so tien chi']
+    header: [tien_chi, so_tien_chi]
+
+  # ---- payments, debt terms, delivery -------------------------------------------------------
+  payment_id:
+    type: key
+    readme: ['ma phieu thu']
+  payment_time:
+    type: datetime
+    readme: ['thoi diem thu']
+    header: [ngay_gio_thu, thoi_gian_thu, thoi_diem_thu, ngay_thu, gio_thu, ngay_tra_tien]
+  payment_amount:
+    type: money
+    readme: ['^so tien$', 'so tien tra lan do']                          # 10 (notes)
+  due_date:
+    type: date
+    readme: ['han thanh toan', 'ngay khach phai tra het don']            # 5 (notes)
+  credit_days:
+    type: number
+    readme: ['so ngay duoc no']
+  delivery_batch:
+    type: number
+    readme: ['dot giao']
+  delivery_date:
+    type: date
+    readme: ['^ngay giao$']
+  driver:
+    type: text
+    readme: ['^tai xe$']
+  vehicle_plate:
+    type: text
+    readme: ['bien so xe']
+
+  # ---- food and beverage, phones ------------------------------------------------------------
+  table_no:
+    type: category
+    readme: ['^ban$']
+  table_area:
+    type: category
+    readme: ['khu vuc cua ban']
+  guest_count:
+    type: number
+    readme: ['so khach cua don']
+  imei:
+    type: key
+    readme: ['^imei']
+
+  # ---- markers -------------------------------------------------------------------------------
+  empty_column:
+    type: text
+    readme: ['cot trong khong co du lieu']                               # 12
+
+# Rulebook §8: exactly four order states. Ordered; the first match wins, hoan_thanh is the default.
+order_status:
+  - {state: huy, pattern: '\bhuy\b|cancel|khong giao duoc'}
+  - {state: tra_hang, pattern: '\btra\b|hoan hang|return'}
+  - {state: dang_giao, pattern: '\bdang\b|\bcho\b|shipping|pending|processing'}
+default_order_status: hoan_thanh
+
+# Conventions read from the README "## Quy ước" section (folded text).
+conventions:
+  data_end_date: 'du lieu co den het (\d{1,2}) (\d{1,2}) (\d{4})'
+  # A table (folded name) that lists returned orders: its order ids are tra_hang evidence (§8).
+  returns_table: '(?<![0-9a-z])(tra hang|tra lai|hoan hang|khach tra|return)'
+  # A header row printed again inside the data: at least this share (and two) of its filled cells
+  # equal, folded, the name of their own column. Every silver source read drops it.
+  repeated_header_share: 0.5
+  # A total / subtotal row (folded label in an item column, no quantity): not a line, gold drops it.
+  total_row: '^(cong|tong|tong cong|cong ngay|tong ngay|cong thang|tong thang|tong so|total|grand total|sum)( .*)?$'
+  # Lines that are not goods (folded product name); gold flags them, metrics decide what to drop.
+  non_item_line: '^(voucher|dung \d+ diem|tich diem|phi ship|phi giao hang|phi van chuyen|phi phuc vu)'
+  # The name written for an unsaved customer ("Khách lẻ nếu không lưu"): not a customer (§3).
+  walk_in_customer: '^(khach le|khach vang lai)$'
+  status_evidence:                 # where an order's cancelled / returned state is recorded
+    column: '^trang thai don'
+    note_text: 'khong co cot trang thai rieng|ghi chu cua don ghi khach tra lai|don khach tra lai hang ghi o day'
+    negative_quantity: 'hang tra ghi so luong am'
+    returned_quantity: 'lon hon 0 don do co tra hang'

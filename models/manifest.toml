@@ -1,0 +1,35 @@
+# Model catalogue and role switch (docs/adr/0002_model_registry.md). Weights live next to this file
+# in the image (/code/models/<path>) and are never committed.
+#
+# revision and sha256 stay empty until the weights are downloaded and pinned: the start-up check
+# (datamate.engines.verify_selection) refuses to run a model without them. Fill them with
+#   python -c "from pathlib import Path; from datamate.engines import weights_sha256; print(weights_sha256(Path('models/<path>')))"
+
+[select]
+answer_model = "qwen3-8b"
+
+[[model]]
+name = "qwen3-14b"
+role = "answer_model"
+status = "candidate"
+source = "https://huggingface.co/Qwen/Qwen3-14B"
+revision = ""
+release_date = "2025-04-29"
+licence = "apache-2.0"
+params_b = 14.8
+path = "qwen3-14b"
+sha256 = ""
+notes = "Default until the prototype (answer-path spec) compares 8B/14B. Non-thinking mode."
+
+[[model]]
+name = "qwen3-8b"
+role = "answer_model"
+status = "selected"
+source = "https://huggingface.co/Qwen/Qwen3-8B"
+revision = "b968826d9c46dd6066d109eabc6255188de91218"
+release_date = "2025-04-29"
+licence = "apache-2.0"
+params_b = 8.2
+path = "qwen3-8b"
+sha256 = "491148d7df9a7624002ee669671cf1cc3a4d824a95dff0aef240153498333c28"
+notes = "Faster alternative; leaves room for an embedding model under 15B."

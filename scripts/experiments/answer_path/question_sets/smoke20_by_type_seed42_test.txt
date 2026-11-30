@@ -1,0 +1,24 @@
+# smoke20_by_type_seed42_test: 20 questions picked by pick_questions.py (seed 42, max 3 shops)
+# split: data/derived/splits/by_type/seed42/test (questions sha256 e8b0f1045e8dc7a1)
+# normalized: data/derived/reference_questions/20261112T090019Z-1a14c438024c49e9b74050589b7391a2/questions.jsonl
+# id                 type          shop     normalized text differs
+q_80f40d2055e8       # boolean       biz_112  yes
+q_420556897d22       # table         biz_106  yes
+q_6c8b6ef41426       # unanswerable  biz_106  yes
+q_ada6457c9ccc       # string        biz_109  yes
+q_1b119bdd5d28       # date          biz_109  yes
+q_74fbcfbacde6       # list          biz_109  yes
+q_18adf5dc2e3f       # percent       biz_109  yes
+q_7b4a5ac53f30       # number        biz_112  yes
+q_9b1dce77c710       # table         biz_106  yes
+q_4bc3846b6f5b       # unanswerable  biz_106  no
+q_5055becf7714       # list          biz_106  yes
+q_f519b57113e1       # percent       biz_109  yes
+q_37c963b963ef       # number        biz_106  yes
+q_d448adfd3cbe       # unanswerable  biz_112  no
+q_313dfc683558       # list          biz_109  no
+q_6b4754b099c6       # percent       biz_112  yes
+q_cd1f0f0fa1aa       # number        biz_106  yes
+q_5186dc3dd581       # list          biz_106  no
+q_c2cf63cc7bc0       # percent       biz_112  yes
+q_e2cf4535bcaf       # number        biz_112  yes
