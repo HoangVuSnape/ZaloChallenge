@@ -20,7 +20,7 @@ import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from datamate.core.text import fold
 from datamate.query.question_shape import expected_answer_type
@@ -278,7 +278,7 @@ def check_answer_gate(
     # Expected PERCENT but produced a large currency / count number
     if expected == "percent" and answer_type == "number":
         try:
-            num = float(value)
+            num = float(cast(Any, value))
             if abs(num) > 500:
                 # Almost certainly a raw revenue amount in VND, not a percentage
                 return GateDecision(keep=False, reason=f"type_mismatch: expected percent but got large number {value}")

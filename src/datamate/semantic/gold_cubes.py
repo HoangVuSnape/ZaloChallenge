@@ -346,7 +346,7 @@ def build_debt_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) ->
         return set()
     if "gold_order.order_total_payable" not in avail.columns:
         return set()
-    if not con.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'cube_sales'").fetchone()[0]:
+    if not (con.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'cube_sales'").fetchone() or (0,))[0]:
         return set()
     _ = con.execute(f"CREATE OR REPLACE TABLE cube_debt AS {_debt_orders_sql()}")
     _ = con.execute(f"CREATE OR REPLACE TABLE cube_debt_payments AS {_debt_payments_sql()}")
@@ -395,8 +395,8 @@ def build_stock_cubes(con: duckdb.DuckDBPyConnection, avail: GoldAvailability) -
     movements that would move the snapshot to another day are not modelled)."""
     if "gold_stock_balance" not in avail.tables:
         return set()
-    has_sales = bool(con.execute("SELECT COUNT(*) FROM information_schema.tables "
-                                 "WHERE table_name = 'cube_sales'").fetchone()[0])
+    has_sales = bool((con.execute("SELECT COUNT(*) FROM information_schema.tables "
+                                  "WHERE table_name = 'cube_sales'").fetchone() or (0,))[0])
     has_products = "gold_product" in avail.tables
     has_cost = "gold_product.cost_per_base_unit" in avail.columns
     _ = con.execute(f"CREATE OR REPLACE TABLE cube_stock_rows AS {_stock_rows_sql(has_sales, has_products, has_cost)}")

@@ -580,7 +580,7 @@ def _unit_conversion_sql(binding: GoldBinding, vocab: Vocabulary, built: set[str
         key_col, name_col = s.col("product_key"), s.col("product_name")
         if unit is not None and factor is not None and (key_col or name_col):
             key = (cast_sql(f"r.{q(key_col)}", GoldType.VARCHAR) if key_col
-                   else _product_key_of_name(cast_sql(f"r.{q(name_col)}", GoldType.VARCHAR), built))
+                   else _product_key_of_name(cast_sql(f"r.{q(name_col or '')}", GoldType.VARCHAR), built))
             parts.append(f"SELECT {key} AS product_key, {cast_sql(f'r.{q(unit)}', GoldType.VARCHAR)} AS big_unit, "
                          f"CAST({number_sql(f'r.{q(factor)}', s.mark('factor_to_base'))} AS DOUBLE) AS factor_to_base, "
                          f"0 AS _pri FROM ({data_rows_sql(s, _total_row(vocab))}) r")

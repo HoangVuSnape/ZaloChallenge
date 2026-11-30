@@ -15,13 +15,13 @@ class TestTypeGate(unittest.TestCase):
         # "lần lượt là bao nhiêu" -> expects list
         dec = check_answer_gate("Dthu 3 tháng 7, 8, 9/2025 lần lượt là bnhiu?", "number", 5000000)
         self.assertFalse(dec.keep)
-        self.assertIn("type_mismatch", dec.reason)
+        self.assertIn("type_mismatch", dec.reason or "")
 
     def test_blocks_large_number_when_percent_expected(self):
         # "chiếm bao nhiêu %" -> expects percent, but got 28,000,000 VND
         dec = check_answer_gate("Tháng này thuốc kê đơn chiếm bao nhiêu % doanh thu?", "number", 28000000)
         self.assertFalse(dec.keep)
-        self.assertIn("type_mismatch", dec.reason)
+        self.assertIn("type_mismatch", dec.reason or "")
 
     def test_allows_small_number_when_percent_expected(self):
         # In case percent was emitted under type number like 12.5
@@ -31,12 +31,12 @@ class TestTypeGate(unittest.TestCase):
     def test_blocks_number_when_string_expected(self):
         dec = check_answer_gate("Ai là khách mua nhiều tiền nhất?", "number", 1200000)
         self.assertFalse(dec.keep)
-        self.assertIn("type_mismatch", dec.reason)
+        self.assertIn("type_mismatch", dec.reason or "")
 
     def test_blocks_non_boolean_when_boolean_expected(self):
         dec = check_answer_gate("Doanh thu có tăng liên tục không?", "number", 100)
         self.assertFalse(dec.keep)
-        self.assertIn("type_mismatch", dec.reason)
+        self.assertIn("type_mismatch", dec.reason or "")
 
     def test_blocks_empty_or_null_values(self):
         self.assertFalse(check_answer_gate("Doanh thu tháng 3 là bao nhiêu?", "number", None).keep)
@@ -63,7 +63,7 @@ class TestTypeGate(unittest.TestCase):
         corrupted = {"columns": ["khach", "tien"], "rows": [["None", 728400], ["null", 500000]]}
         dec = check_answer_gate("Top khách nợ", "table", corrupted)
         self.assertFalse(dec.keep)
-        self.assertIn("table_entity_all_null", dec.reason)
+        self.assertIn("table_entity_all_null", dec.reason or "")
 
     def test_blocks_measure_substitution_and_missing_capability(self):
         # 1. Asking for money when shop has no revenue measure
@@ -75,7 +75,7 @@ class TestTypeGate(unittest.TestCase):
             measure="so_don",
         )
         self.assertFalse(dec.keep)
-        self.assertIn("shop_lacks_revenue_measure", dec.reason)
+        self.assertIn("shop_lacks_revenue_measure", dec.reason or "")
 
         # 2. Asking for money, shop has revenue available, but query used so_don and returned small count
         dec = check_answer_gate(
@@ -86,7 +86,7 @@ class TestTypeGate(unittest.TestCase):
             measure="so_don",
         )
         self.assertFalse(dec.keep)
-        self.assertIn("measure_substitution", dec.reason)
+        self.assertIn("measure_substitution", dec.reason or "")
 
         # 3. Asking for employee when shop has no employee dimension
         dec = check_answer_gate(
@@ -96,7 +96,7 @@ class TestTypeGate(unittest.TestCase):
             available_dimensions=["khach_hang", "ngay"],
         )
         self.assertFalse(dec.keep)
-        self.assertIn("shop_lacks_employee_dimension", dec.reason)
+        self.assertIn("shop_lacks_employee_dimension", dec.reason or "")
 
         # 4. Asking for debt when shop has no debt measure
         dec = check_answer_gate(
@@ -106,7 +106,7 @@ class TestTypeGate(unittest.TestCase):
             available_measures=["doanh_thu", "so_don"],
         )
         self.assertFalse(dec.keep)
-        self.assertIn("shop_lacks_debt_measure", dec.reason)
+        self.assertIn("shop_lacks_debt_measure", dec.reason or "")
 
     def test_blocks_zero_total_on_filtered_sums_and_shares(self):
         # answer-path 41: a 0 from a filtered sum / share / count means the filter matched nothing
@@ -160,7 +160,7 @@ class TestTypeGate(unittest.TestCase):
             available_measures=["doanh_thu", "so_luong"],
         )
         self.assertFalse(dec.keep)
-        self.assertIn("shop_lacks_cost_profit_measure", dec.reason)
+        self.assertIn("shop_lacks_cost_profit_measure", dec.reason or "")
 
     def test_blocks_missing_gender_dimension(self):
         # ticket 45: shop lacks gender dimension
@@ -171,7 +171,7 @@ class TestTypeGate(unittest.TestCase):
             available_dimensions=["khach_hang", "san_pham"],
         )
         self.assertFalse(dec.keep)
-        self.assertIn("shop_lacks_gender_dimension", dec.reason)
+        self.assertIn("shop_lacks_gender_dimension", dec.reason or "")
 
     def test_blocks_missing_cancel_reason_dimension(self):
         # ticket 45: shop lacks cancel reason
@@ -182,7 +182,7 @@ class TestTypeGate(unittest.TestCase):
             available_dimensions=["trang_thai_don"],
         )
         self.assertFalse(dec.keep)
-        self.assertIn("shop_lacks_cancel_reason_dimension", dec.reason)
+        self.assertIn("shop_lacks_cancel_reason_dimension", dec.reason or "")
 
 
 

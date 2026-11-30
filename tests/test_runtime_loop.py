@@ -60,6 +60,9 @@ def _read(path: Path) -> list[dict[str, Any]]:
 
 
 class RunCase(unittest.TestCase):
+    data: Path = Path()      # set per test in setUp
+    result: Path = Path()
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

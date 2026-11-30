@@ -64,11 +64,13 @@ class TestPeriodOutsideData(unittest.TestCase):
         self.assertEqual(result.answer.type, "unanswerable")
         self.assertIn("compared period", result.log["reason"])
 
-    def test_period_inside_the_data_with_no_order_is_a_true_zero(self):
-        result, _ = ask(mq(time={"kind": "day", "date": "2025-03-15"}))
-        self.assertEqual((result.answer.type, result.answer.value), ("number", 0))
-        result, _ = ask(mq("so_don_huy", time=MAR))
-        self.assertEqual((result.answer.type, result.answer.value), ("number", 0))
+    def test_period_inside_the_data_with_no_order_is_zero_then_gated(self):
+        # Not out of range (that would be unanswerable): the query executes and gives 0. The zero gate
+        # (answer-path 41: 50 of 53 zero answers on train were wrong) then abstains instead of answering 0.
+        for query in (mq(time={"kind": "day", "date": "2025-03-15"}), mq("so_don_huy", time=MAR)):
+            result, _ = ask(query)
+            self.assertEqual(result.answer.type, "abstain")
+            self.assertTrue(result.log["reason"].startswith("gate_rejected: zero_total"))
 
 
 class TestHardAbstain(unittest.TestCase):
