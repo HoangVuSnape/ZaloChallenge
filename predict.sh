@@ -23,6 +23,7 @@ exec python3 -m datamate \
   --result /result \
   --k 1 \
   --repair-rounds 1 \
+  --refine-rounds 2 \
   --reasoning-max-chars 600 \
   --token-budget 4000 \
   --few-shot-k 4 \

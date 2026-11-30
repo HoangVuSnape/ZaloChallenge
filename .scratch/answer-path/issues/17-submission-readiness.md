@@ -16,6 +16,12 @@
 ## Comments
 
 - 2026-11-13: mở sau buổi rà hạn chế của answer path. Tính đến nay pipeline chỉ chạy với model giả (`tests/test_runtime_loop.py`) và oracle (harness ticket 12); chưa lần nào chạy model thật, chưa build image.
+- 2026-11-14: **chốt phạm vi model (xem `docs/research/07_paper_research.md` mục 10 (nhánh `tuan/preprocessing`)).** Image chỉ có **một** LLM; không decision gate (d3-mini), không normalizer, không embedder/reranker. Thứ tự thử:
+  1. `Qwen/Qwen3-14B` trên base image BTC `vllm/vllm-openai:v0.10.1.1` (BTC đo khởi tạo ~128 s). Kiểm số tham số chính xác trong `config` trước khi ghi manifest (khoảng 14,77B, trần 15B).
+  2. `Qwen/Qwen3-8B` làm mốc an toàn (đã chạy với harness qua Kaggle, commit `7d47625`).
+  - So hai model bằng `eval_train` trên cùng split theo shop: PA, giây/câu, `failed_at`. Chọn model có PA cao hơn mà tổng thời gian ước cho 500 câu vẫn dưới 6 giờ.
+  - Qwen3.5-9B chỉ xét lại nếu đã có image vLLM ≥ 0.17 chạy ổn trên RTX 5090 (cần chặn token CJK).
+  - Kiểm tên tham số structured output đúng với vLLM 0.10.1.1 (harness hiện chạy 0.9.2).
 - 2026-11-14: user chỉ đạo tạm gác việc đóng gói Docker image sang ngày mai (15/11). Ngày hôm nay (14/11) tập trung cao nhất vào các ticket tối ưu workflow/harness để nâng PA trên public test (hiện đang ở mức 0.251 với 229 câu sai).
 - 2026-11-15: claim. User chọn build image mà **không** chạy model thật trên GPU (máy dev chỉ có RTX 4050 6 GB; Docker Engine trong WSL Ubuntu, không có Docker Desktop). Kế hoạch: manifest chọn `qwen3-8b` (model đã cho PA 0,335 trên public), tải weights theo revision ghim, điền `revision`/`sha256`, build image trong WSL, smoke test CPU trong image với `--network none` (import, `GuidedDecodingParams`, `verify_selection`, đường dẫn weights). Phần đo giây/câu, chạy `predict.sh` thật và determinism vẫn chưa kiểm chứng.
 - 2026-11-16: image `zaic2026_datamate_dev:final` build được trong WSL (Docker Engine, không GPU), 61,9 GB trên đĩa / 23,9 GB nén. Build từ `/mnt/e` bị treo ở bước chép context (~11 GB, 9p); build từ bản rsync trong `~/zalo-build` (ổ WSL) chạy được: rsync 248 s, build 1 304 s.

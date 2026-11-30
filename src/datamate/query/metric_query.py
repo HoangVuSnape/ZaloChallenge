@@ -80,10 +80,11 @@ _INT_FIELDS = {"year": (1900, 2100), "month": (1, 12), "quarter": (1, 4), "n": (
 class QueryError(ValueError):
     """A metric query the validator rejects; ``kind`` is the abstain reason code."""
 
-    def __init__(self, kind: str, detail: str) -> None:
+    def __init__(self, kind: str, detail: str, dimension: str | None = None) -> None:
         super().__init__(f"{kind}: {detail}")
         self.kind = kind
         self.detail = detail
+        self.dimension = dimension   # the dimension a rejected filter value belongs to, if any
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,7 +314,7 @@ def _filters(value: object, dimension_values: Mapping[str, Iterable[str]]) -> tu
         if not isinstance(dim, str) or dim not in dimension_values:
             raise QueryError("invalid_query", f"unknown or unavailable dimension {dim!r}")
         if not isinstance(val, str) or val not in set(dimension_values[dim]):
-            raise QueryError("entity_not_linked", f"{val!r} is not a linked value of {dim!r}")
+            raise QueryError("entity_not_linked", f"{val!r} is not a linked value of {dim!r}", dimension=dim)
         out.append(Filter(dim, val))
     return tuple(out)
 

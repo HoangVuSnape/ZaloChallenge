@@ -97,7 +97,7 @@ Trong thư mục run, các file quan trọng gồm:
 
 | File | Mục đích |
 |---|---|
-| `questions.jsonl`, hoặc tên từ `--output-file` | File đối chiếu: giữ `id`, `business_id`, `question`, `as_of_date`; thêm `normalized_question`. |
+| `questions.jsonl`, hoặc tên từ `--output-file` | File đối chiếu: giữ `id`, `business_id`, `question`, `normalized_question`, `as_of_date`. |
 | `records.jsonl` | Checkpoint và record chi tiết: câu gốc, đề xuất, phương án khác, span chưa rõ, provenance và trạng thái review. |
 | `run.json` | Cấu hình, kích thước mẫu, seed, fingerprint tập chọn, danh sách model, trạng thái và tiến độ. |
 | `system.txt`, `*.prompt.txt`, `*.request.json`, `*.response.json` | Hướng dẫn và request/response gốc cho từng lần thử; request đã lưu không chứa API key. |
@@ -106,7 +106,7 @@ Trong thư mục run, các file quan trọng gồm:
 Mỗi dòng trong file đối chiếu là một JSON object. Ví dụ **dữ liệu giả**, không phải câu hỏi của cuộc thi:
 
 ```json
-{"id":"q_example","business_id":"biz_999","question":"co bao nhieu don?","as_of_date":"2026-01-01","normalized_question":"có bao nhiêu đơn?"}
+{"id":"q_example","business_id":"biz_999","question":"co bao nhieu don?","normalized_question":"có bao nhiêu đơn?","as_of_date":"2026-01-01"}
 ```
 
 Để đọc file, thay đường dẫn bằng run thực tế:

@@ -331,7 +331,7 @@ Không có fan-out:
 ### 10.5 Ticket đã chỉnh theo mục này (2026-11-14)
 
 - Nhánh `tuan/preprocessing`: `.scratch/phase1-preprocessing/issues/13-…` (bỏ normalizer ML lúc suy luận); `.scratch/phase1-implementation/spec.md` (ghi chú phạm vi model).
-- Nhánh team `feature/integrate-datamate-preprocessing` (chưa commit, team duyệt): answer-path 09, 13, 17, 18; ticket mới answer-path 23 (few-shot theo dạng câu), 24 (catalog cho luật mới trong rulebook public); gold-cleaning 12 (dựng `gold_payment`).
+- Nhánh team `feature/integrate-datamate-preprocessing` (chưa commit, team duyệt): answer-path 09, 13, 17, 18; ticket mới answer-path 49 (few-shot theo dạng câu; số cũ 23), 50 (catalog cho luật mới trong rulebook public; số cũ 24); gold-cleaning 12 (dựng `gold_payment`).
 
 > [!INFO] **Agent Attribution**
 > Nghiên cứu bởi **Claude Code (anthropic/claude-opus-5-5)** ngày 2026-11-14 qua HF Papers API, PapersWithCode chat, OpenReview API và web search (ACL Anthology, PVLDB, SIGMOD, AAAI, WWW). Mục 7 (Cube) bổ sung bởi **Claude Code (claude-sonnet-5-5)** cùng ngày, từ tài liệu chính thức Cube và web search; chỉ đọc được abstract của 2604.25149. Chưa chạy thử phương pháp nào. Mục 1, 4–6 và 8 được đính chính cùng ngày (Claude Sonnet 5.5) sau khi đọc tài liệu pipeline của team. Mục 9 và 10 viết bởi **Claude Code (claude-opus-5-5)** cùng ngày, sau khi đọc 5 notebook EDA, code đường trả lời, các ticket mở của team và thể lệ chính thức; không chạy code.

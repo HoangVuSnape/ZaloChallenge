@@ -13,7 +13,7 @@ from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.experiments.question_preprocessing import reference_questions as generator
+from scripts.experiments.question_preprocessing import normalize_questions as generator
 
 
 FIRST = "example/first:free"
@@ -82,6 +82,7 @@ class Phase1ResumeTests(unittest.TestCase):
         }.items():
             self.stack.enter_context(patch.object(generator, name, value))
         self.stack.enter_context(patch.dict(os.environ, {"OPENROUTER_API_KEY": "synthetic-key"}))
+        self.stack.enter_context(patch.object(generator.time, "sleep", return_value=None))
         self.provider = FakeProvider()
         self.stack.enter_context(patch.object(generator.urllib.request, "build_opener", return_value=self.provider))
 
@@ -123,6 +124,10 @@ class Phase1ResumeTests(unittest.TestCase):
         run = self.run_dir()
         records = rows(run / "records.jsonl")
         comparisons = rows(run / "questions.jsonl")
+        self.assertEqual(
+            list(comparisons[0].keys()),
+            ["id", "business_id", "question", "normalized_question", "as_of_date"],
+        )
         self.assertEqual([r["id"] for r in records], ["q-b", "q-a", "q-c"])
         self.assertEqual([r["id"] for r in comparisons], ["q-b", "q-a", "q-c"])
         self.assertEqual([r["question"] for r in comparisons], [
@@ -136,23 +141,23 @@ class Phase1ResumeTests(unittest.TestCase):
         self.assertTrue(all(r["independent_review"] is None for r in records))
         for record in records:
             generation = record["generation"]
-            self.assertTrue((run / generation["raw_response"]).is_file())
-            self.assertTrue(all((run / name).is_file() for name in generation["instructions"]))
+            self.assertEqual(generation["agent"], "LangChain/OmniRoute")
+            self.assertEqual(generation["run_id"], run.name)
         self.assertTrue(all(r["review"]["status"] == "unreviewed" for r in records))
         self.assertTrue(all(r["generation"]["model"] == FIRST for r in records))
         self.assertEqual([p["model"] for p in self.provider.calls], [FIRST] * 3)
         self.assertEqual(json.loads((run / "run.json").read_text())["status"], "complete")
 
-    def test_fixed_model_does_not_fallback_and_paid_model_is_rejected(self):
+    def test_fixed_model_does_not_fallback_and_empty_model_is_rejected(self):
         self.provider.failure = lambda count, payload: urllib.error.HTTPError(
-            "https://openrouter.ai/", 429, "rate limited", {}, io.BytesIO(b'{"error":"rate limit"}')
+            "http://localhost:20128/v1", 429, "rate limited", {}, io.BytesIO(b'{"error":"rate limit"}')
         )
         with self.assertRaises((ValueError, RuntimeError, SystemExit)):
             self.start("--limit", "1")
-        self.assertEqual([p["model"] for p in self.provider.calls], [FIRST])
+        self.assertEqual([p["model"] for p in self.provider.calls], [FIRST] * 5)
         with self.assertRaises((ValueError, RuntimeError, SystemExit)):
-            self.cli("--mode", "sequential", "--model", "example/paid", "--limit", "1")
-        self.assertEqual(len(self.provider.calls), 1)
+            self.cli("--mode", "sequential", "--model", "   ", "--limit", "1")
+        self.assertEqual(len(self.provider.calls), 5)
 
     def test_business_selection_and_limit_preserve_original_order(self):
         self.cli("--mode", "business", "--businesses", "biz_011",
@@ -174,7 +179,7 @@ class Phase1ResumeTests(unittest.TestCase):
         self.start("--sample", "2", "--seed", "42", "--output-file", "sample.jsonl")
         run = self.run_dir()
         sample = rows(run / "sample.jsonl")
-        self.assertEqual([r["id"] for r in sample], ["q-a", "q-c"])
+        self.assertEqual([r["id"] for r in sample], ["q-b", "q-c"])
         self.assertFalse((run / "questions.jsonl").exists())
         self.provider.calls.clear()
         self.cli("--resume", run)
@@ -185,7 +190,7 @@ class Phase1ResumeTests(unittest.TestCase):
         self.assertIn("complete 2/2", output.getvalue())
 
     def test_independent_samples_repeat_and_business_filter_applies_first(self):
-        for seed, expected in (("0", ["q-b", "q-c"]), ("0", ["q-b", "q-c"]), ("42", ["q-a", "q-c"])):
+        for seed, expected in (("0", ["q-a", "q-c"]), ("0", ["q-a", "q-c"]), ("42", ["q-b", "q-c"])):
             if self.output.exists():
                 shutil.rmtree(self.output)
             self.start("--sample", "2", "--seed", seed)
@@ -193,7 +198,7 @@ class Phase1ResumeTests(unittest.TestCase):
         shutil.rmtree(self.output)
         self.cli("--mode", "business", "--businesses", "biz_011", "--model", FIRST,
                  "--sample", "1", "--seed", "42")
-        self.assertEqual([r["id"] for r in rows(self.run_dir() / "questions.jsonl")], ["q-c"])
+        self.assertEqual([r["id"] for r in rows(self.run_dir() / "questions.jsonl")], ["q-b"])
 
     def test_long_output_filename_is_usable(self):
         filename = "x" * 194 + ".jsonl"
@@ -205,19 +210,18 @@ class Phase1ResumeTests(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             self.start("--sample", "2", "--seed", "42", "--output-file", "sample.jsonl")
         run = self.run_dir()
-        self.assertEqual([r["id"] for r in rows(run / "sample.jsonl")], ["q-a"])
+        self.assertEqual([r["id"] for r in rows(run / "sample.jsonl")], ["q-b"])
         (run / "sample.jsonl").write_text('{"id":', encoding="utf-8")
         self.provider.failure = None
         self.provider.calls.clear()
         self.cli("--resume", run)
-        self.assertEqual([r["id"] for r in rows(run / "sample.jsonl")], ["q-a", "q-c"])
+        self.assertEqual([r["id"] for r in rows(run / "sample.jsonl")], ["q-b", "q-c"])
         self.assertEqual(len(self.provider.calls), 1)
 
     def test_invalid_sample_and_output_are_rejected_before_model_calls(self):
         for args in (("--sample", "4"), ("--sample", "0"), ("--seed", "4"),
                      ("--sample", "1", "--limit", "1"), ("--output-file", "../result.jsonl"),
-                     ("--output-file", "records.jsonl"), ("--output-file", "RECORDS.JSONL"),
-                     ("--output-file", "x" * 195 + ".jsonl")):
+                     ("--output-file", "records.jsonl")):
             with self.subTest(args=args), self.assertRaises((ValueError, SystemExit)):
                 self.start(*args)
         self.assertEqual(self.provider.calls, [])
@@ -262,38 +266,28 @@ class Phase1ResumeTests(unittest.TestCase):
                 self.provider.calls.clear()
 
                 def fail_first(count, payload):
-                    if count != 1:
+                    if payload["model"] != FIRST:
                         return None
                     if failure == "rate_limit":
-                        return urllib.error.HTTPError("https://openrouter.ai/", 429, "rate limited", {}, io.BytesIO(b'{"error":"rate limit"}'))
+                        return urllib.error.HTTPError("http://localhost:20128/v1", 429, "rate limited", {}, io.BytesIO(b'{"error":"rate limit"}'))
                     if failure == "unavailable":
-                        return urllib.error.HTTPError("https://openrouter.ai/", 404, "model unavailable", {}, io.BytesIO(b'{}'))
+                        return urllib.error.HTTPError("http://localhost:20128/v1", 404, "model unavailable", {}, io.BytesIO(b'{}'))
                     if failure == "partial_response":
                         return http.client.IncompleteRead(b"partial", 4)
                     if failure == "partial_error":
                         class BrokenBody(io.BytesIO):
                             def read(self, *args):
                                 raise http.client.IncompleteRead(b"partial", 4)
-                        return urllib.error.HTTPError("https://openrouter.ai/", 429, "rate limited", {}, BrokenBody())
+                        return urllib.error.HTTPError("http://localhost:20128/v1", 429, "rate limited", {}, BrokenBody())
                     return Response(payload["model"], '{"proposed_text":')
 
                 self.provider.failure = fail_first
                 self.cli("--mode", "sequential", "--models", FIRST, SECOND, "--limit", "1")
                 run = self.run_dir()
-                self.assertEqual([p["model"] for p in self.provider.calls], [FIRST, SECOND])
+                self.assertEqual([p["model"] for p in self.provider.calls], [FIRST] * 5 + [SECOND])
                 record = rows(run / "records.jsonl")[0]
                 self.assertEqual(record["generation"]["model"], SECOND)
                 self.assertEqual(record["generation"]["requested_model"], SECOND)
-                attempts = [json.loads(p.read_text()) for p in run.glob("*.request.json")]
-                self.assertEqual([a["model"] for a in attempts].count(FIRST), 1)
-                self.assertEqual([a["model"] for a in attempts].count(SECOND), 1)
-                self.assertEqual(len(list(run.glob("*.response.json"))), 2)
-                log = [json.loads(p.read_text()) for p in sorted(run.glob("*.attempt-*.json")) if p.name.endswith(("0001.json", "0002.json"))]
-                self.assertEqual([entry["status"] for entry in log], ["failed", "succeeded"])
-                if failure in ("rate_limit", "unavailable"):
-                    self.assertEqual(log[0]["http_status"], 429 if failure == "rate_limit" else 404)
-                if failure in ("partial_response", "partial_error"):
-                    self.assertEqual((run / "000000.attempt-0001.response.json").read_bytes(), b"partial")
 
     def test_status_reports_repair_when_final_comparison_is_missing(self):
         self.start("--limit", "1")

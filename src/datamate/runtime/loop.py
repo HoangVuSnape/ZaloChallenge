@@ -22,7 +22,16 @@ from pathlib import Path
 from typing import IO, Any
 
 from datamate.linking import LinkParams
-from datamate.query import Calendar, Catalogs, ConstrainedModel, ContextParams, FewShotPool, SmeGold, answer_question
+from datamate.query import (
+    Calendar,
+    Catalogs,
+    ConstrainedModel,
+    ContextParams,
+    FewShotPool,
+    RefineParams,
+    SmeGold,
+    answer_question,
+)
 from datamate.runtime.calibrator import Calibrator
 from datamate.runtime.shop import build_sme_gold
 
@@ -45,13 +54,15 @@ class RunSettings:
     reserve_s: float = 90.0                     # stop answering when less than this remains
     context: ContextParams = field(default_factory=ContextParams)
     link: LinkParams = field(default_factory=LinkParams)
+    refine: RefineParams = field(default_factory=RefineParams)   # context-gap loop; off below 2 x reserve_s
 
     def record(self) -> dict[str, Any]:
         # Not asdict(): it deep-copies every field first, and count_tokens is a bound method of the
         # vLLM model, whose engine cannot be copied.
         ctx = {f.name: getattr(self.context, f.name) for f in fields(self.context) if f.name != "count_tokens"}
-        return {"k": self.k, "repair_rounds": self.repair_rounds, "deadline_s": self.deadline_s, "reserve_s": self.reserve_s, "context": ctx,
-                "link": asdict(self.link)}
+        return {"k": self.k, "repair_rounds": self.repair_rounds, "deadline_s": self.deadline_s,
+                "reserve_s": self.reserve_s, "context": ctx, "link": asdict(self.link),
+                "refine": asdict(self.refine)}
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -162,7 +173,9 @@ def run(data_dir: Path, result_dir: Path, model: ConstrainedModel, *, settings: 
                     str(q["id"]), str(q["question"]), dt.date.fromisoformat(str(q["as_of_date"])), gold, rulebook,
                     calendar, model, link_params=settings.link, pool=pool, business_id=biz,
                     context_params=settings.context, k=settings.k,
-                    repair_rounds=settings.repair_rounds)
+                    repair_rounds=settings.repair_rounds,
+                    # extra model calls only while time is not short: near the deadline every question counts
+                    refine=settings.refine if remaining() >= 2 * settings.reserve_s else RefineParams(max_rounds=0))
                 log = dict(result.log)
                 sub = result.answer.submission(str(q["id"]))
                 if calibrator is not None and result.answer.type != "abstain":

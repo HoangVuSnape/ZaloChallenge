@@ -30,11 +30,7 @@ docs/
 ├── 00_reviews/              # Đề bài, luật thi, chấm điểm, quy chuẩn
 │   ├── 00_documentation_guidelines.md
 │   ├── 01_open_questions.md # Câu hỏi mở & câu trả lời đã chốt
-│   ├── Desc.md              # Mô tả đề bài gốc
-│   ├── Evaluation.md        # Thang đo điểm PA (+1/0/-1), luật so khớp từng type
-│   ├── Data.md              # Mô tả dữ liệu, splits, rulebook mặc định, format nộp
-│   ├── Rule_submission.md   # Quy chế thi & giới hạn tài nguyên
-│   ├── Docker_guideline.md  # Hướng dẫn đóng gói Docker (bản text của PDF)
+│   ├── Official_competition_rules.md  # Thể lệ & tài liệu BTC gộp một file: mô tả, dữ liệu, chấm điểm, luật, nộp bài, Docker
 │   └── assets/              # PDF & ảnh gốc từ BTC
 │
 │   # Các thư mục 01_–05_ dưới đây là KẾ HOẠCH, chưa được tạo.

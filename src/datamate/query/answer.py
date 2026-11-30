@@ -3,6 +3,8 @@
 The model is any object satisfying ``ConstrainedModel``; ``runtime`` wires a real engine in (ADR 0002),
 tests pass a fake. The model emits a metric query constrained by the schema built from this SME's
 available catalog and the question's entity candidates; everything after that is deterministic.
+When the voted answer has a context gap code can fill (``query.refine``), the model is asked again with
+that context, up to ``RefineParams.max_rounds`` times.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ import json
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol, cast
 
 from datamate.linking import EntityCandidate, LinkParams, ambiguity
@@ -29,6 +31,7 @@ from datamate.query.metric_query import (
     repair_query,
 )
 from datamate.query.question_shape import type_agrees
+from datamate.query.refine import RefineParams, accepts, diagnose, relink
 from datamate.query.time_labels import Calendar
 from datamate.query.type_gate import check_answer_gate
 
@@ -107,6 +110,16 @@ class _ModelError(RuntimeError):
     """The model call itself failed (no output to parse)."""
 
 
+@dataclass(frozen=True, slots=True)
+class _Setup:
+    """What one prompt was built from, so a refinement round can rebuild it with more context."""
+
+    text: str
+    variant: int
+    candidates: list[EntityCandidate]
+    ctx: QuestionContext
+
+
 @dataclass(slots=True)
 class _Attempt:
     variant: int
@@ -117,6 +130,8 @@ class _Attempt:
     mean_logprob: float | None = None
     link_score: float = 1.0
     repaired: tuple[str, ...] = ()         # deterministic repair rules applied (answer-path 19)
+    setup: int = 0          # index of its ``_Setup``
+    round: int = 0          # 0 = first generation, n = n-th refinement round
 
     def vote_key(self) -> str | None:
         """Same key for the same final answer; failures (abstains) do not vote."""
@@ -172,7 +187,7 @@ def _run(attempt: _Attempt, gold: SmeGold, candidates: list[EntityCandidate], al
         attempt.result = _ambiguous(linked, candidates, link_params) or execute_metric_query(
             query, gold, as_of_date, rulebook, calendar)
     except QueryError as err:
-        attempt.result = Failure(err.kind, err.detail)
+        attempt.result = Failure(err.kind, err.detail, dimension=err.dimension)
     except json.JSONDecodeError as err:
         attempt.result = Failure("invalid_query", f"model output is not JSON: {err}")
     except Exception as err:  # noqa: BLE001 - one question must never stop the run
@@ -232,12 +247,18 @@ def repair_prompt(prompt: str, attempt: _Attempt) -> str:
     return prompt + "\n".join(lines)
 
 
+def _share(winner: _Attempt, attempts: list[_Attempt]) -> float:
+    """Share of all attempts (refinements included) that reached the winner's answer."""
+    key = winner.vote_key()
+    return 0.0 if key is None else sum(a.vote_key() == key for a in attempts) / len(attempts)
+
+
 def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold, rulebook: str,
                     calendar: Calendar | None, model: ConstrainedModel, *,
                     normalized_question: str | None = None, link_params: LinkParams = LinkParams(),
                     pool: FewShotPool | None = None, business_id: str | None = None,
                     context_params: ContextParams | None = None, k: int = 1,
-                    repair_rounds: int = 0) -> AnswerResult:
+                    repair_rounds: int = 0, refine: RefineParams | None = None) -> AnswerResult:
     """Answer one question; any failure becomes an abstain with its reason in the log.
 
     ``pool`` holds labelled train questions for few-shot; ``business_id`` keeps the asked shop's own
@@ -249,12 +270,18 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
     ``repair_rounds`` > 0 (answer-path 19): when every generation fails validation (stage
     ``model_output``), the model gets its rejected JSON and the validator's reason and answers again, up
     to that many times. Execution failures (empty result, unreachable filter) are not repaired.
+
+    ``refine`` bounds the context-gap loop that runs after repair (default off; ``predict.sh`` turns it
+    on through ``RunSettings.refine``); ``log["refine"]`` lists its rounds. Repaired attempts do not join the
+    vote, so ``agreement`` stays what the first generations gave unless a refinement adds attempts.
     """
+    refine = refine if refine is not None else RefineParams(max_rounds=0)   # off unless asked, like repair
+    context_params = context_params or ContextParams()
     started = time.perf_counter()
     log: dict[str, Any] = {"id": qid, "question": question, "as_of_date": as_of_date.isoformat(),
                            "thinking": None, "metric_query": None, "code": None, "output": None,
                            "time_range": None, "reason": None, "entity_candidates": [], "context": None,
-                           "signals": None}
+                           "signals": None, "refine": []}
     attempts: list[_Attempt] = []
     repairs: list[dict[str, Any]] = []
     agreement = 0.0
@@ -269,9 +296,62 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
         clock = now
         return ms
 
+    def run_attempt(attempt: _Attempt, setup: _Setup) -> None:
+        _run(attempt, gold, setup.candidates, setup.ctx.allowed, list(setup.ctx.available), list(setup.ctx.absent),
+             link_params, as_of_date, rulebook, calendar)
+
+    def refine_loop(winner: _Attempt) -> _Attempt:
+        """Ask again while the current answer has a context gap code can fill (``query.refine``)."""
+        feedback: list[str] = []
+        seen: set[str] = set()
+        for rnd in range(1, refine.max_rounds + 1):
+            gap = diagnose(question, winner.result, winner.raw)
+            if gap is None:
+                break
+            step: dict[str, Any] = {"round": rnd, "gap": gap.kind, "detail": gap.detail}
+            log["refine"].append(step)
+            if gap.key in seen:
+                step["action"] = "stop: same gap again"
+                break
+            seen.add(gap.key)
+            base = setups[winner.setup]
+            candidates = base.candidates
+            if gap.relink_dimension is not None:
+                extra, why = relink(gold, base.text, gap.relink_dimension, candidates, link_params, refine)
+                if why is not None:
+                    step["action"] = f"stop: {why}"
+                    break
+                candidates = sorted([*candidates, *extra], key=lambda c: (-c.score, c.dimension, c.value))
+                step["added"] = [{"dimension": c.dimension, "value": c.value, "score": c.score} for c in extra]
+            feedback.append(gap.feedback)
+            params = replace(context_params, max_candidates=max(context_params.max_candidates, refine.max_candidates))
+            ctx = build_context(base.text, as_of_date, gold, rulebook, candidates, pool=pool,
+                                business_id=business_id, params=params, variant=base.variant, feedback=feedback)
+            _log.info("%s step refine %d: %s", qid, rnd, gap.key)
+            _log.debug("%s refine prompt %d (%d chars):\n%s", qid, rnd, len(ctx.prompt), ctx.prompt)
+            try:
+                (raw, logprob), = _generate(model, [ctx.prompt], [decoding_schema(ctx.schema)])
+            except Exception as err:  # noqa: BLE001 - keep the answer we have
+                lap("refine")
+                step["action"] = f"stop: model failed ({type(err).__name__})"
+                break
+            setups.append(_Setup(base.text, base.variant, candidates, ctx))
+            attempt = _Attempt(base.variant, raw, mean_logprob=logprob, setup=len(setups) - 1, round=rnd)
+            run_attempt(attempt, setups[-1])
+            attempts.append(attempt)
+            lap("refine")
+            res = attempt.result
+            step["result"] = "ok" if isinstance(res, Executed) else res.kind if res is not None else None
+            if not accepts(gap, res):
+                step["action"] = "kept the first answer"
+                break
+            step["action"] = "replaced"
+            winner = attempt
+        return winner
+
     try:
         prompts: list[str] = []
-        setups: list[tuple[list[EntityCandidate], QuestionContext]] = []
+        setups: list[_Setup] = []
         two_texts = bool(normalized_question) and normalized_question != question
         for v in range(max(1, k)):
             # Odd variants read the raw question when a normalised one differs; few-shot order rotates.
@@ -282,8 +362,9 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
             _log.debug("%s linking done in %d ms: %s", qid, ms,
                        [(c.dimension, c.value, round(c.score, 3)) for c in candidates])
             _log.info("%s step context", qid)
+            variant = v // 2 if two_texts else v
             ctx = build_context(text, as_of_date, gold, rulebook, candidates, pool=pool, business_id=business_id,
-                                params=context_params, variant=v // 2 if two_texts else v)
+                                params=context_params, variant=variant)
             ms = lap("context")
             _log.debug("%s context done in %d ms: %s", qid, ms, ctx.log())
             if v == 0:
@@ -293,13 +374,13 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
             if ctx.prompt in prompts:
                 continue                       # greedy decoding: the same prompt gives the same output
             prompts.append(ctx.prompt)
-            setups.append((candidates, ctx))
+            setups.append(_Setup(text, variant, candidates, ctx))
         _log.info("%s step model: %d prompt(s), waiting for the model", qid, len(prompts))
         for n, p in enumerate(prompts):
             _log.debug("%s prompt %d (%d chars):\n%s", qid, n, len(p), p)
         try:
             # xgrammar-compatible: bounds are re-checked by the parser, see decoding_schema
-            outputs = _generate(model, prompts, [decoding_schema(ctx.schema) for _, ctx in setups])
+            outputs = _generate(model, prompts, [decoding_schema(s.ctx.schema) for s in setups])
         except Exception as err:  # noqa: BLE001 - endpoint down, timeout, engine error: abstain this question
             ms = lap("model")
             _log.warning("%s model failed after %.1f s: %s: %s", qid, ms / 1000, type(err).__name__, err)
@@ -309,10 +390,9 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
         for n, (raw, logprob) in enumerate(outputs):
             _log.debug("%s model output %d (mean logprob %s):\n%s", qid, n, logprob, raw)
         _log.info("%s step execute", qid)
-        for v, ((candidates, ctx), (raw, logprob)) in enumerate(zip(setups, outputs, strict=True)):
-            attempt = _Attempt(v, raw, mean_logprob=logprob)
-            _run(attempt, gold, candidates, ctx.allowed, list(ctx.available), list(ctx.absent), link_params,
-                 as_of_date, rulebook, calendar)
+        for v, (setup, (raw, logprob)) in enumerate(zip(setups, outputs, strict=True)):
+            attempt = _Attempt(v, raw, mean_logprob=logprob, setup=v)
+            run_attempt(attempt, setup)
             attempts.append(attempt)
             res = attempt.result
             _log.debug("%s variant %d metric query: %s", qid, v, json.dumps(attempt.query, ensure_ascii=False))
@@ -322,11 +402,12 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
                 _log.debug("%s variant %d failed: %s (SQL: %s)", qid, v, res.reason, res.sql)
         ms = lap("execute")
         _log.debug("%s execute done in %d ms", qid, ms)
-        winner, agreement = _vote(attempts)
+        winner, _ = _vote(attempts)
         rounds = 0
         while rounds < repair_rounds and all(_is_model_output_error(a) for a in attempts):
             rounds += 1
-            candidates, ctx = setups[winner.variant]
+            setup = setups[winner.setup]
+            candidates, ctx = setup.candidates, setup.ctx
             fix_prompt = repair_prompt(ctx.prompt, winner)
             _log.info("%s step repair round %d: %s", qid, rounds,
                       winner.result.reason if isinstance(winner.result, Failure) else "")
@@ -336,9 +417,8 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
                 _log.warning("%s repair call failed: %s: %s", qid, type(err).__name__, err)
                 lap("repair")
                 break
-            fixed = _Attempt(winner.variant, raw, mean_logprob=logprob)
-            _run(fixed, gold, candidates, ctx.allowed, list(ctx.available), list(ctx.absent), link_params,
-                 as_of_date, rulebook, calendar)
+            fixed = _Attempt(winner.variant, raw, mean_logprob=logprob, setup=winner.setup)
+            run_attempt(fixed, setup)
             lap("repair")
             repairs.append({"round": rounds, "from_variant": winner.variant,
                             "reason": winner.result.reason if isinstance(winner.result, Failure) else None,
@@ -348,6 +428,8 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
             if not _is_model_output_error(fixed):
                 break
         log["repairs"] = repairs or None
+        winner = refine_loop(winner)
+        agreement = _share(winner, attempts)
     except _ModelError as err:
         winner = _Attempt(0, None, result=Failure("model_error", str(err)))
         attempts = [winner]
@@ -389,12 +471,13 @@ def answer_question(qid: str, question: str, as_of_date: dt.date, gold: SmeGold,
     else:
         log["thinking"] = [a.thinking if a.thinking is not None else (a.raw or "") for a in attempts]
         log["model_output"] = [a.raw for a in attempts]
-        log["attempts"] = [{"variant": a.variant, "metric_query": a.query,
+        log["attempts"] = [{"variant": a.variant, "round": a.round, "metric_query": a.query,
                             "answer": json.loads(key) if (key := a.vote_key()) else None,
                             "reason": a.result.reason if isinstance(a.result, Failure) else None}
                            for a in attempts]
     shape = type_agrees(question, answer.type)     # regex on the wording; None = no opinion
     log["signals"] = {"k": max(1, k), "variants": len(attempts), "agreement": round(agreement, 4),
+                      "refine_rounds": winner.round,
                       "link_score": winner.link_score, "mean_logprob": winner.mean_logprob,
                       "answer_type": answer.type, "regex_agrees": shape == 1.0, "regex_disagrees": shape == 0.0,
                       "repaired": list(winner.repaired), "repair_rounds_used": len(repairs),

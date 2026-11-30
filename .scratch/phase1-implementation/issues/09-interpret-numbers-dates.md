@@ -4,7 +4,9 @@
 
 **Blocked by:** 05: Catalog a business and read original CSV evidence.
 
-**Status:** ready-for-agent
+**Status:** handed-off
+
+**Owner:** Business data + DuckDB group. Handed off on 2026-11-10: outside the question-preprocessing scope of `tuan/preprocessing`. Kept as a reference proposal; the owning group decides whether to reuse, change or drop it. Do not implement it on this branch.
 
 - [ ] Preserve original values, source references, transformations, units, precision, assumptions and competing interpretations for mixed locale numbers, expressions, percentages and code/name collisions.
 - [ ] Expose valid ambiguous, partial and absolute dates, times and conditional sheet-year candidates; support both Excel date systems where metadata is available and disclose missing evidence.

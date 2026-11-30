@@ -1,0 +1,40 @@
+# Configuration of models and execution defaults for question preprocessing & review
+
+defaults:
+  normalizer: "gpt-6-luna"
+  reviewer: "gpt-6-luna"
+  concurrency: 5    # number of parallel requests (one API call per question)
+  timeout: 120
+  retries: 5
+  fallback:
+    - "gpt-6-luna"
+    - "gpt-5.6-luna"
+
+models:
+  # Primary Luna models
+  gpt-6-luna:
+    id: "cx/gpt-6-luna"
+    description: "GPT-6 Luna (Recommended for highest accuracy)"
+
+  gpt-5.6-luna:
+    id: "cx/gpt-5.6-luna"
+    description: "GPT-5.6 Luna"
+
+  # Sol models
+  gpt-6-sol:
+    id: "cx/gpt-6-sol"
+    description: "GPT-6 Sol"
+
+  gpt-6.1-sol:
+    id: "cx/gpt-6.1-sol"
+    description: "GPT-6.1 Sol"
+
+  # Astra models
+  gpt-6-astra:
+    id: "cx/gpt-6-astra"
+    description: "GPT-6 Astra"
+
+  # Terra models
+  gpt-6.1-terra:
+    id: "cx/gpt-6.1-terra"
+    description: "GPT-6.1 Terra"

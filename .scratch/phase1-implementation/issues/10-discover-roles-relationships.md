@@ -4,7 +4,9 @@
 
 **Blocked by:** 08: Inspect structural candidates and sheet views; 09: Interpret numbers and dates without losing ambiguity.
 
-**Status:** ready-for-agent
+**Status:** handed-off
+
+**Owner:** Business data + DuckDB group. Handed off on 2026-11-10: outside the question-preprocessing scope of `tuan/preprocessing`. Kept as a reference proposal; the owning group decides whether to reuse, change or drop it. Do not implement it on this branch.
 
 - [ ] Return extensible role hints and relationship/conversion candidates with scoped supporting and conflicting evidence, structural dependencies, alternatives and validation status; do not infer business semantics or conversion direction from names alone.
 - [ ] Report examined composite keys, transformations, normalized collisions, matched/unmatched values, nulls and duplicates, distinguishing sampled from complete statistics.

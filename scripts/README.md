@@ -6,7 +6,7 @@ Development-only tools. Nothing here is packaged for inference, and `src/datamat
 |---|---|---|
 | `profile_*.py` | Stable | Read-only data profilers. Run from the repo root. |
 | `experiments/answer_path/` | Active | Answer-path dev tools: frozen splits, train evaluation, hosted-model client, labelling. See its [README](experiments/answer_path/README.md). |
-| `experiments/question_preprocessing/` | Active | New question-preprocessing dev tools go here (online generators, label tooling). |
+| `experiments/question_preprocessing/` | Active | Question-preprocessing dev tools (`normalize_questions.py`, `review_normalized_questions.py`, `models_normalizer.json`, `system_prompt.txt`). |
 | `experiments/*.py`, `experiments/archive/` | **Frozen record** | Phase 0 pilots. Docs under `docs/04_experiments/` cite these files by path, and `run_normalization_qa.py` lists some of them by file name for provenance. Do not move, rename or "tidy" them; fix a bug in place or add a new tool instead. |
 | `experiments/tests/` | Active | Tests for any tool under `scripts/`. Tests of frozen tools stay as they are. |
 

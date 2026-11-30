@@ -4,7 +4,9 @@
 
 **Blocked by:** 13: Continue bounded work and reuse compatible artifacts.
 
-**Status:** ready-for-agent
+**Status:** handed-off
+
+**Owner:** Business data + DuckDB (storage) with Integration group. Handed off on 2026-11-10: outside the question-preprocessing scope of `tuan/preprocessing`. Kept as a reference proposal; the owning group decides whether to reuse, change or drop it. Do not implement it on this branch.
 
 - [ ] Publish validated artifacts recoverably, reconcile interruptions and orphans, and resume explicitly partial work only after compatibility checks; report corruption and fall back to source or recomputation when feasible.
 - [ ] Account for DuckDB, WAL, spills, temporary files and artifacts under a configurable storage limit; evict unpinned reproducible artifacts by stable logical LRU and invalidate affected cursors.
