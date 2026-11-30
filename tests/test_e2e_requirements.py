@@ -309,7 +309,8 @@ class TestTier4RealWorldSMEWorkloads(unittest.TestCase):
                 is_excel=True,
             )
             self.assertEqual(cleaned.df.height, 5, "All 5 item lines must be preserved")
-            self.assertEqual(cleaned.df["Mã đơn hàng"].null_count(), 0)
+            # Silver keeps the blank cells of a merged order (ADR 0003); gold fills row groups by concept.
+            self.assertEqual(cleaned.df["Mã đơn hàng"].null_count(), 2)
 
     def test_scenario_biz_123_sqlite_multi_table_integrity(self):
         """Tier 4 / biz_123: Verify SQLite 17-table relational JOIN integrity.

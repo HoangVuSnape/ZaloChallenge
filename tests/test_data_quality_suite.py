@@ -259,6 +259,8 @@ class TestDataQualityAuditorRealSME(unittest.TestCase):
 
     def test_audit_all_and_generate_reports(self):
         """DataQualityAuditor.generate_reports creates valid Markdown and JSON files."""
+        if not (self.train_dir / "biz_107").exists():
+            self.skipTest("biz_107 not found")   # CI has no competition data
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
             md_path = tmp_path / "test_report.md"
@@ -310,6 +312,8 @@ class TestCLIRunner(unittest.TestCase):
 
     def test_cli_sme_biz_107_flag(self):
         """CLI runs with --sme biz_107 and exits with code 0."""
+        if not (project_root / "data" / "train" / "train" / "data" / "biz_107").exists():
+            self.skipTest("biz_107 not found")   # CI has no competition data
         python_exe = sys.executable
         cli_script = project_root / "scripts" / "audit_cleaning_quality.py"
 
