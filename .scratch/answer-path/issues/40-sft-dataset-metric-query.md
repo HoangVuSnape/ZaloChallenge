@@ -68,5 +68,6 @@ Nguồn nhãn đã có sẵn: lượt train đủ 3.000 câu (`data/derived/trai
   - Script `scripts/experiments/answer_path/build_sft_data.py`: dựng lại prompt bằng code runtime hiện tại, chạy lại query trên gold, ghi target đủ 12 khoá với `unmapped: []`, chia theo shop theo `seed42`.
   - Đầu ra `data/derived/sft/20261115T115825Z-seed42/`: train 1.786, valid 338, test 302 (tổng 2.426); loại 558 câu sai hoặc abstain, 16 câu không còn đúng với code hiện tại.
   - Format và hướng dẫn: `docs/04_experiments/14_log_va_sft_format.md`.
+  - 2026-12-01: **quyết định (người dùng): không đưa bộ SFT vào archive HF (ticket 52)**, vì dữ liệu còn thô, chưa đủ sạch để SFT. Thư mục `data/derived/sft/` để nguyên tại chỗ.
   - Còn lại: bước 2 (teacher cho khoảng 600 câu chưa có nhãn, gồm `unsold_count`), bước 5 (độ dài theo token Qwen3, trùng mẫu câu giữa các phần), bước 6 (`training_code/data_manifest.json`).
 
