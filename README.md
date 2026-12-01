@@ -1,170 +1,207 @@
-# DataMate — Zalo AI Challenge 2026
+# DataMate — Zalo AI Challenge 2026 (team TVD)
 
-Build an offline AI agent that answers everyday Vietnamese questions over a small business's raw tabular data (CSV / XLSX / SQLite) and returns a typed answer, says `unanswerable`, or abstains.
+Agent chạy **offline**, trả lời câu hỏi tiếng Việt đời thường trên dữ liệu bảng thô của cửa hàng nhỏ (CSV / XLSX / SQLite). Mỗi câu ra một đáp án có kiểu, hoặc `unanswerable`, hoặc `abstain`.
 
-Official page: https://challenge.zalo.ai/portal/datamate
+Trang cuộc thi: https://challenge.zalo.ai/portal/datamate
 
-## Task in one screen
+## Kết quả
 
-**Input per question** (`/data/questions.jsonl`):
-
-```json
-{"id": "q_06de33fa21cc", "business_id": "biz_118", "question": "sp bán dc nhiều nhất tuần rồi là gì", "as_of_date": "2026-03-04"}
-```
-
-The agent reads `/data/data/<business_id>/` (data files + `README.md`), the split's `/data/rulebook.md`, and `/data/calendar.csv`. `as_of_date` is "today" for relative time expressions.
-
-**Output per question** (`/result/submission.jsonl`, one line each):
-
-```json
-{"id": "q_06de33fa21cc", "type": "string", "answer": "Xi măng Hà Tiên PCB40 bao 50kg"}
-```
-
-| type | format | example |
-|---|---|---|
-| `number` | JSON number, no units/separators; money = integer VND, else rounded to 2 dp | `48250000` |
-| `percent` | JSON number **in percent**, 2 dp, negative for decrease | `-12.45` (not `-0.1245`) |
-| `string` | name exactly as in the data (or its item code) | `"Sting dâu 330ml"` |
-| `date` | `"YYYY-MM-DD"`, or `"YYYY-MM"` for month questions | `"2026-08-15"` |
-| `boolean` | `true` / `false` | `true` |
-| `list` | ordered JSON array (single item still an array) | `["Cà phê sữa", "Bạc xỉu"]` |
-| `table` | `{"columns": [...], "rows": [[...]]}`; first column = entity name | `{"columns": ["khach_hang","so_tien_no"], "rows": [["Chị Lan", 3200000]]}` |
-| `unanswerable` | data cannot support the question; `reason` optional | `{"type": "unanswerable"}` |
-| `abstain` | agent declines | `{"type": "abstain"}` |
-
-**Score — Penalized Accuracy:** correct +1, abstain 0, wrong −1, averaged over all questions. Answer only when P(correct) > 0.5. A wrong format is a wrong answer.
-
-## Hard constraints
-
-| Constraint | Value |
-|---|---|
-| Models | Any public weights released **before 26 Oct 2026** under a licence permitting use; fine-tuning and quantization allowed |
-| Parameter budget | **≤ 15B total across all inference models** (LLM + embedding + reranker + classifier, even if never loaded together; all MoE params count) |
-| Runtime | Fully offline, network disabled; no external APIs |
-| Hardware | 2 × RTX 5090 (32 GB each), 512 GB RAM; CUDA ≥ 12.8 (Blackwell, compute capability 12.0) |
-| Time | **6 h for ~500 private-test questions, including model loading** (≈ 40 s/question) |
-| Docker image | Any base image that runs on RTX 5090; ≤ 100 GB uncompressed; entry point `bash /code/predict.sh` with no args |
-| I/O | `/data` read-only; write `/result/submission.jsonl` incrementally + one log record per question in `/result/logs/` |
-| Logs | `id`, `answer`, `elapsed_ms`, raw `thinking` (untruncated, or `null`), plus `code` / `output` when code ran |
-| Reproducibility | \|PA(uploaded) − PA(re-run)\| ≤ 0.03 → fix seeds, greedy decoding |
-| Forbidden | Hard-coded answers; logic keyed on question/business IDs; training on public/private test data; human in the loop |
-
-## Data facts (checked on the downloaded data)
-
-| Split | Businesses | Questions | Answers |
+| Tập | Câu | Điểm (Penalized Accuracy) | Ghi chú |
 |---|---|---|---|
-| Train (`data/raw/train/`) | 30 (`biz_*`) | 3,000 | `answers.jsonl` (with `alias` list; unanswerable → `"answer": null`) |
-| Public test (`data/raw/public_test/`) | 14 (`dev_*`) | 1,000 | hidden (leaderboard) |
-| Private test | 10–20 | ~500 | hidden; **includes business types not in train/public** |
+| **Train** | 3 000 | **0,7323** (2 396 đúng / 199 sai / 405 abstain) | Tự chấm vì train có `answers.jsonl`. Khi phát lại trên log này với gate đáp án bằng 0 (ticket 41) thì được **~0,75**. Con số lạc quan: few-shot và calibrator đều lấy từ train |
+| **Public test** | 1 000 | **0,335** (637 trả lời / 363 abstain) | Điểm leaderboard, không có đáp án để soi. Tăng dần qua các lần nộp 0,211 → 0,251 → 0,335 |
+| **Private test** | ~500 | chưa có | BTC chấm sau, có cả loại cửa hàng chưa từng xuất hiện |
 
-- Train answer-type mix: number 1884, percent 578, list 193, date 145, string 88, unanswerable 70, boolean 23, table 19.
-- Files (train + public test): 176 `.xlsx`, 30 `.csv`, 2 `.sqlite`; names and headers are Vietnamese (e.g. `DonHang_ChiTiet.xlsx`, `SoBanHang.xlsx`, `TonKho.xlsx`). 150 of the xlsx files have one sheet; 26 have 2–20 sheets, often one per month (`T01_2025`, `04.2025`, `Thang 02 2026`), so a period can be split across sheets. 7 xlsx files start with a title row above the header. 12–30 months per business, up to ~300k rows.
-- Per-business `README.md` quality varies from a full data dictionary to almost nothing.
-- **`rulebook.md` differs per split** (public test adds rules absent from train). Always parse `/data/rulebook.md` at run time; never bake in the training copy.
-- Questions are colloquial; about 26% have no Vietnamese diacritics at all (train and public test alike), and many use abbreviations or typos (`sp`, `dc`, `ko`, `bao nhiu`).
+Model: **Qwen3-8B**, một model duy nhất, greedy, seed 0. Image Docker chạy hết 1 000 câu public test trong 3 717 s trên 1 RTX 5090, trung bình 3,6 s/câu. Khoảng cách giữa train và public lớn vì public có cửa hàng mới và rulebook dài hơn: chiến lược của team là **thà abstain còn hơn sai** (sai −1, abstain 0).
 
-## Repository map
+Kết quả chạy đầy đủ (submission, log từng câu, trace SQL) lưu ở dataset HF private `zaic2026-tvd/datamate-final-results`, không nằm trong git.
 
-| Path | Contents |
+## Sơ đồ có animation
+
+Chấm chạy dọc mũi tên là đường dữ liệu đi qua hệ thống. Mỗi sơ đồ có 4 bản trong [`docs/diagrams/media/`](docs/diagrams/media/): ảnh động `_anim.webp` (hiện ngay dưới đây), video gốc `.webm` (6 giây), ảnh tĩnh `.png`, và trang HTML tương tác (zoom, bấm vào từng node).
+
+**Pipeline dữ liệu:** file thô → silver → gold → DuckDB
+
+![Pipeline dữ liệu](docs/diagrams/media/datamate_data_pipeline_anim.webp)
+
+[Video WebM](docs/diagrams/media/datamate_data_pipeline.webm) · [PNG](docs/diagrams/media/datamate_data_pipeline.png) · [HTML tương tác](docs/diagrams/datamate_data_pipeline.html)
+
+**Từ câu hỏi đến đáp án** (bản vẽ ngày 10/11, trước khi chốt đường metric query; nhãn "chưa làm" là trạng thái lúc đó)
+
+![Từ câu hỏi đến đáp án](docs/diagrams/media/datamate_answer_pipeline_anim.webp)
+
+[Video WebM](docs/diagrams/media/datamate_answer_pipeline.webm) · [PNG](docs/diagrams/media/datamate_answer_pipeline.png) · [HTML tương tác](docs/diagrams/datamate_answer_pipeline.html)
+
+**Chấm train với Qwen3-8B host trên Kaggle**
+
+![Chấm train trên Kaggle](docs/diagrams/media/datamate_hosted_model_eval_anim.webp)
+
+[Video WebM](docs/diagrams/media/datamate_hosted_model_eval.webm) · [PNG](docs/diagrams/media/datamate_hosted_model_eval.png) · [HTML tương tác](docs/diagrams/datamate_hosted_model_eval.html)
+
+Thêm: [sơ đồ hệ thống nhiều tab](docs/diagrams/datamate_so_do_he_thong.html), [tổng kết kết quả 15/11](docs/diagrams/15_11_ket_qua.html). Trang HTML phải tải về rồi mở bằng trình duyệt, vì GitHub chỉ hiện mã nguồn.
+
+## Workflow
+
+```mermaid
+flowchart LR
+    subgraph P["1 · Tiền xử lý dữ liệu (một lần cho mỗi shop)"]
+        R["File thô<br/>xlsx · csv · sqlite<br/>+ README shop"] --> S["Silver<br/>giữ nguyên mọi ô (VARCHAR)<br/>+ provenance"]
+        S --> G["Gold<br/>diễn giải theo khái niệm:<br/>bỏ dòng tổng, ffill, ép kiểu VN"]
+        G --> I{"Invariant gate<br/>kiểm độc lập"}
+        I --> D[("DuckDB<br/>bảng gold + cube")]
+    end
+    subgraph A["2 · Trả lời (mỗi câu hỏi)"]
+        Q["Câu hỏi + as_of_date"] --> C["Context nhỏ &lt; 4k token<br/>catalog · entity linking<br/>few-shot · rulebook"]
+        C --> L["Qwen3-8B sinh<br/>metric query JSON<br/>(enum ép tên cột/giá trị)"]
+        L --> V["Vote k lượt<br/>+ repair khi JSON sai"]
+        V --> X["Compiler → SQL<br/>trên DuckDB"]
+        X --> T["Type gate · zero gate<br/>calibrator"]
+        T -->|tin cậy đủ| OK["Đáp án có kiểu"]
+        T -->|không chắc| AB["abstain"]
+    end
+    D --> X
+```
+
+### 1. Tiền xử lý dữ liệu
+
+Dữ liệu thô rất bẩn: header lặp, dòng `Cộng` cuối mỗi sheet tháng làm doanh thu **gấp đôi** (biz_105), dòng `Cộng ngày` làm tổng ra 200% (biz_110), sheet tách theo tháng, ngày không ghi năm, số kiểu `3,035tr`. Team làm sạch theo hai lớp ([ADR 0003](docs/adr/0003_silver_lossless_gold_interprets.md)):
+
+- **Silver chỉ khôi phục cấu trúc:** tìm header, bỏ dòng/cột trống, gộp các sheet cùng schema. Giữ mọi ô nguyên văn, mỗi dòng có `_file`, `_sheet`, `_row_no`. Không đoán nghĩa theo tên cột.
+- **Gold diễn giải theo khái niệm,** theo thứ tự cố định: bỏ dòng không phải dữ liệu → ffill trong phạm vi sheet → áp năm của sheet → ép kiểu bằng một parser số/tiền/ngày VN → khử trùng → suy trạng thái đơn. Quy ước file nằm ở một chỗ duy nhất (`vocabulary.yaml`).
+- **Invariant gate** kiểm gold độc lập với code làm sạch, ví dụ số đơn gold phải khớp số mã đơn đếm từ nguồn.
+
+Hiệu quả đo được: engine cũ chỉ khớp **166/278** câu mẫu, gold mới khớp **340/340** ([audit 44 shop](docs/04_experiments/11_all_sme_pipeline_audit.md)).
+
+### 2. Trả lời
+
+LLM không viết SQL. Nó chỉ chọn measure, dimension, filter và time label trong danh sách có sẵn, rồi code tất định làm phần còn lại ([ADR 0004](docs/adr/0004_metric_query_ir_answer_path.md)). Thử nghiệm đối đầu cho thấy model ≤ 15B viết SQL tự do chỉ đạt PA +0,13, trong khi đường metric query đạt +0,71 ([báo cáo 15/11](docs/04_experiments/13_bao_cao_15_11_answer_path.md)).
+
+Các lớp chống trả lời sai: hard abstain khi link mơ hồ hoặc query không hợp lệ; type gate (đáp án phải đúng kiểu câu hỏi đòi); zero gate (số 0 thường là filter không khớp dòng nào); calibrator logistic fit trên train theo kiểu leave-one-business-out.
+
+## Dữ liệu
+
+| Split | Shop | Câu hỏi | Đáp án |
+|---|---|---|---|
+| Train | 30 (`biz_*`) | 3 000 | `answers.jsonl` (có `alias`; unanswerable → `"answer": null`) |
+| Public test | 14 (`dev_*`) | 1 000 | ẩn (leaderboard) |
+| Private test | 10–20 | ~500 | ẩn; **có loại cửa hàng không có ở train/public** |
+
+- File (train + public): 176 `.xlsx`, 30 `.csv`, 2 `.sqlite`; tên và header tiếng Việt. 26 file xlsx có 2–20 sheet, thường mỗi tháng một sheet. Mỗi shop có 12–30 tháng dữ liệu, tối đa ~300k dòng.
+- `README.md` của từng shop có chất lượng rất khác nhau, nhưng là nguồn nghĩa cột chính xác nhất.
+- **`rulebook.md` khác nhau giữa các split** (public dài hơn train 34 dòng): luôn đọc `/data/rulebook.md` lúc chạy.
+- Câu hỏi rất đời thường: khoảng 26% không dấu, nhiều viết tắt (`sp`, `dc`, `ko`, `bao nhiu`).
+
+| | |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | Instructions for AI coding agents working in this repo |
-| [`docs/00_reviews/Official_competition_rules.md`](docs/00_reviews/Official_competition_rules.md) | Official rules in one file: task description, data, scoring (matching rules, PA), technical rules, submission, Docker guide |
-| [`docs/00_reviews/01_open_questions.md`](docs/00_reviews/01_open_questions.md) | Ambiguities and their resolutions |
-| [`docs/06_research/00_datamate_model_scan_brief.md`](docs/06_research/00_datamate_model_scan_brief.md) | Brief cho agent khảo sát model phù hợp với DataMate |
-| [`docs/00_reviews/00_documentation_guidelines.md`](docs/00_reviews/00_documentation_guidelines.md) | How to write docs in this repo |
-| `docs/00_reviews/assets/` | Original official PDFs and images |
-| `data/` | Competition data (git-ignored, see below) |
-| `notebooks/` | Exploration only; logic that inference needs moves to `src/datamate/` |
-| [`src/datamate/`](src/datamate/) | Inference code shipped in the image (src layout; currently `contracts/` and the `__main__.py` entry point) |
-| `tests/` | Tests for `src/datamate/`, including package import-boundary rules |
-| `models/` | Model weights (git-ignored; packaged into the image) and the tracked `manifest.toml` listing candidate models and the one-line selection switch, see [ADR 0002](docs/adr/0002_model_registry_and_selection.md) |
-| [`predict.sh`](predict.sh), [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), [`requirements.txt`](requirements.txt) | Mandatory submission items; see "Submission" below |
-| [`training_code/`](training_code/README.md) | Mandatory training and data-generation evidence shipped in the image (skeleton until packaging) |
-| [`docs/adr/`](docs/adr/) | Architecture decisions, including how this repo maps to the submission `/code/` layout |
-| [`docs/diagrams/`](docs/diagrams/) | Diagrams the team chooses to share (empty for now) |
-| [`scripts/README.md`](scripts/README.md) | Dev-only tools and the rule that frozen Phase 0 experiments are not moved |
-| [`docs/02_data_normalization/02_team_project_structure.md`](docs/02_data_normalization/02_team_project_structure.md) | Team layout, question/business-data boundaries and integration contract |
-| [`docs/02_data_normalization/03_gold_cleaning_readme.md`](docs/02_data_normalization/03_gold_cleaning_readme.md) | Cài dependency, chạy test và sinh dữ liệu gold/audit |
-| [`scripts/experiments/question_preprocessing/`](scripts/experiments/question_preprocessing/) | Development-only reference-question generation; not inference |
-| `scripts/experiments/` | Train-only prototypes and experiments, including source-reading experiments |
+| ![Phân bố kiểu đáp án train](log/figures/01_answer_type_distribution.png) | ![Định dạng file và bẫy cấu trúc](log/figures/03_business_domains_and_files.png) |
+| Kiểu đáp án trên train: `number` chiếm 62,8%, `percent` 19,3% | 84,6% là Excel; 16 shop có ô gộp/khoảng trống, 7 shop có dòng tổng |
+| ![Số câu mỗi shop](log/figures/02_questions_per_business.png) | ![Biểu thức thời gian](log/figures/04_temporal_intent_distribution.png) |
+| Số câu mỗi shop: train 40 hoặc ~118 câu, public 21–129 câu | Biểu thức thời gian: "tháng X" áp đảo; "tuần rồi", "hôm qua", Tết phải giải theo `as_of_date` và lịch âm |
 
-## Team workflows
+Thêm: [lý do câu unanswerable](log/figures/05_unanswerable_reasons.png), [báo cáo chất lượng dữ liệu](log/quality_reports/), [audit dữ liệu](log/audits/).
 
-Question preprocessing and business-data/DuckDB preparation are separate work streams. See the [team project structure](docs/02_data_normalization/02_team_project_structure.md) for ownership, runtime package layout, dependency rules and the evidence/coverage handoff, and [ADR 0001](docs/adr/0001_repo_layout_follows_submission_contract.md) for how the repository maps to the organizers' `/code/` submission layout. The [reference-generation guide](docs/04_experiments/09_phase_1_reference_generation.md) describes the existing online development tool.
+## Nên đọc
 
-Setup and checks: `uv sync`, then `uv run basedpyright --level error` (types, `src` and `tests`), `python -m unittest discover -s tests -t .` (runtime package, import rules, submission layout) and `python -m unittest discover -s scripts/experiments/tests` (experiment tools; one test needs `data/raw/train/`). CI (`.github/workflows/ci.yml`) runs everything except the experiment tests. After changing dependencies: `uv lock && uv export --no-dev --no-emit-project -o requirements.txt`.
+| Thứ tự | Tài liệu | Để làm gì |
+|---|---|---|
+| 1 | [Official_competition_rules.md](docs/00_reviews/Official_competition_rules.md) | Luật thi: định dạng đáp án, cách chấm, Docker guideline |
+| 2 | [ADR 0003](docs/adr/0003_silver_lossless_gold_interprets.md), [ADR 0004](docs/adr/0004_metric_query_ir_answer_path.md) | Hai quyết định kiến trúc chính: làm sạch dữ liệu và đường trả lời |
+| 3 | [CONTEXT.md](CONTEXT.md) | Thuật ngữ: metric query, catalog, hard/soft abstain, data absence |
+| 4 | [Báo cáo 15/11](docs/04_experiments/13_bao_cao_15_11_answer_path.md) | Các cải tiến cuối và con số đo được |
+| 5 | [Audit pipeline 44 shop](docs/04_experiments/11_all_sme_pipeline_audit.md) | Vì sao phải viết lại lớp làm sạch |
+| 6 | [Model decision](docs/research/01_model_decision.md), [Paper research §10](docs/research/07_paper_research.md) | Chọn model và lý do bỏ SQL tự do, decision gate, normalizer |
+| 7 | [Log và format SFT](docs/04_experiments/14_log_va_sft_format.md) | Đọc log từng câu, trace và cấu trúc thư mục kết quả |
+| 8 | [01_open_questions.md](docs/00_reviews/01_open_questions.md) | Các điểm mơ hồ đã chốt |
+| — | [Answer-path map](.scratch/answer-path/map.md) | Danh sách ticket và tiến độ |
 
-Only `src/datamate/contracts/` exists so far; the source readers, DuckDB ingestion and question normalizer are **not yet implemented**, and existing scripts are experiments, not a submission pipeline. New inference code must run offline and preserve access to the original business data.
+## Ràng buộc cứng
 
-## Submission
+| Ràng buộc | Giá trị |
+|---|---|
+| Model | Weights công khai, phát hành **trước 26/10/2026**, licence cho phép dùng |
+| Tham số | **≤ 15B tổng mọi model dùng lúc suy luận** |
+| Runtime | Offline hoàn toàn, tắt mạng |
+| Phần cứng | 2 × RTX 5090 (32 GB), 512 GB RAM, CUDA ≥ 12.8 |
+| Thời gian | **6 giờ cho ~500 câu private, tính cả load model** |
+| I/O | `/data` chỉ đọc; ghi `/result/submission.jsonl` từng dòng + một log mỗi câu ở `/result/logs/` |
+| Tái lập | \|PA(nộp) − PA(chạy lại)\| ≤ 0,03 → seed cố định, greedy |
+| Cấm | Hard-code đáp án; rẽ nhánh theo id câu hoặc id shop; train trên public/private test |
 
-This file is copied to `/code/README.md` in the image. The organizers require the sections below (Docker guideline §8); each is filled in as the solution is built, and an unfilled section says so.
+### Định dạng đáp án
 
-The mandatory items exist: [`predict.sh`](predict.sh), [`requirements.txt`](requirements.txt) (generated, do not edit: `uv export --no-dev --no-emit-project -o requirements.txt`), [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), `src/`, `models/` and [`training_code/`](training_code/README.md). `python -m datamate` and `training_code/train.sh` currently exit with an error because the pipeline is not implemented, so a build cannot be mistaken for a working solution. `tests/test_submission_layout.py` fails if any mandatory item is removed.
+| type | format | ví dụ |
+|---|---|---|
+| `number` | số JSON, tiền là VND nguyên, còn lại làm tròn 2 chữ số | `48250000` |
+| `percent` | số **theo phần trăm**, 2 chữ số, âm khi giảm | `-12.45` |
+| `string` | tên đúng như trong dữ liệu | `"Sting dâu 330ml"` |
+| `date` | `"YYYY-MM-DD"` hoặc `"YYYY-MM"` | `"2026-08-15"` |
+| `boolean` | `true` / `false` | `true` |
+| `list` | mảng có thứ tự | `["Cà phê sữa", "Bạc xỉu"]` |
+| `table` | `{"columns": [...], "rows": [[...]]}` | |
+| `unanswerable` | dữ liệu không trả lời được | `{"type": "unanswerable"}` |
+| `abstain` | từ chối trả lời | `{"type": "abstain"}` |
+
+**Điểm (Penalized Accuracy):** đúng +1, abstain 0, sai −1, chia cho tổng số câu. Sai định dạng tính là sai.
+
+## Bản đồ repo
+
+| Đường dẫn | Nội dung |
+|---|---|
+| [`src/datamate/`](src/datamate/) | Code suy luận chạy trong image: `ingestion/` (silver), `semantic/` (gold), `linking/`, `query/` (metric query, compiler, repair, refine), `runtime/` (vòng chạy, calibrator), `engines/` (vLLM) |
+| `tests/` | Test cho `src/`, gồm luật import và bố cục bài nộp |
+| [`scripts/`](scripts/README.md) | Công cụ dev: chạy train theo shard, chấm điểm, fit calibrator. Không import từ `src/` |
+| [`predict.sh`](predict.sh), [`Dockerfile`](Dockerfile), [`requirements.txt`](requirements.txt), [`training_code/`](training_code/README.md) | Các mục bắt buộc của bài nộp |
+| `models/` | Weights (không commit) và [`manifest.toml`](models/manifest.toml) ghim model |
+| [`docs/`](docs/) | Luật thi, ADR, kiến trúc, thí nghiệm, nghiên cứu, sơ đồ |
+| [`log/`](log/README.md) | Báo cáo audit dữ liệu và biểu đồ |
+| `.scratch/` | Ticket dạng markdown ([cách dùng](docs/agents/issue-tracker.md)) |
+| [`AGENTS.md`](AGENTS.md) | Hướng dẫn cho AI agent làm việc trong repo |
+
+## Bài nộp
+
+README này được chép vào `/code/README.md` trong image. Các mục dưới đây là mục BTC yêu cầu (Docker guideline §8).
 
 ### Approach
 
-Pending: how data is read, how code is generated and executed, and how answers are chosen.
+Đọc dữ liệu của shop bằng `src/datamate/ingestion` (silver, không mất thông tin) và dựng gold theo khái niệm trong DuckDB (`src/datamate/semantic`). Mỗi câu hỏi: dựng context nhỏ (catalog khả dụng, entity candidate, few-shot từ train, đoạn rulebook) → Qwen3-8B sinh một metric query JSON có ràng buộc schema → bỏ phiếu k lượt, sửa lại khi JSON bị validator từ chối → compiler tất định sinh SQL và chạy trên DuckDB → type gate, zero gate và calibrator quyết định trả lời hay abstain. Log mỗi câu ghi `thinking` (trường `reasoning` của model), metric query, SQL đã chạy và output. Chi tiết: [ADR 0004](docs/adr/0004_metric_query_ir_answer_path.md).
 
 ### Models
 
-No model is selected yet. Declare every model used at inference here (name, public source, fixed revision, original release date, licence, parameter count) from `models/manifest.toml` ([ADR 0002](docs/adr/0002_model_registry_and_selection.md)). Total across all models ≤ 15B.
+Tổng: 8,2B tham số (≤ 15B).
 
 | Name | Source | Revision | Release date | Licence | Parameters |
 |---|---|---|---|---|---|
+| Qwen3-8B | https://huggingface.co/Qwen/Qwen3-8B | `b968826d9c46dd6066d109eabc6255188de91218` | 2025-04-29 | Apache-2.0 | 8,2B |
 
 ### Data
 
-Pending: sources and versions, generation and preprocessing method, train and validation sample counts. See `training_code/data_manifest.json`.
+Chỉ dùng dữ liệu train của BTC. Few-shot pool và calibrator lấy từ lượt chạy Qwen3-8B trên 3 000 câu train, chấm bằng `answers.jsonl`. Calibrator fit trên 2 616 câu, kiểm theo kiểu leave-one-business-out. Không dùng public/private test để train hay chỉnh ngưỡng. Xem `training_code/data_manifest.json`.
 
 ### Build and run
 
 ```bash
-docker build --platform linux/amd64 -t zaic2026_datamate_<team_name>:final .
+docker build --platform linux/amd64 -t zaic2026_datamate_tvd:final .
 docker run --rm --gpus '"device=0,1"' --network none --shm-size=16g --entrypoint bash \
   -v /path/to/split:/data:ro -v /path/to/output:/result \
-  zaic2026_datamate_<team_name>:final /code/predict.sh
+  zaic2026_datamate_tvd:final /code/predict.sh
 ```
 
-## Getting the data
+## Phát triển
 
-Data is git-ignored and must never be committed. Download and extract:
+```bash
+uv sync
+uv run basedpyright --level error
+python -m unittest discover -s tests -t .
+```
+
+Lấy dữ liệu (không bao giờ commit `data/`):
 
 ```bash
 mkdir -p data/datazip data/raw
 curl -L -o data/datazip/train.zip       https://dl-challenge.zalo.ai/2026/datamate_dkewxftdzo/train.zip
 curl -L -o data/datazip/public_test.zip https://dl-challenge.zalo.ai/2026/datamate_dkewxftdzo/public_test.zip
-unzip -q data/datazip/train.zip       -d data/raw     # -> data/raw/train/
-unzip -q data/datazip/public_test.zip -d data/raw     # -> data/raw/public_test/
+unzip -q data/datazip/train.zip       -d data/raw
+unzip -q data/datazip/public_test.zip -d data/raw
 ```
 
-### Local data layout
-
-```text
-data/                        git-ignored; only .gitkeep is tracked
-  datazip/                   downloaded archives
-  raw/<split>/               official data, read-only: one split directory has the same shape as the container's /data
-                             (questions.jsonl, rulebook.md, calendar.csv, data/<business_id>/…)
-  derived/<artifact>/<run>/  anything generated by code from raw; safe to delete and regenerate
-  labels/<artifact>/         human-reviewed labels; irreplaceable, back up (create on first review)
-  derived/runs/<split>/<run-id>/   a run's /result (submission.jsonl, logs/): upload or score from here
-```
-
-Rules: never write under `data/raw/`; tools write only to `data/derived/` (the reference generator enforces this) or `data/labels/`. Splits (for example a business-held-out set) are manifests of IDs, not copies of data. Resources that ship in the image (dictionaries, weights) belong in `src/datamate/resources/` or `models/`, not here.
-
-**What ships and what does not.** The image never contains `data/`: the organizers mount the test split at `/data:ro`, so inference reads only `/data` and never the repo's `data/` or `answers.jsonl` (enforced by `tests/test_import_boundaries.py`). Training data actually used, with prompts and API responses and a `data_manifest.json`, is exported to `training_code/data/` at packaging; anything inference needs at run time ships under `src/datamate/resources/`. Details: [ADR 0001](docs/adr/0001_repo_layout_follows_submission_contract.md).
-
-**Running on a split locally** (the organizers' scoring command, with a split as `/data`):
-
-```bash
-docker run --rm --gpus '"device=0,1"' --network none --shm-size=16g --entrypoint bash \
-  -v "$PWD/data/raw/public_test":/data:ro \
-  -v "$PWD/data/derived/runs/public_test/<run-id>":/result \
-  zaic2026_datamate_<team_name>:final /code/predict.sh
-```
-
-Train runs score against `data/raw/train/answers.jsonl` with a script in `scripts/`; public-test results are uploaded for the leaderboard; private-test data appears only after the solution is frozen (it is released on 20 Nov, after the 16 Nov image deadline) and is placed at `data/raw/private_test/`. Never use run outputs on public or private test to train or tune (Rule 6).
-
-## Local environment
-
-Python 3.12, managed with `uv` (`uv sync`). Dependencies in `pyproject.toml`: duckdb, polars, pandas, pyarrow, openpyxl, python-calamine, fastexcel; dev group: jupyterlab, ipykernel.
+Quy ước thư mục: `data/raw/<split>/` là dữ liệu gốc, chỉ đọc; code chỉ ghi vào `data/derived/` (sinh lại được) hoặc `data/labels/` (nhãn người duyệt). Image không bao giờ chứa `data/`: lúc chấm BTC mount split vào `/data:ro`. Sau khi đổi dependency: `uv lock && uv export --no-dev --no-emit-project -o requirements.txt`.

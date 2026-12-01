@@ -12,6 +12,8 @@ wheels/
 # Competition data: never commit (Regulations §4.3). Keep only the placeholder.
 /data/*
 !/data/.gitkeep
+# Final results archive: stored only on Hugging Face, never in git (answer-path 52).
+/data/data_archirve_final/
 
 # Notebooks
 .ipynb_checkpoints/
@@ -56,3 +58,4 @@ wheels/
 /.agents/skills/design-artifact
 
 /.agents/skills
+/.claude
