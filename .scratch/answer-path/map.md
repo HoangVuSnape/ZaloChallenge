@@ -53,7 +53,7 @@ Chuẩn bị sản phẩm nộp chính thức trước hạn chót 23:59 ngày 1
 | **[24](issues/24-measure-endpoint-latency.md)** | Đo độ trễ endpoint Kaggle | Đã có số đo thực tế từ đợt chạy ticket 31 | `needs-triage` |
 | **[19](issues/19-bounded-repair-loop.md)** | Vòng sửa có giới hạn (sinh lại khi lỗi) | Đã làm R2/R3 (+0,018 PA trên log train) và 1 lượt gọi lại model; lượt gọi lại chưa đo, chờ endpoint | `claimed` |
 | **[39](issues/39-dynamic-sql-probe.md)** | Thử SQL động trên gold (đo trần, `free-stack`) | Spike xong: SQL ≤15B thua metric (14B PA 0,13 vs 0,71); SQL làm kiểm chứng có tín hiệu mạnh; Gemini Flash SQL 0,84 nhưng không nộp được | `done` |
-| **[47](issues/47-host-qwen3-5-9b-kaggle.md)** | Notebook Kaggle host Qwen3.5-9B (vLLM 0.17, T4 x2) | Notebook 03 đã viết, chưa chạy thật; rủi ro kernel GDN trên Turing | `claimed` |
+| **[47](issues/47-host-qwen3-5-9b-kaggle.md)** | Notebook Kaggle host Qwen3.5-9B (vLLM 0.17, T4 x2) | Host được trên T4; public v4 (ép schema) không hơn 8B trên 259 câu chung → giữ 8B (16/11) | `claimed` |
 | **[40](issues/40-sft-dataset-metric-query.md)** | Bộ dữ liệu SFT cho 8B sinh metric query | Sau 16/11: nhãn tự kiểm (2.396 câu) + teacher cho câu thiếu; chia theo shop seed42; không thinking | `ready-for-agent` |
 
 ---
